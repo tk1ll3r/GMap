@@ -78,7 +78,7 @@ struct WatchView: View {
         }
         .accessibilityLabel("Chọn đồng hồ, đang dùng \(band.name)")
     }
-    /// "Xiaomi Smart Band 10 BEA9" is too long for a corner.
+    /// "Xiaomi Smart Band 10 1A2B" is too long for a corner.
     private var brief: String {
         guard let at = band.name.range(of: "Band", options: .caseInsensitive) else { return "Vòng" }
         return band.name[at.lowerBound...].split(separator: " ").prefix(2).joined(separator: " ")
@@ -90,7 +90,7 @@ struct WatchView: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(band.name).font(.headline)
-                Text(line).font(.footnote).foregroundStyle(isTroubled ? Color.orange : .secondary)
+                Text(line).font(.footnote).foregroundStyle(isTroubled ? Color.warning : .secondary)
             }
             Spacer(minLength: 0)
             menu
@@ -244,7 +244,7 @@ struct InstallCard: View {
                 Text("Để iPhone gần vòng cho tới khi xong.").font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(band.installedVersion == nil ? "Vòng chưa có app GNavi" : "App trên vòng là bản cũ").font(.headline)
-                if let trouble = band.installTrouble { Text(trouble).font(.subheadline).foregroundStyle(.orange) } else {
+                if let trouble = band.installTrouble { Text(trouble).font(.subheadline).foregroundStyle(Color.warning) } else {
                     Text(band.installedVersion == nil ? "App này hiện bản đồ và chỗ rẽ. Khi chưa cài, vòng chỉ nhận thông báo." : "Cập nhật để vòng hiện đúng giao diện đã chọn.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }

@@ -47,6 +47,7 @@ test('turns the numbers of the phone into styles', () => {
   assert.equal(word.lineHeight, '44px')
   assert.equal(word.transform, '{"rotate":"90deg"}')
   assert.equal(place([0, 0, 164, 46, 20], true).lineHeight, '23px')
+  assert.equal(place([136, 60, 232, 40, 27, 0, 0, 90]).minWidth, '232px')
 })
 test('each face comes with its words and places at once', () => {
   const box = { clock: [52, 1, 108, 31, 26], street: [24, 432, 164, 46, 20], win: [0, 0, 212, 413], at: [106, 329], two: 1 }

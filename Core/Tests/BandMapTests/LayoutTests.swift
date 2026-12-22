@@ -98,6 +98,25 @@ final class LayoutTests: XCTestCase {
         }
         XCTAssertEqual(names.sorted(), [])
     }
+    func testTwoLinesLeaveRoomForTheMarks() {
+        for face in BandLook.Face.allCases {
+            for wrist in BandLook.Wrist.allCases {
+                for turn in ["right", ""] {
+                    for isNote in [false, true] {
+                        var look = BandLook(), w = words()
+                        (look.wrist, look.scroll) = (wrist, isNote)
+                        (w.turn, w.isNote) = (turn, isNote)
+                        w.street = "Đường Nguyễn Thị Minh Khai nối dài qua cầu Phú Mỹ sang bên kia sông Sài Gòn"
+                        let layout = BandLayout(w, look, on: face), what = "\(face) \(wrist) \(turn) \(isNote)"
+                        let box = layout.boxes[.street]
+                        XCTAssertTrue(layout.isDouble, what)
+                        XCTAssertGreaterThanOrEqual((box?.height ?? 0) / 2, (box?.font ?? 0) * 1.09, what)
+                        XCTAssertGreaterThan(box?.font ?? 0, 15, what)
+                    }
+                }
+            }
+        }
+    }
     func testLongNamesRunOrTakeTwoLines() {
         var w = words(), look = BandLook()
         w.street = "Cách Mạng Tháng Tám"
@@ -165,7 +184,8 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(text.x + text.width / 2, b.x + b.width / 2, accuracy: 0.01)
         XCTAssertEqual(text.font, before.boxes[.limit]!.font * 1.5, accuracy: 0.01)
         XCTAssertEqual(after.boxes[.distance], before.boxes[.distance])
-        for part in BandLayout.Part.allCases {
+        // The clock's tab hangs from the edge, and part of it is always behind it.
+        for part in BandLayout.Part.allCases where part != .clock {
             for (x, y) in [(-900, -900), (900, 900)] {
                 look.tune(part, on: .map, to: BandLook.Tune(x: x, y: y, size: 160))
                 guard let area = BandLayout(words(), look, on: .map).area(of: part) else { continue }
@@ -184,19 +204,68 @@ final class LayoutTests: XCTestCase {
             for face in BandLook.Face.allCases {
                 let layout = BandLayout(words(), look, on: face)
                 for part in BandLayout.Part.allCases {
-                    guard let box = layout.area(of: part) else { continue }
+                    guard let pieces = layout.parts[part] else { continue }
+                    let box = BandLayout.around(pieces.compactMap { layout.boxes[$0] })
                     XCTAssertEqual(layout.part(at: SIMD2(box.x + box.width / 2, box.y + box.height / 2)), part, "\(wrist) \(face)")
                 }
             }
             // The middle of the map belongs to nothing.
-            XCTAssertNil(BandLayout(words(), look, on: .map).part(at: SIMD2(120, 215)))
+            XCTAssertNil(BandLayout(words(), look, on: .map).part(at: wrist == .upright ? SIMD2(120, 215) : SIMD2(330, 100)))
         }
-        // Where a piece ends up when it is pushed over the edge.
+    }
+    /// From the middle of the round end to the outermost point of a part, as the glass has it: 106 is its edge.
+    private func reach(_ layout: BandLayout, _ part: BandLayout.Part) throws -> Double {
+        let box = try XCTUnwrap(layout.area(of: part)), x = box.x + box.width / 2, y = box.y + box.height / 2
+        func far(_ x: Double, _ y: Double) -> Double { hypot(x - 106, y - min(max(y, 106), 414)) }
+        if [.limit, .speed].contains(part), abs(box.width - box.height) < 0.01 { return far(x, y) + box.width / 2 }
+        return [box.x, box.x + box.width].flatMap { x in [box.y, box.y + box.height].map { far(x, $0) } }.max()!
+    }
+    func testTheRoundEndsCutNothingOff() throws {
+        // Free to go where there is room.
         var look = BandLook()
-        look.tune(.clock, on: .map, to: .init(x: 0, y: -300))
-        let moved = try XCTUnwrap(BandLayout(words(), look, on: .map).moved[.clock])
-        XCTAssertEqual(moved.x, 0)
-        XCTAssertGreaterThan(moved.y, -40)
+        look.tune(.limit, on: .map, to: .init(x: 114, y: 75))
+        XCTAssertEqual(BandLayout(words(), look, on: .map).moved[.limit], SIMD2(114, 75))
+        // Into the corner: as far as the round edge lets a disc go.
+        look.tune(.limit, on: .map, to: .init(x: 300, y: -300))
+        var corner = BandLayout(words(), look, on: .map)
+        XCTAssertEqual(try reach(corner, .limit), 106, accuracy: 0.05)
+        let ring = try XCTUnwrap(corner.boxes[.ring])
+        XCTAssertGreaterThan(ring.x + 30, 140)
+        XCTAssertLessThan(ring.y + 30, 80)
+        // The clock hangs from the edge and does not jump when it only grows.
+        look = BandLook()
+        look.tune(.clock, on: .map, to: .init(size: 130))
+        corner = BandLayout(words(), look, on: .map)
+        XCTAssertEqual(corner.moved[.clock], .zero)
+
+        var full = words()
+        (full.action, full.trip, full.done, full.then, full.gap) = ("Rẽ trái", "5,1 km · 10:51", 40, "right", "250 m")
+        for wrist in BandLook.Wrist.allCases {
+            for face in BandLook.Face.allCases {
+                for part in BandLayout.Part.allCases {
+                    for size in [80, 100, 140] {
+                        look = BandLook()
+                        look.wrist = wrist
+                        guard BandLayout(full, look, on: face).parts[part] != nil else { continue }
+                        look.tune(part, on: face, to: .init(size: size))
+                        let usual = try reach(BandLayout(full, look, on: face), part)
+                        for (x, y) in [(-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1)] {
+                            for way in [3, 40, 700] {
+                                let tune = BandLook.Tune(x: x * way, y: y * way, size: size)
+                                look.tune(part, on: face, to: tune)
+                                let layout = BandLayout(full, look, on: face), what = "\(wrist) \(face) \(part) \(tune)"
+                                XCTAssertLessThan(try reach(layout, part), max(106, usual) + 0.1, what)
+                                // What is written down for next time leaves it where it is.
+                                let moved = try XCTUnwrap(layout.moved[part])
+                                look.tune(part, on: face, to: .init(x: Int(moved.x.rounded()), y: Int(moved.y.rounded()), size: size))
+                                let again = BandLayout(full, look, on: face).moved[part] ?? .zero
+                                XCTAssertLessThan(hypot(again.x - moved.x, again.y - moved.y), 1.8, what)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     func testNumbersForThePage() {
         let f = BandLayout(words(), on: .map).fields

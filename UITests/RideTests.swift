@@ -40,6 +40,12 @@ final class RideTests: XCTestCase {
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     private func tab(_ name: String) { tap(app.tabBars.buttons[name], "tab \(name)") }
     private func back() { app.navigationBars.buttons.firstMatch.tap() }
+    /// Along a row that goes sideways, until the element is in sight. An element outside the screen cannot even be asked whether it can be touched.
+    private func slide(to element: XCUIElement, beside other: XCUIElement) {
+        let height = other.frame.midY / app.frame.height
+        func spot(_ x: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: height)) }
+        for _ in 0..<5 where element.frame.maxX > app.frame.maxX { spot(0.8).press(forDuration: 0.05, thenDragTo: spot(0.2)) }
+    }
     /// Down the page until the element can be touched.
     private func scroll(to element: XCUIElement) { for _ in 0..<5 where !(element.exists && element.isHittable) { app.swipeUp() } }
 
@@ -250,8 +256,7 @@ final class RideTests: XCTestCase {
         launch()
         let roam = app.buttons["Chạy không có tuyến"]
         XCTAssertTrue(roam.waitForExistence(timeout: 10), "roaming is missing")
-        // At the end of a row that goes sideways.
-        for _ in 0..<4 where !roam.isHittable { app.buttons["Trạm sạc"].swipeLeft() }
+        slide(to: roam, beside: app.buttons["Nhà"])
         roam.tap()
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 5))
         let meters = ride(try road(to: Coord(10.7770, 106.6953)), from: 60, seconds: 14)
@@ -279,17 +284,24 @@ final class RideTests: XCTestCase {
             scroll(to: card)
             tap(card, name)
             if name == "Cỡ & vị trí" {
-                // The sign of the limit goes to the right, and stays chosen.
+                // The sign of the limit goes to the right and down, and stays chosen.
                 let glass = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hình mặt vòng'")).firstMatch
                 XCTAssertTrue(glass.waitForExistence(timeout: 5), "no picture of the Band")
                 glass.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.16)).press(forDuration: 0.1, thenDragTo: glass.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3)))
+                // Half of 228 pixels, and 14 percent of 536.
+                let place = (glass.value as? String ?? "").split { !"-0123456789".contains($0) }.compactMap { Double($0) }
+                XCTAssertEqual(place.first ?? 0, 114, accuracy: 4, "\(glass.value ?? "") in \(glass.frame)")
+                XCTAssertEqual(place.last ?? 0, 75, accuracy: 4)
+                XCTAssertTrue(app.buttons["Giới hạn tốc độ"].exists, "the sign is not the chosen piece")
             }
             shot("24\(Character(UnicodeScalar(97 + i)!)) \(name)", after: 1)
             back()
         }
         app.swipeDown()
-        tap(app.buttons["Chữ"].firstMatch, "face without a map")
+        let letters = app.buttons["Chữ"].firstMatch
+        tap(letters, "face without a map")
         shot("25 mặt vòng, chữ", after: 1)
+        XCTAssertTrue(letters.isSelected, "the other face is not chosen")
         back()
         for name in ["Ứng dụng", "Phần mềm"] {
             scroll(to: line(name))
@@ -297,6 +309,10 @@ final class RideTests: XCTestCase {
             shot("26 \(name)", after: 1)
             back()
         }
+        // The picture of the Band must not catch taps above it.
+        app.swipeDown()
+        tap(app.buttons["Ngắt kết nối"], "let go of the Band")
+        XCTAssertTrue(app.buttons["Kết nối"].waitForExistence(timeout: 5), "the Band is still held")
 
         app.terminate()
         launch()

@@ -134,7 +134,7 @@ public struct BandLayout: Equatable, Sendable {
         if w.kph ?? 0 > 0 { speed(w, SIMD2(460, 136), 56) }
         camera(w, Box(267, 180, 142, 26))
         if !w.then.isEmpty { then(w, Box(206, 8, 44, 32), withGap: false) }
-        guard isRoute else { return line(w, Box(24, 87, 164, 38)) }
+        guard isRoute else { return line(w, look.scroll ? Box(24, 87, 164, 38) : Box(24, 83, 164, 46)) }
         let isSmall = !w.action.isEmpty && !w.street.isEmpty, hasTrip = !w.trip.isEmpty || w.done != nil, top = hasTrip ? 34.0 : 46
         put(.arrow, [(.arrow, Box(32, top, 50, 50))])
         put(.distance, [(.distance, Box(84, top + (isSmall ? -3 : 4), 106, isSmall ? 36 : 44, font: fit(w.distance, .distance, 104, isSmall ? 31 : 35, 20)))])
@@ -201,11 +201,12 @@ public struct BandLayout: Equatable, Sendable {
         put(.arrow, [(.arrow, Box(42, 50, 108, 108))])
         if !w.then.isEmpty { then(w, Box(52, 164, 110, 28), withGap: true) }
         let hasLine = !w.street.isEmpty, hasAction = !w.action.isEmpty, hasTrip = !w.trip.isEmpty
-        let high = 58.0 + (hasLine ? 40 : 0) + (hasAction ? 28 : 0) + (hasTrip ? 25 : 0) + (w.done != nil ? 9 : 0)
+        let street = look.scroll ? 40.0 : 48
+        let high = 58.0 + (hasLine ? street : 0) + (hasAction ? 28 : 0) + (hasTrip ? 25 : 0) + (w.done != nil ? 9 : 0)
         var y = max((212 - high) / 2, 4)
         put(.distance, [(.distance, Box(160, y, 232, 58, font: fit(w.distance, .distance, 230, 54, 30)))])
         y += 58
-        if hasLine { line(w, Box(160, y, 232, 40)); y += 40 }
+        if hasLine { line(w, Box(160, y, 232, street)); y += street }
         if hasAction { put(.action, [(.action, Box(160, y, 232, 28, font: fit(w.action, .action, 230, 21, 14)))]); y += 28 }
         if hasTrip { put(.trip, [(.trip, Box(160, y, 232, 25, font: fit(w.trip, .trip, 230, 19, 13)))]); y += 25 }
         if w.done != nil { put(.bar, [(.track, Box(196, y + 3, 160, 5, radius: 2.5))]) }
@@ -216,7 +217,7 @@ public struct BandLayout: Equatable, Sendable {
     }
     private mutating func wideRoam(_ w: BandWords) {
         if !w.clock.isEmpty { put(.clock, [(.clock, Box(210, 4, 100, 30, font: 24))]) }
-        line(w, Box(60, 38, 400, 38))
+        line(w, look.scroll ? Box(60, 38, 400, 38) : Box(60, 32, 400, 46))
         if let kph = w.kph {
             put(.speed, [(.speed, Box(110, 70, 180, 100, font: fit("\(kph)", .speed, 178, 98, 50))), (.unit, Box(150, 158, 100, 24, font: 19))])
         }
@@ -235,7 +236,8 @@ public struct BandLayout: Equatable, Sendable {
             box.font = min(most, 27)
             runs = true
         } else {
-            box.font = 20.5
+            // Vietnamese letters carry up to two marks: a lower line would cut them off.
+            box.font = min(20.5, box.height / 2 / 1.1)
             isDouble = true
         }
         put(.street, [(.street, box)])
@@ -308,11 +310,7 @@ public struct BandLayout: Equatable, Sendable {
         let tune = look.tune(part, on: face), scale = Double(tune.size) / 100
         guard tune != BandLook.Tune() else { return pieces.forEach { boxes[$0.0] = $0.1 } }
         let all = Self.around(pieces.map(\.1)), middle = SIMD2(all.x + all.width / 2, all.y + all.height / 2)
-        // Whatever the finger does, the piece stays on the glass.
-        var to = middle + SIMD2(Double(tune.x), Double(tune.y))
-        let half = SIMD2(min(all.width * scale, size.x) / 2, min(all.height * scale, size.y) / 2)
-        to.x = min(max(to.x, half.x), size.x - half.x)
-        to.y = min(max(to.y, half.y), size.y - half.y)
+        let to = inSight(part, all, tune)
         moved[part] = to - middle
         for (piece, box) in pieces {
             var b = box
@@ -322,6 +320,43 @@ public struct BandLayout: Equatable, Sendable {
             if b.width > size.x { b.x = 0; b.width = size.x }
             boxes[piece] = b
         }
+    }
+    /// The middle of a piece that has been moved and resized. Whatever the finger does, it stays in sight: this is the nearest
+    /// place where no more of it is cut off than in its usual one. The ends of the glass are half circles.
+    private func inSight(_ part: Part, _ box: Box, _ tune: BandLook.Tune) -> SIMD2<Double> {
+        // x along the glass, y across it from its middle line. Sizes go from the middle of the piece to its edges.
+        let isTall = tilt == 0, end = Self.glass.x / 2, long = Self.glass.y, line = SIMD2(0, end), scale = Double(tune.size) / 100
+        func laid(_ x: Double, _ y: Double) -> SIMD2<Double> { isTall ? SIMD2(y, x) : SIMD2(x, y) }
+        let usual = laid(box.x + box.width / 2, box.y + box.height / 2) - line, to = usual + laid(Double(tune.x), Double(tune.y))
+        let plain = laid(box.width, box.height) / 2, half = laid(min(box.width * scale, size.x), min(box.height * scale, size.y)) / 2
+        let isDisc = [.limit, .speed].contains(part) && box.width == box.height
+        /// How far it is into a round end: with its corners, or with the middle of a disc.
+        func deep(_ x: Double, _ half: SIMD2<Double>) -> Double {
+            let corner = isDisc ? 0 : half.x
+            return max(end - x + corner, x + corner - (long - end), 0)
+        }
+        /// From the middle of that end to the outermost point of the piece.
+        func reach(_ x: Double, _ y: Double, _ half: SIMD2<Double>) -> Double {
+            isDisc ? hypot(deep(x, half), y) + half.y : hypot(deep(x, half), y + half.y)
+        }
+        // The clock on the map is a tab that hangs from the edge. Everything else keeps to the inside.
+        let side = max(end - half.y, abs(usual.y) + plain.y > end ? abs(usual.y) : 0)
+        // Lines are shorter than their boxes: one that only grows stays in its place.
+        let isLine = [.distance, .action, .street, .trip, .clock].contains(part)
+        let most = max(end, reach(usual.x, min(abs(usual.y), side), isLine ? half : plain)) + 0.01
+        /// How far from the middle line it may be there; negative where it cannot be at all.
+        func room(_ x: Double) -> Double {
+            let far = isDisc ? most - half.y : most, left = far * far - deep(x, half) * deep(x, half)
+            return left < 0 ? -1 : min(left.squareRoot() - (isDisc ? 0 : half.y), side)
+        }
+        var x = min(max(to.x, min(half.x, usual.x)), max(long - half.x, usual.x)), best = usual, far = Double.infinity
+        let step = x < long / 2 ? 1.0 : -1
+        while abs(x - to.x) < far, (long / 2 - x) * step >= 0 {
+            let room = room(x), y = min(max(to.y, -room), room), way = hypot(x - to.x, y - to.y)
+            if room >= 0, way < far { (best, far) = (SIMD2(x, y), way) }
+            x += step
+        }
+        return laid(best.x, best.y) + laid(line.x, line.y)
     }
     static func around(_ boxes: [Box]) -> Box {
         let x = boxes.map(\.x).min() ?? 0, y = boxes.map(\.y).min() ?? 0
@@ -343,23 +378,20 @@ public struct BandLayout: Equatable, Sendable {
         return (b, 0)
     }
     public func onGlass(_ piece: Piece) -> (box: Box, angle: Int)? { boxes[piece].map { onGlass($0, turns: piece.turns) } }
-    /// What a finger on the glass can take hold of, the last drawn first.
+    /// The place of a part on the glass.
     public func area(of part: Part) -> Box? {
         guard let pieces = parts[part], !pieces.isEmpty else { return nil }
         return onGlass(Self.around(pieces.compactMap { boxes[$0] }), turns: false).box
     }
-    /// The part under a finger, which is broader than most of them.
+    /// The part under a finger, which is broader than most of them. The place is meant as the reader sees the glass.
     public func part(at spot: SIMD2<Double>, reach: Double = 10) -> Part? {
         Part.allCases.compactMap { part -> (part: Part, far: Double)? in
-            guard let box = area(of: part) else { return nil }
+            guard let pieces = parts[part], !pieces.isEmpty else { return nil }
+            let box = Self.around(pieces.compactMap { boxes[$0] })
             let d = spot - SIMD2(box.x + box.width / 2, box.y + box.height / 2)
             guard abs(d.x) <= box.width / 2 + reach, abs(d.y) <= box.height / 2 + reach else { return nil }
             return (part, (d * d).sum())
         }.min { $0.far < $1.far }?.part
-    }
-    /// A finger's way on the glass, as its reader sees it.
-    public func reading(_ way: SIMD2<Double>) -> SIMD2<Double> {
-        tilt == 0 ? way : tilt > 0 ? SIMD2(way.y, -way.x) : SIMD2(-way.y, way.x)
     }
     /// The part of the bar that is behind the rider.
     public func fill(_ done: Int) -> Box? {

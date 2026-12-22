@@ -26,7 +26,8 @@ public struct BandFace: Equatable, Sendable {
         w.limit = on(.limit) ? limit : nil
         w.over = speeding
         if on(.camera), let camera {
-            w.camera = Say.short(camera)
+            // Without the sign of its limit a word has to say what comes.
+            w.camera = (cameraLimit == nil ? "Camera " : "") + Say.short(camera)
             w.cameraLimit = cameraLimit ?? 0
         }
         if on(.clock) { w.clock = Self.clock(now, calendar) }

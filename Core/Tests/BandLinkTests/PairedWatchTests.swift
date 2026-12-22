@@ -12,13 +12,13 @@ final class StoredDevice: NSObject, NSCoding {
 final class PairedWatchTests: XCTestCase {
     private let key = "00112233445566778899aabbccddeeff"
     private var devices: [[String: String]] {
-        [["name": "Xiaomi Smart Band 10", "model": "miwear.watch.n67cn", "mac": "D0:62:2C:11:BE:A9", "did": "blt.3.1abc", "encryptKey": key, "firmwareVersion": "3.2.8"],
-         ["name": "Đồng hồ của Thương", "model": "midr.watch.k62", "mac": "D0:62:2C:11:00:01", "did": "9", "encryptKey": "ffeeddccbbaa99887766554433221100"],
+        [["name": "Xiaomi Smart Band 10", "model": "miwear.watch.n67cn", "mac": "00:11:22:33:1A:2B", "did": "blt.3.1abc", "encryptKey": key, "firmwareVersion": "3.2.8"],
+         ["name": "Đồng hồ của An", "model": "midr.watch.k62", "mac": "D0:62:2C:11:00:01", "did": "9", "encryptKey": "ffeeddccbbaa99887766554433221100"],
          ["name": "Cân", "model": "yunmai.scales", "mac": "D0:62:2C:11:00:02"]]
     }
     private func check(_ found: [PairedWatch], file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(found.map(\.name), ["Xiaomi Smart Band 10", "Đồng hồ của Thương"], file: file, line: line)
-        XCTAssertEqual(found.first?.title, "Xiaomi Smart Band 10 BEA9", file: file, line: line)
+        XCTAssertEqual(found.map(\.name), ["Xiaomi Smart Band 10", "Đồng hồ của An"], file: file, line: line)
+        XCTAssertEqual(found.first?.title, "Xiaomi Smart Band 10 1A2B", file: file, line: line)
         XCTAssertEqual(found.first?.key, PairingKey.parse(key), file: file, line: line)
         XCTAssertEqual(found.map(\.isBand), [true, false], file: file, line: line)
         XCTAssertEqual(found.last?.model, "midr.watch.k62", file: file, line: line)
@@ -47,8 +47,8 @@ final class PairedWatchTests: XCTestCase {
         }
     }
     func testANameThatHasItsNumberAlready() {
-        let watch = PairedWatch(name: "Xiaomi Smart Band 10 BEA9", model: "", address: "d0:62:2c:11:be:a9", key: [])
-        XCTAssertEqual(watch.title, "Xiaomi Smart Band 10 BEA9")
+        let watch = PairedWatch(name: "Xiaomi Smart Band 10 1A2B", model: "", address: "00:11:22:33:1a:2b", key: [])
+        XCTAssertEqual(watch.title, "Xiaomi Smart Band 10 1A2B")
         XCTAssertEqual(PairedWatch(name: "", model: "", address: "", key: []).title, "Xiaomi Smart Band")
     }
     func testAdvice() {

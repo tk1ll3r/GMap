@@ -12,12 +12,29 @@ import NavCore
 // MapPreview styles <out folder>
 //
 // Writes the iPhone's map styles as the app uses them, with everything switched on.
+//
+// MapPreview roam <options as JSON> <street> [metres to a camera]
+//
+// Prints what the page is told on a ride without a route: with the map, and without.
 let arguments = CommandLine.arguments
 if arguments.count == 3, arguments[1] == "styles" {
     for style in MapStyle.allCases {
         guard let json = style.bundled else { fatalError("no \(style.rawValue)") }
         let to = URL(fileURLWithPath: arguments[2]).appendingPathComponent(style.rawValue + ".json")
         try Data(style.adapted(json, buildings: true, terrain: true).utf8).write(to: to)
+    }
+    exit(0)
+}
+if arguments.count >= 4, arguments[1] == "roam" {
+    let look = try JSONDecoder().decode(BandLook.self, from: Data(arguments[2].utf8))
+    var face = BandFace()
+    face.road = arguments[3]
+    face.kph = 34
+    face.limit = 50
+    if arguments.count > 4 { (face.camera, face.cameraLimit) = (Double(arguments[4]), 60) }
+    for side in [BandLook.Face.map, .text] {
+        var wire = RideWire()
+        if let message = wire.update(face.fields(look, on: side)) { print(String(decoding: message, as: UTF8.self)) }
     }
     exit(0)
 }
@@ -125,8 +142,9 @@ while meters <= to {
     face.kph = Int(speed * 3.6)
     face.limit = 50
     face.length = route.length
-    // A camera somewhere on the way.
-    if (150...400).contains(meters - from) { (face.camera, face.cameraLimit) = (400 - (meters - from), 40) }
+    // Two cameras on the way. Nobody knows the limit at the second one.
+    let way = meters - from
+    if (100..<250).contains(way) { (face.camera, face.cameraLimit) = (250 - way, 40) } else if (250...450).contains(way) { face.camera = 450 - way }
     if let update = wire.update(face.fields(look, on: feed.isShowing ? .map : .text, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom

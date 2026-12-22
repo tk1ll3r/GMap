@@ -198,7 +198,7 @@ private struct BrowsePanel: View {
         .sheet(item: $setting) { SpotPicker(spot: $0) }
     }
     private func pull(_ open: Bool) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+        glide {
             isOpen = open
             if !open, let kind = nearby { nearby = nil; model.layers.remove(kind) }
         }
@@ -209,7 +209,7 @@ private struct BrowsePanel: View {
         if let nearby { model.layers.remove(nearby) }
         if nearby == kind { return pull(false) }
         model.layers.insert(kind)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+        glide {
             nearby = kind
             isOpen = true
         }

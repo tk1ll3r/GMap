@@ -8,6 +8,13 @@ extension Color {
     static let ground = Color(.systemGroupedBackground), card = Color(.secondarySystemGroupedBackground)
     /// Filled buttons. Darker than the system's blue, so that white letters on it are easy to read.
     static let action = Color(red: 0.08, green: 0.37, blue: 0.93)
+    /// Words about something that is wrong. The system's orange cannot be read on white.
+    static let warning = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemOrange : UIColor(red: 0.72, green: 0.3, blue: 0, alpha: 1) })
+}
+
+/// Something slides or grows, at once for those who have turned movement off.
+@MainActor func glide(_ change: () -> Void) {
+    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.35, dampingFraction: 0.86), change)
 }
 
 extension View {
@@ -16,6 +23,8 @@ extension View {
             .background(Color.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
+    /// A line to write in.
+    func field() -> some View { padding(12).frame(minHeight: 48).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     /// Frosted glass, as the controls of iOS 26 have it.
     @ViewBuilder func glass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) { glassEffect(.regular.interactive(), in: shape) } else { background(.regularMaterial, in: shape) }

@@ -17,6 +17,8 @@ export const choices = () => ({ mark: 'arrow', light: 0, rest: 0 })
 // Two lines of letters share the height of their box.
 export function place(n, isDouble) {
   const s = { left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px', transform: JSON.stringify({ rotate: (n[7] || 0) + 'deg' }) }
+  // Along the forearm a line may be longer than the glass is wide; without this it is squeezed to that width, and the words are cut off.
+  if (n[2] > 212) s.minWidth = s.width
   if (n[4]) {
     s.fontSize = n[4] + 'px'
     s.lineHeight = (isDouble ? n[3] >> 1 : n[3]) + 'px'

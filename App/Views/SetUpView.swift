@@ -29,7 +29,7 @@ struct SetUpView: View {
                     case .pair: page("Ghép vòng với Mi Fitness", "Mở Mi Fitness trên iPhone này, ghép vòng và đợi đồng bộ xong. Nếu vòng đã chạy với Mi Fitness thì đi tiếp.")
                     case .folder:
                         page("Chọn thư mục Mi Fitness", "Bấm nút dưới, vào Trên iPhone, chọn thư mục Mi Fitness rồi bấm Mở. GNavi chỉ đọc khoá ghép đôi trong đó, và khoá ở lại trên iPhone này.")
-                        if let problem { Text(problem).foregroundStyle(.orange) }
+                        if let problem { Text(problem).foregroundStyle(Color.warning) }
                         byHand
                     case .close: page("Đóng hẳn Mi Fitness", "Vuốt lên từ mép dưới rồi giữ, xong vuốt thẻ Mi Fitness lên trên. Vòng chỉ nói chuyện với một app mỗi lúc.")
                     case .check: checks
@@ -56,7 +56,7 @@ struct SetUpView: View {
     }
 
     private func go(_ next: Step) {
-        withAnimation { step = next }
+        glide { step = next }
         guard next == .check else { return }
         band.hold(.screen)
         advance()
@@ -79,14 +79,14 @@ struct SetUpView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Khoá ghép đôi, 32 ký tự").font(.subheadline)
                 SecureField("Dán khoá vào đây", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(12).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    .field()
                 Button("Lưu khoá") {
                     if band.save(key: key) { key = ""; problem = nil; go(.close) } else { problem = "Khoá phải gồm đúng 32 ký tự 0-9 và a-f." }
                 }
                 .buttonStyle(QuietButton()).disabled(key.isEmpty)
             }
             .card()
-        } else { Button("Tôi đã có sẵn khoá") { withAnimation { typing = true } }.frame(minHeight: 44) }
+        } else { Button("Tôi đã có sẵn khoá") { glide { typing = true } }.frame(minHeight: 44) }
     }
 
     // MARK: What goes by itself
@@ -145,7 +145,7 @@ struct SetUpView: View {
                 Text(title).foregroundStyle(mark == .waiting ? .secondary : .primary)
                 switch mark {
                 case .busy(let words): Text(words).font(.subheadline).foregroundStyle(.secondary)
-                case .bad(let words): Text(words).font(.subheadline).foregroundStyle(.orange)
+                case .bad(let words): Text(words).font(.subheadline).foregroundStyle(Color.warning)
                 default: EmptyView()
                 }
             }

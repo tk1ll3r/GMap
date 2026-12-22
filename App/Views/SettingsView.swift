@@ -85,7 +85,7 @@ private struct VoicePage: View {
             } footer: { Text("Khi đang đi có thể tắt tiếng bằng nút loa trên bản đồ.") }
             if !Voice.hasVietnamese {
                 Section {
-                    Label("iPhone chưa có giọng tiếng Việt", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Label("iPhone chưa có giọng tiếng Việt", systemImage: "exclamationmark.circle.fill").foregroundStyle(Color.warning)
                 } footer: { Text("Mở app Cài đặt của iPhone, vào Trợ năng › Nội dung được đọc › Giọng nói › Tiếng Việt rồi tải một giọng.") }
             }
         }
@@ -102,10 +102,12 @@ private struct WarningPage: View {
                 Toggle("Báo camera phía trước", isOn: $settings.cameraWarning)
             } footer: { Text("Đây là lời nhắc trên iPhone. Rung và cảnh báo trên vòng chỉnh ở tab Đồng hồ, mục Tuỳ chỉnh giao diện.") }
             Section("Giới hạn tốc độ") {
-                Text("Số ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app.")
-                Text("Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi, trừ khi máy đã có dữ liệu đường.")
+                Group {
+                    Text("Số ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app.")
+                    Text("Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi, trừ khi máy đã có dữ liệu đường.")
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
             }
-            .font(.subheadline).foregroundStyle(.secondary)
         }
         .navigationTitle("Cảnh báo").navigationBarTitleDisplayMode(.inline)
     }
@@ -127,6 +129,7 @@ private struct CamerasPage: View {
             } footer: { Text("Khi đang đi, bấm nút camera để lưu vị trí ấy. Lần sau tới gần, GNavi báo trước. Vuốt sang trái để xoá.") }
         }
         .navigationTitle("Camera của tôi").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if !model.library.cameras.isEmpty { EditButton() } }
     }
 }
 

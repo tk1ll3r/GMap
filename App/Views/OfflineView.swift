@@ -111,7 +111,7 @@ struct AreaPicker: View {
                     }
                 VStack(alignment: .leading, spacing: 12) {
                     Text(about).font(.subheadline).foregroundStyle(fits ? Color.secondary : .red)
-                    TextField("Tên vùng, ví dụ Đà Lạt", text: $name).textFieldStyle(.roundedBorder).submitLabel(.done)
+                    TextField("Tên vùng, ví dụ Đà Lạt", text: $name).submitLabel(.done).field()
                     Button {
                         guard var area else { return }
                         let words = name.trimmingCharacters(in: .whitespaces)

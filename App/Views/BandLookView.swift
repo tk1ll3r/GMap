@@ -18,7 +18,8 @@ struct BandLookView: View {
                 }
                 .pickerStyle(.segmented)
                 HStack(spacing: 14) {
-                    BandPreview(look: look, scale: 0.72)
+                    // The picture leads to where its pieces can be moved.
+                    NavigationLink { BandTuneView() } label: { BandPreview(look: look, scale: 0.72) }.buttonStyle(Pressable()).accessibilityHidden(true)
                     VStack(spacing: 10) { subjects }.frame(maxWidth: .infinity)
                 }
                 NavigationLink { SavingPage() } label: {
@@ -270,7 +271,8 @@ private struct BandTuneView: View {
         let isSide = height == .compact
         let layout = isSide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 14))
         layout {
-            BandPreview(look: look, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part) { drag($0, $1, $2, $3) }
+            BandPreview(look: look, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part) { drag($0, $1, $2) }
+                .accessibilityValue(place)
             ScrollView { controls.padding(.horizontal, 16).padding(.bottom, 20) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -289,11 +291,11 @@ private struct BandTuneView: View {
             let tune = look.tune(part, on: face)
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(part.title).font(.headline)
+                    chooser
                     Spacer()
                     Text("\(tune.size)%").foregroundStyle(.secondary).monospacedDigit()
                 }
-                Slider(value: Binding(get: { Double(tune.size) }, set: { size in change(part) { $0.size = Int(size) } }), in: 60...160, step: 5) { Text("Cỡ") }
+                Slider(value: Binding(get: { Double(tune.size) }, set: { settings.band.tune(part, on: face, to: .init(x: tune.x, y: tune.y, size: Int($0))) }), in: 60...160, step: 5) { Text("Cỡ") }
                     minimumValueLabel: { Image(systemName: "textformat.size.smaller").accessibilityHidden(true) }
                     maximumValueLabel: { Image(systemName: "textformat.size.larger").accessibilityHidden(true) }
                 HStack(spacing: 10) {
@@ -310,25 +312,55 @@ private struct BandTuneView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Kéo từng phần trên hình để dời chỗ. Chạm vào một phần để đổi cỡ.")
                 Text(look.map ? "Chỉnh ở đây chỉ đổi mặt bản đồ." : "Chỉnh ở đây chỉ đổi mặt chữ.").foregroundStyle(.secondary)
+                chooser
             }
             .font(.callout).card()
         }
     }
+    /// For small pieces, and for those who cannot see the picture.
+    private var chooser: some View {
+        let there = BandLayout(BandSample.words(look, on: face), look, on: face).parts
+        return Menu {
+            Picker("Phần", selection: $part) {
+                ForEach(BandLayout.Part.allCases.filter { there[$0] != nil }, id: \.self) { Text($0.title).tag(BandLayout.Part?.some($0)) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(part?.title ?? "Chọn từ danh sách").multilineTextAlignment(.leading)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            }
+            .font(.headline).frame(minHeight: 44)
+        }
+    }
+    /// How far the chosen piece is from its usual place, in pixels of the Band.
+    private var place: String {
+        guard let part else { return "" }
+        let tune = look.tune(part, on: face)
+        return "\(part.title), ngang \(tune.x), dọc \(tune.y)"
+    }
     private func nudge(_ symbol: String, _ label: String, _ part: BandLayout.Part, _ x: Int, _ y: Int) -> some View {
-        Button { change(part) { $0.x += x; $0.y += y } } label: {
+        Button {
+            let tune = look.tune(part, on: face)
+            keep(part, .init(x: tune.x + x, y: tune.y + y, size: tune.size))
+        } label: {
             Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).background(Color(.tertiarySystemFill), in: Circle())
         }
         .buttonStyle(Pressable()).foregroundStyle(.primary).accessibilityLabel(label)
     }
-    private func change(_ part: BandLayout.Part, _ how: (inout BandLook.Tune) -> Void) {
-        var tune = settings.band.tune(part, on: face)
-        how(&tune)
-        settings.band.tune(part, on: face, to: tune)
+    /// A new place. What was pushed over the edge does not count.
+    private func keep(_ part: BandLayout.Part, _ tune: BandLook.Tune) {
+        var look = settings.band, tune = tune
+        look.tune(part, on: face, to: tune)
+        if let real = BandLayout(BandSample.words(look, on: face), look, on: face).moved[part] {
+            (tune.x, tune.y) = (Int(real.x.rounded()), Int(real.y.rounded()))
+            look.tune(part, on: face, to: tune)
+        }
+        settings.band = look
     }
 
-    private func drag(_ layout: BandLayout, _ start: CGPoint, _ way: CGSize, _ isOver: Bool) {
+    private func drag(_ start: SIMD2<Double>, _ way: SIMD2<Double>, _ isOver: Bool) {
         if held == nil {
-            guard let found = layout.part(at: SIMD2(start.x, start.y)) else {
+            guard let found = BandLayout(BandSample.words(look, on: face), look, on: face).part(at: start) else {
                 if isOver { part = nil }
                 return
             }
@@ -336,16 +368,16 @@ private struct BandTuneView: View {
             part = found
         }
         guard let held else { return }
-        let far = layout.reading(SIMD2(way.width, way.height))
-        var tune = held.tune, look = settings.band
         // A tap only chooses.
-        if draft != nil || abs(far.x) + abs(far.y) > 6 {
-            tune.x += Int(far.x.rounded())
-            tune.y += Int(far.y.rounded())
-            // What was pushed over the edge does not count.
-            if isOver, let real = layout.moved[held.part] { (tune.x, tune.y) = (Int(real.x.rounded()), Int(real.y.rounded())) }
-            look.tune(held.part, on: face, to: tune)
-            if isOver { settings.band = look } else { draft = look }
+        if draft != nil || abs(way.x) + abs(way.y) > 8 {
+            var tune = held.tune
+            tune.x += Int(way.x.rounded())
+            tune.y += Int(way.y.rounded())
+            if isOver { keep(held.part, tune) } else {
+                var look = settings.band
+                look.tune(held.part, on: face, to: tune)
+                draft = look
+            }
         }
         guard isOver else { return }
         draft = nil

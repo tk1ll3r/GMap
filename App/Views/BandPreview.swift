@@ -14,38 +14,33 @@ struct BandPreview: View {
     var isLevel = false
     /// The piece whose size is being changed.
     var marked: BandLayout.Part?
-    /// Takes the finger's way, in pixels of the glass: where it started, how far it is now, and whether it has let go.
-    var onDrag: ((BandLayout, CGPoint, CGSize, Bool) -> Void)?
-    @State private var sample = BandSample()
+    /// Takes a finger's way over a level picture, in pixels as the rider sees the glass: where it started, how far it is now,
+    /// and whether it has let go.
+    var onDrag: ((SIMD2<Double>, SIMD2<Double>, Bool) -> Void)?
+    /// What was drawn last stands in until the map for these choices is ready.
+    @State private var sample = BandSample.last
 
     var body: some View {
-        let face = face ?? (look.map ? .map : .text), words = sample.words(look, on: face), layout = BandLayout(words, look, on: face)
+        let face = face ?? (look.map ? .map : .text), words = BandSample.words(look, on: face), layout = BandLayout(words, look, on: face)
         let turned = isLevel && layout.tilt != 0
-        glass(words, layout)
-            .overlay { if let onDrag { hand(layout, onDrag) } }
-            .rotationEffect(.degrees(turned ? -Double(layout.tilt) : 0))
-            .scaleEffect(scale)
+        Color.clear.contentShape(Rectangle())
             .frame(width: (turned ? 536 : 228) * scale, height: (turned ? 228 : 536) * scale)
-            .task(id: drawing(face)) {
-                let look = look
-                let next = await Task.detached(priority: .userInitiated) { BandSample(look, on: face) }.value
+            // The pictures of the map reach far beyond the glass that cuts them: they must not catch what is meant for the buttons around it.
+            .overlay { glass(words, layout).rotationEffect(.degrees(turned ? -Double(layout.tilt) : 0)).scaleEffect(scale).allowsHitTesting(false) }
+            .overlay { if let onDrag { hand(layout, onDrag) } }
+            .task(id: face == .map ? BandSample.choices(look) : nil) {
+                guard face == .map else { return }
+                let next = await BandSample.draw(look)
                 if !Task.isCancelled { sample = next }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(face == .map ? "Hình mặt vòng có bản đồ" : "Hình mặt vòng với chữ lớn")
     }
-    /// What the pictures of the map depend on: moving a piece must not draw them again.
-    private struct Drawing: Equatable { let look: BandLook, face: BandLook.Face }
-    private func drawing(_ face: BandLook.Face) -> Drawing {
-        var look = look
-        look.untune(.map)
-        look.untune(.text)
-        return Drawing(look: look, face: face)
-    }
-    private func hand(_ layout: BandLayout, _ tell: @escaping (BandLayout, CGPoint, CGSize, Bool) -> Void) -> some View {
-        Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
-            .onChanged { tell(layout, $0.startLocation, $0.translation, false) }
-            .onEnded { tell(layout, $0.startLocation, $0.translation, true) })
+    private func hand(_ layout: BandLayout, _ tell: @escaping (SIMD2<Double>, SIMD2<Double>, Bool) -> Void) -> some View {
+        Finger { start, size, way, isOver in
+            let scale = Double(scale), from = SIMD2(Double(start.x - size.width / 2), Double(start.y - size.height / 2))
+            tell(from / scale + layout.size / 2, SIMD2(Double(way.x), Double(way.y)) / scale, isOver)
+        }
     }
 
     // MARK: The glass, 212 × 520
@@ -58,15 +53,13 @@ struct BandPreview: View {
     private func glass(_ words: BandWords, _ layout: BandLayout) -> some View {
         ZStack(alignment: .topLeading) {
             Color.black
-            if sample.isReady {
-                if let window = layout.window { map(window) }
-                shapes(layout)
-                pictures(words, layout)
-                letters(words, layout)
-                if let marked, let box = layout.area(of: marked) {
-                    RoundedRectangle(cornerRadius: 10).strokeBorder(Self.yellow, style: StrokeStyle(lineWidth: 3, dash: [9, 6]))
-                        .frame(width: box.width + 10, height: box.height + 10).offset(x: box.x - 5, y: box.y - 5)
-                }
+            if let window = layout.window { map(window) }
+            shapes(layout)
+            pictures(words, layout)
+            letters(words, layout)
+            if let marked, let box = layout.area(of: marked) {
+                RoundedRectangle(cornerRadius: 10).strokeBorder(Self.yellow, style: StrokeStyle(lineWidth: 3, dash: [9, 6]))
+                    .frame(width: box.width + 10, height: box.height + 10).offset(x: box.x - 5, y: box.y - 5)
             }
         }
         .frame(width: 212, height: 520, alignment: .topLeading)
@@ -151,44 +144,94 @@ struct BandPreview: View {
     }
 }
 
-/// A moment of a ride through District 3, drawn with the rider's choices.
+/// A finger on the picture, followed in the window's own coordinates. SwiftUI's drags give wrong places inside a scaled view,
+/// and iOS 26 takes a drag to the right for the way back to the page before.
+private struct Finger: UIViewRepresentable {
+    /// Where it came down in this view, the view's size, how far it is from there, and whether it has let go.
+    typealias Tell = (CGPoint, CGSize, CGPoint, Bool) -> Void
+    let tell: Tell
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(), touch = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.moved(_:)))
+        // From the first moment, and wherever it goes.
+        touch.minimumPressDuration = 0
+        touch.allowableMovement = .greatestFiniteMagnitude
+        view.addGestureRecognizer(touch)
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) { context.coordinator.tell = tell }
+    func makeCoordinator() -> Coordinator { Coordinator(tell) }
+
+    @MainActor final class Coordinator: NSObject {
+        var tell: Tell
+        private var start = CGPoint.zero, first = CGPoint.zero
+        init(_ tell: @escaping Tell) { self.tell = tell }
+
+        @objc func moved(_ touch: UILongPressGestureRecognizer) {
+            guard let view = touch.view else { return }
+            let now = touch.location(in: nil)
+            if touch.state == .began { (start, first) = (touch.location(in: view), now) }
+            tell(start, view.bounds.size, CGPoint(x: now.x - first.x, y: now.y - first.y), touch.state != .began && touch.state != .changed)
+        }
+    }
+}
+
+/// A moment of a ride through District 3, and its map drawn with the rider's choices.
 struct BandSample: @unchecked Sendable {
     struct Cell: Identifiable { let id: Int; let x: CGFloat; let y: CGFloat; let image: UIImage }
     private(set) var cells: [Cell] = []
     private(set) var heading = 0.0
-    private(set) var isReady = false
-    private var face = BandFace()
-    init() {}
+    private var look: BandLook?
 
-    static var route: Route? { ride?.route }
-    private static let ride: (route: Route, tile: VectorTile)? = {
-        guard let json = Bundle.main.url(forResource: "sample", withExtension: "json"), let pbf = Bundle.main.url(forResource: "sample", withExtension: "pbf"),
-              let words = try? Data(contentsOf: json), let bytes = try? Data(contentsOf: pbf),
-              let route = try? Route.parse(words).first, let tile = VectorTile(Bytes(bytes)) else { return nil }
-        return (route, tile)
-    }()
-    /// The time in the picture stands still: 10:24.
-    private static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0) ?? .current; return c }()
-    private static let now = Date(timeIntervalSince1970: 10 * 3600 + 24 * 60)
-    func words(_ look: BandLook, on side: BandLook.Face) -> BandWords { face.words(look, on: side, now: Self.now, calendar: Self.calendar) }
+    // MARK: The ride
 
-    init(_ look: BandLook, on side: BandLook.Face) {
-        guard let (route, tile) = Self.ride else { return }
+    static let route: Route? = Bundle.main.url(forResource: "sample", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? Route.parse($0).first }
+    private static let tile: VectorTile? = Bundle.main.url(forResource: "sample", withExtension: "pbf").flatMap { try? Data(contentsOf: $0) }.flatMap { VectorTile(Bytes($0)) }
+    private static let moment: (rider: MapRider, face: BandFace)? = {
+        guard let route else { return nil }
         let here = route.position(at: 640).0
-        var guide = Guide(route)
-        guard case .onRoute(let p) = guide.update(Fix(coord: here, accuracy: 5, speed: 8.6, course: nil)).0 else { return }
+        var guide = Guide(route), face = BandFace()
+        guard case .onRoute(let p) = guide.update(Fix(coord: here, accuracy: 5, speed: 8.6, course: nil)).0 else { return nil }
         face.progress = p
         face.kph = 34
         face.limit = 50
         face.camera = 350
         face.length = route.length
-        isReady = true
-        guard side == .map else { return }
+        return (MapRider(coord: here, heading: p.heading, speed: 8.6, along: p.along, toNext: p.toNext), face)
+    }()
+    /// The time in the picture stands still: 10:24.
+    private static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0) ?? .current; return c }()
+    private static let now = Date(timeIntervalSince1970: 10 * 3600 + 24 * 60)
+    static func words(_ look: BandLook, on side: BandLook.Face) -> BandWords {
+        (moment?.face ?? BandFace()).words(look, on: side, now: now, calendar: calendar)
+    }
 
-        let window = BandLayout.window(look, isRoute: true), map = MapRoute(route), painter = MapPainter(look), place = VectorTile.Place(at: here)
+    // MARK: Its map
+
+    /// The map drawn last. Pages begin with it instead of with an empty glass.
+    @MainActor private(set) static var last = BandSample()
+    /// What the map depends on: moving a piece must not draw it again.
+    static func choices(_ look: BandLook) -> BandLook {
+        var look = look
+        look.untune(.map)
+        look.untune(.text)
+        return look
+    }
+    @MainActor static func draw(_ look: BandLook, priority: TaskPriority = .userInitiated) async -> BandSample {
+        let look = choices(look)
+        guard last.look != look else { return last }
+        let next = await Task.detached(priority: priority) { BandSample(look) }.value
+        if !Task.isCancelled { last = next }
+        return next
+    }
+
+    private init() {}
+    private init(_ look: BandLook) {
+        self.look = look
+        guard let route = Self.route, let tile = Self.tile, let rider = Self.moment?.rider else { return }
+        let window = BandLayout.window(look, isRoute: true), map = MapRoute(route), painter = MapPainter(look), place = VectorTile.Place(at: rider.coord)
         var planner = MapPlanner(look, window: window)
-        let rider = MapRider(coord: here, heading: p.heading, speed: 8.6, along: p.along, toNext: p.toNext)
-        let plan = planner.plan(rider, route: map), corner = plan.frame.point(here) - window.rider
+        let plan = planner.plan(rider, route: map), corner = plan.frame.point(rider.coord) - window.rider
         cells = plan.now.enumerated().compactMap { i, cell in
             guard let png = painter.paint(cell, tiles: [place: tile], route: map), let image = UIImage(data: Data(png)) else { return nil }
             return Cell(id: i, x: Double(cell.column * MapCell.side) - corner.x, y: Double(cell.row * MapCell.side) - corner.y, image: image)

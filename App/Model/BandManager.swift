@@ -20,7 +20,7 @@ final class BandManager: ObservableObject {
             case .radio(.bluetoothOff): return "Bluetooth đang tắt"
             case .radio(.bluetoothDenied): return "Hãy cho phép GNavi dùng Bluetooth trong Cài đặt"
             case .radio(.notFound): return "Không thấy vòng. Đưa vòng lại gần iPhone rồi thử lại."
-            case .radio(.unsupported): return "Vòng này dùng cách nói chuyện khác, chưa hỗ trợ"
+            case .radio(.unsupported): return "Vòng này dùng giao thức khác, GNavi chưa hỗ trợ"
             case .radio(.busy): return "Vòng đang bận với ứng dụng khác. Vuốt đóng hẳn Mi Fitness rồi thử lại."
             case .radio(.lost): return "Mất kết nối với vòng"
             }

@@ -16,6 +16,8 @@ struct RootView: View {
             SettingsView()
                 .tabItem { Label("Cài đặt", systemImage: "gearshape.fill") }.tag(Tab.settings)
         }
+        // The picture of the Band is ready before its page is opened.
+        .task { _ = await BandSample.draw(model.settings.band, priority: .utility) }
         // A trial starts from the page of the Band, a shared link from another app.
         .onChange(of: model.stage) { if $0 != .browse { tab = .map } }
         .onChange(of: model.searchFor) { if $0 != nil { tab = .map } }

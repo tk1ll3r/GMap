@@ -4,7 +4,7 @@ import Foundation
 public struct PairedWatch: Equatable, Sendable, Identifiable {
     public let name: String, model: String, address: String, key: Bytes
     public var id: String { address.isEmpty ? name : address }
-    /// The end of its address. The Band has it in its Bluetooth name too: "Xiaomi Smart Band 10 BEA9".
+    /// The end of its address. The Band has it in its Bluetooth name too: "Xiaomi Smart Band 10 1A2B".
     public var suffix: String { String(address.filter(\.isHexDigit).suffix(4)).uppercased() }
     public var title: String {
         let name = name.isEmpty ? "Xiaomi Smart Band" : name
