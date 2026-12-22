@@ -123,6 +123,19 @@ def main():
         icon.dot((50, 36), 11, (0, 0, 0, 255))
         icon.save(name)
 
+    # The rider on the map: an arrow that stands out on roads, route and parks alike.
+    # One picture for every 15 degrees: rotating on the Band turns around a corner and depends on the firmware.
+    mark = Image.new("RGBA", (48 * FINE, 48 * FINE), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(mark)
+    for grow, colour in ((4.5, (6, 38, 77, 255)), (0, WHITE)):
+        tip, wing, notch = 6 - grow * 1.1, 14.5 + grow, 33 + grow
+        shape = [(24, tip), (24 + wing, 41 + grow * 0.7), (24, notch), (24 - wing, 41 + grow * 0.7)]
+        pen.polygon([(x * FINE, y * FINE) for x, y in shape], fill=colour)
+    os.makedirs(os.path.join(OUT, "mark"), exist_ok=True)
+    for angle in range(0, 360, 15):
+        turned = mark.rotate(-angle, resample=Image.BICUBIC).resize((48, 48), Image.LANCZOS)
+        turned.quantize(24, method=Image.Quantize.FASTOCTREE).save(os.path.join(OUT, "mark", f"{angle}.png"), optimize=True)
+
     subprocess.run([sys.executable, os.path.join(HERE, "make_icon.py"), "192", os.path.join(OUT, "logo.png"), "round"], check=True)
 
 

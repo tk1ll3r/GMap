@@ -1,0 +1,146 @@
+import BandLink
+import BandMap
+import Foundation
+import NavCore
+
+/// Draws the Band's map while the app is in the background and hands it to the link piece by piece.
+/// Everything but the drawing runs on the main queue.
+final class BandMapper {
+    /// `urgent` messages overtake pictures that are still waiting.
+    var send: (_ payload: [String: WireValue], _ urgent: Bool) -> Void = { _, _ in }
+    var hasRoom: () -> Bool = { false }
+
+    private let store = TileStore()
+    private let painter = MapPainter()
+    private let queue = DispatchQueue(label: "vn.duongdi.map", qos: .userInitiated)
+    private var planner = MapPlanner()
+    private var feed = MapFeed()
+    private var route: MapRoute?
+    private var rider: MapRider?
+    private var isOpen = false
+    private var painting = false
+
+    /// Tiles in memory, tiles known to exist, and when others could not be had.
+    private var tiles: [VectorTile.Place: VectorTile] = [:]
+    private var available: Set<VectorTile.Place> = []
+    private var loading: Set<VectorTile.Place> = []
+    private var failedAt: [VectorTile.Place: Date] = [:]
+    private var names: [MapCell: (tiles: Set<VectorTile.Place>, name: String)] = [:]
+    private var fetching: Task<Void, Never>?
+    /// Tiles are on disk up to here, in metres along the route.
+    private var fetchedTo = 0.0
+
+    func start(_ route: Route) {
+        stop()
+        planner = MapPlanner()
+        feed = MapFeed()
+        self.route(route)
+    }
+    func stop() {
+        fetching?.cancel()
+        isOpen = false
+        rider = nil
+        route = nil
+        tiles = [:]
+        names = [:]
+    }
+    func route(_ new: Route) {
+        route = MapRoute(new)
+        names = [:]
+        fetchedTo = 0
+        fetch(from: 0)
+        replan()
+    }
+    /// The page is there and has these pictures.
+    func opened(_ have: [String]) {
+        isOpen = true
+        feed.restart(have: have)
+        replan()
+    }
+    func closed() { isOpen = false }
+    func receipt(_ have: [String]) {
+        feed.receipt(have)
+        show()
+        pump()
+    }
+    func move(_ rider: MapRider) {
+        self.rider = rider
+        if let along = rider.along, along + 10_000 > fetchedTo { fetch(from: fetchedTo) }
+        replan()
+    }
+
+    /// Gets the next stretch before it is needed: the network may be gone by then.
+    private func fetch(from: Double) {
+        guard let route, from < route.route.length else { return }
+        fetchedTo = from + 20_000
+        let places = route.tiles(from: from, to: fetchedTo)
+        fetching?.cancel()
+        fetching = Task { [store] in await store.fetch(places) }
+    }
+    private func load(_ place: VectorTile.Place) {
+        guard tiles[place] == nil, !loading.contains(place), failedAt[place].map({ $0.timeIntervalSinceNow < -30 }) ?? true else { return }
+        loading.insert(place)
+        Task { [store] in
+            let tile = await store.tile(place)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.loading.remove(place)
+                if let tile {
+                    self.tiles[place] = tile
+                    self.available.insert(place)
+                    self.failedAt[place] = nil
+                } else {
+                    if self.failedAt[place] == nil { Journal.add(.band, "Thiếu ô bản đồ \(place.x)/\(place.y)") }
+                    self.failedAt[place] = Date()
+                }
+                self.replan()
+            }
+        }
+    }
+
+    private func replan() {
+        guard isOpen, let rider else { return }
+        let plan = planner.plan(rider, route: route, now: Date())
+        let places = Set((plan.now + plan.soon).flatMap(\.tiles))
+        if tiles.count > 16 { tiles = tiles.filter { places.contains($0.key) } }
+        places.forEach(load)
+        feed.update(plan) { name($0) }
+        show()
+        pump()
+    }
+    /// Working out a name walks the whole route, so remember it.
+    private func name(_ cell: MapCell) -> String {
+        let there = available.intersection(cell.tiles)
+        if let known = names[cell], known.tiles == there { return known.name }
+        if names.count > 300 { names = [:] }
+        let name = painter.name(cell, tiles: there, route: route)
+        names[cell] = (there, name)
+        return name
+    }
+    private func show() {
+        guard isOpen, let rider else { return }
+        if let set = feed.show(rider, route: route, now: Date()) { send(set, true) } else if let pos = feed.pos(rider, route: route) { send(pos, true) }
+    }
+
+    /// Draws ahead, and sends as much as the link takes.
+    func pump() {
+        guard isOpen else { return }
+        paint()
+        while hasRoom(), let piece = feed.next(Date()) { send(piece, false) }
+    }
+    private func paint() {
+        guard !painting, let (cell, name) = feed.missing(where: { $0.tiles.allSatisfy { tiles[$0] != nil || failedAt[$0] != nil } }) else { return }
+        painting = true
+        let there = tiles.filter { cell.tiles.contains($0.key) }, route = route
+        queue.async { [painter] in
+            let png = painter.paint(cell, tiles: there, route: route)
+            DispatchQueue.main.async { [weak self] in
+                // A picture that cannot be packed would be tried for ever: go on without a map instead.
+                guard let self, let png else { return }
+                self.painting = false
+                self.feed.drawn(name, png)
+                self.pump()
+            }
+        }
+    }
+}

@@ -24,15 +24,15 @@ public struct RideWire: Sendable {
     }
     /// What the page says.
     public enum Word: Equatable, Sendable {
-        /// The page has just opened and knows nothing.
-        case hello(version: Int)
+        /// The page has just opened. It knows nothing of the ride, but may still have map pictures.
+        case hello(version: Int, have: [String])
         case pong
         /// The page is closing or the glass has gone dark.
         case bye
         /// A button on the Band: "stop".
         case command(String)
-        /// Which map pictures the page holds; `held` is the set it is showing.
-        case receipt(held: String, have: [String])
+        /// The map pictures the page has.
+        case receipt([String])
     }
 
     private var number = 0
@@ -61,11 +61,11 @@ public struct RideWire: Sendable {
         guard let m = open(bytes, depth: 0), let type = m["t"] as? String else { return nil }
         let p = m["p"] as? [String: Any] ?? [:]
         switch type {
-        case "HELLO": return .hello(version: p["v"] as? Int ?? 0)
+        case "HELLO": return .hello(version: p["v"] as? Int ?? 0, have: p["have"] as? [String] ?? [])
         case "PONG": return .pong
         case "BYE": return .bye
         case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
-        case "RASTER_RECEIPT": return .receipt(held: p["held"] as? String ?? "", have: p["have"] as? [String] ?? [])
+        case "RASTER_RECEIPT": return .receipt(p["have"] as? [String] ?? [])
         default: return nil
         }
     }

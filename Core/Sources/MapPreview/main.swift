@@ -1,0 +1,107 @@
+import BandLink
+import BandMap
+import Foundation
+import NavCore
+
+// MapPreview <tiles folder> <route.json> <out folder> [from metres] [to metres] [speed m/s]
+//
+// Rides along the route and does what the phone does: plans, draws and sends the map. Writes
+// - NN.png and frames.json: the pictures the Band would hold and what it shows each second,
+// - script.js: the messages, for the demo build of the Band's app (scripts/band-demo.sh).
+let arguments = CommandLine.arguments
+let folder = URL(fileURLWithPath: arguments[1]), out = URL(fileURLWithPath: arguments[3])
+func number(_ i: Int, _ fallback: Double) -> Double { arguments.count > i ? Double(arguments[i]) ?? fallback : fallback }
+let route = try Route.parse(Data(contentsOf: URL(fileURLWithPath: arguments[2])))[0]
+let mapRoute = MapRoute(route)
+let from = number(4, 0), to = min(number(5, route.length), route.length), speed = number(6, 9)
+/// Bytes a second that the link is taken to carry.
+let link = number(7, 15000)
+
+var tiles: [VectorTile.Place: VectorTile] = [:]
+let painter = MapPainter()
+var planner = MapPlanner(), feed = MapFeed(), guide = Guide(route), wire = RideWire()
+var have: [String] = [], incoming: [String: String] = [:]
+var script: [[Any]] = [], frames: [[String: Any]] = []
+var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
+var painting = 0.0
+let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+func note(_ at: Double, _ message: Bytes) {
+    if let m = try? JSONSerialization.jsonObject(with: Data(message)) { script.append([Int(at * 1000), m]) }
+}
+func plain(_ v: WireValue) -> Any {
+    switch v {
+    case .text(let s): return s
+    case .int(let i): return i
+    case .list(let l): return l.map(plain)
+    case .table(let t): return t.mapValues(plain)
+    }
+}
+
+note(0, wire.message(.helloAck))
+note(0, wire.message(.started, ["to": "Chợ Bến Thành"]))
+var second = 0.0, meters = from
+while meters <= to {
+    let now = start + second
+    let coord = route.position(at: meters).0
+    let ahead = Geo.bearing(route.position(at: max(meters - 5, 0)).0, route.position(at: min(meters + 5, route.length)).0)
+    let (state, _) = guide.update(Fix(coord: coord, accuracy: 5, speed: speed, course: ahead, time: now))
+    guard case .onRoute(let p) = state else { print("state", state); break }
+    let rider = MapRider(coord: p.coord, heading: ahead, speed: speed, along: p.along, toNext: p.toNext)
+    let plan = planner.plan(rider, route: mapRoute, now: now)
+    feed.update(plan) { painter.name($0, tiles: Set($0.tiles), route: mapRoute) }
+    // The link carries a second's worth of pictures.
+    budget = min(budget + link, link)
+    while budget > 0 {
+        while let (cell, name) = feed.missing() {
+            for place in cell.tiles where tiles[place] == nil {
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent("\(place.zoom)-\(place.x)-\(place.y).pbf")) else {
+                    print("missing", place.zoom, place.x, place.y); exit(1)
+                }
+                tiles[place] = VectorTile(Bytes(data))
+            }
+            let began = DispatchTime.now().uptimeNanoseconds
+            guard let png = painter.paint(cell, tiles: tiles, route: mapRoute) else { print("cannot pack", cell); exit(1) }
+            painting += Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+            painted += 1
+            bytes += png.count
+            try Data(png).write(to: out.appendingPathComponent("\(name).png"))
+            feed.drawn(name, png)
+        }
+        guard let piece = feed.next(now) else { break }
+        let message = wire.message(.map, piece)
+        budget -= Double(message.count)
+        note(second, message)
+        if case .text(let id)? = piece["id"], piece["i"] == .int((plain(piece["n"]!) as! Int) - 1) {
+            have.append(id)
+            if have.count > 24 { have.removeFirst() }
+            feed.receipt(have)
+        }
+    }
+    var shown: [String: WireValue]?
+    if let set = feed.show(rider, route: mapRoute, now: now) {
+        note(second, wire.message(.map, set))
+        if case .table(let pos)? = set["pos"] { shown = set.merging(pos) { $1 } }
+        switches += 1
+    }
+    if let pos = feed.pos(rider, route: mapRoute) { note(second, wire.message(.map, pos)); shown = pos.merging(shown ?? [:]) { $1 } }
+    if !feed.isShowing { late += 1 }
+    var face = BandFace()
+    face.progress = p
+    face.kph = Int(speed * 3.6)
+    face.limit = 50
+    face.length = route.length
+    if let update = wire.update(face.fields(now: now)) { note(second, update) }
+    var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
+    frame["zoom"] = plan.frame.zoom
+    frame["turn"] = plan.frame.turn
+    frame["meters"] = meters
+    frame["cells"] = frame["cells"] ?? NSNull()
+    frames.append(frame)
+    second += 1
+    meters += speed
+}
+print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map")
+try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
+let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
+try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

@@ -6,7 +6,7 @@ export const VERSION = 1
 export function blank() {
   return {
     phase: 'wait', turn: '', dist: '', act: '', street: '', left: '', time: '', eta: '', note: '', cam: '',
-    kph: 0, limit: 0, over: 0, done: 0, title: '', text: '', idle: 0
+    kph: 0, limit: 0, over: 0, done: 0, title: '', text: '', idle: 0, ride: '', mapped: false
   }
 }
 
@@ -22,7 +22,8 @@ export function open(raw) {
 
 // Returns only what follows from one message:
 // set: fields to change, buzz: {long, times}, answer: a message type for the phone, quit: ms until the app closes.
-export function apply(message) {
+// `ride`: the ride the page is showing.
+export function apply(message, ride) {
   const p = message.body
   switch (message.type) {
     case 'HELLO_ACK':
@@ -31,7 +32,8 @@ export function apply(message) {
     case 'PING':
       return { answer: 'PONG' }
     case 'SESSION_STARTED':
-      return { set: Object.assign(blank(), { phase: 'ride' }) }
+      // The same ride goes on after the glass was dark: keep what is there.
+      return { set: Object.assign(p.id && p.id === ride ? {} : blank(), { phase: 'ride', ride: p.id || '' }) }
     case 'NAVIGATION_UPDATE':
       return { set: Object.assign({ phase: 'ride' }, p) }
     case 'ALERT':

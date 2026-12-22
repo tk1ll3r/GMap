@@ -21,6 +21,11 @@ test('a ride starts clean and takes only the fields that changed', () => {
   assert.equal(state.street, 'Lê Lợi')
   assert.equal(state.kph, 31)
 })
+test('the same ride goes on where it was, another one starts clean', () => {
+  const again = apply(open({ t: 'SESSION_STARTED', p: { id: '7' } }), '7').set
+  assert.deepEqual(again, { phase: 'ride', ride: '7' })
+  assert.equal(apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7').set.mapped, false)
+})
 test('without a ride the page waits', () => {
   assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1 })
   assert.deepEqual(say('HELLO_ACK', { idle: 0 }).set, { idle: 0 })

@@ -46,6 +46,7 @@ final class BandManager: ObservableObject {
     var onStop: () -> Void = {}
 
     private let radio = BandRadio()
+    private let mapper = BandMapper()
     private var session: BandSession?
     private var keys: [Bytes] = []
     private var needs: Set<Need> = []
@@ -62,6 +63,10 @@ final class BandManager: ObservableObject {
 
     private var destination: String?
     private var riding: Bool { destination != nil }
+    /// Tells the page a ride that goes on from a new one.
+    private var rideID = ""
+    /// Map pictures the page has, as it last said.
+    private var pageHas: [String] = []
     private var page = BandPage()
     private var pageTickedAt = Date.distantPast
     private var wire = RideWire()
@@ -76,7 +81,14 @@ final class BandManager: ObservableObject {
     var needsInstall: Bool { packageURL != nil && (installedVersion ?? 0) < Self.watchVersion }
     private var isActive: Bool { state == .searching || state == .connecting || state == .ready }
 
-    init() { radio.onEvent = { [weak self] in self?.handle($0) } }
+    init() {
+        radio.onEvent = { [weak self] in self?.handle($0) }
+        mapper.hasRoom = { [weak self] in self?.session?.hasRoom ?? false }
+        mapper.send = { [weak self] payload, urgent in
+            guard let self else { return }
+            self.session?.message(Self.package, self.wire.message(.map, payload), urgent: urgent)
+        }
+    }
 
     // MARK: Set-up
 
@@ -138,8 +150,10 @@ final class BandManager: ObservableObject {
             if now.timeIntervalSince(pageTickedAt) >= 1 {
                 pageTickedAt = now
                 if session?.isHeld == false { perform(page.tick(now)) }
+                if !page.isOpen { mapper.closed() }
                 sendFace(now)
             }
+            mapper.pump()
         }
         // A short wait: leaving one screen for the next must not drop the link.
         if let idleSince, now.timeIntervalSince(idleSince) > 4 { disconnect() }
@@ -191,6 +205,7 @@ final class BandManager: ObservableObject {
         installing = nil
         pageWasOpen = page.isOpen
         page.stop()
+        mapper.closed()
     }
 
     private func failed(_ trouble: Trouble) {
@@ -215,6 +230,7 @@ final class BandManager: ObservableObject {
             session = BandSession(keys: keys, write: { [weak self] in self?.radio.send($0) }, event: { [weak self] in self?.handle($0) },
                                   log: { Journal.add(.band, $0) })
             session?.radioBusy = { [weak self] in self?.radio.isBusy ?? false }
+            session?.onRoom = { [weak self] in self?.mapper.pump() }
             link = id
             session?.start()
         case .bytes(let data): session?.receive(data)
@@ -278,8 +294,10 @@ final class BandManager: ObservableObject {
 
     // MARK: Riding
 
-    func startRide(to name: String) {
+    func startRide(to name: String, _ route: Route) {
         destination = name
+        rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
+        mapper.start(route)
         face = BandFace()
         wire = RideWire()
         hold(.ride)
@@ -295,10 +313,14 @@ final class BandManager: ObservableObject {
     private func beginOnPage() {
         guard let destination else { return }
         wire.forget()
-        send(.started, ["to": .text(destination)])
+        send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
+        mapper.opened(pageHas)
     }
+    /// After looking for the way again.
+    func newRoute(_ route: Route) { mapper.route(route) }
+    func move(_ rider: MapRider) { mapper.move(rider) }
     private func perform(_ step: BandPage.Step?) {
         guard let step else { return }
         switch step {
@@ -314,18 +336,23 @@ final class BandManager: ObservableObject {
     private func heard(_ word: RideWire.Word) {
         if case .bye = word {
             Journal.add(.band, "App trên vòng đóng")
+            mapper.closed()
             return page.left()
         }
         page.heard(Date())
         switch word {
-        case .hello(let version):
-            Journal.add(.band, "App trên vòng chào, bản \(version)")
+        case .hello(let version, let have):
+            Journal.add(.band, "App trên vòng chào, bản \(version), có \(have.count) ảnh bản đồ")
+            pageHas = have
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
             beginOnPage()
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
-        case .command, .pong, .bye, .receipt: break
+        case .receipt(let have):
+            pageHas = have
+            mapper.receipt(have)
+        case .command, .pong, .bye: break
         }
     }
 
@@ -335,7 +362,7 @@ final class BandManager: ObservableObject {
     }
     /// At most once a second, and only after the last one has arrived: a slow link must not pile up old news.
     private func sendFace(_ now: Date) {
-        guard riding, page.isOpen, let session, !session.isHeld, session.backlog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
+        guard riding, page.isOpen, let session, !session.isHeld, session.urgentBacklog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
               let message = wire.update(face.fields(now: now)) else { return }
         faceSentAt = now
         session.message(Self.package, message)
@@ -359,6 +386,7 @@ final class BandManager: ObservableObject {
     private func finishRide() {
         destination = nil
         page.stop()
+        mapper.stop()
         // The last message still has to get there.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.riding == false { self?.release(.ride) } }
     }

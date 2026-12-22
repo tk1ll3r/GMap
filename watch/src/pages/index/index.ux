@@ -4,9 +4,34 @@
       <image class="logo" src="/common/logo.png"></image>
       <text class="head">Đường Đi</text>
       <text class="soft">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở Đường Đi trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 
-    <div class="ride" if="{{phase === 'ride'}}">
+    <!-- With the map: turn on top, speed below, the rider in between. -->
+    <stack class="page" if="{{phase === 'ride' && mapped}}" onclick="ask">
+      <stack class="sheet" style="left: {{mx}}px; top: {{my}}px">
+        <image for="{{slots}}" tid="k" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="left: {{$item.x}}px; top: {{$item.y}}px"></image>
+      </stack>
+      <image class="mark" src="/common/mark/{{ma}}.png"></image>
+      <div class="above">
+        <div class="way">
+          <image class="small" src="/common/turn/{{turn || 'straight'}}.png"></image>
+          <text class="far">{{dist || '…'}}</text>
+        </div>
+        <text class="road">{{street || act}}</text>
+      </div>
+      <div class="pill" if="{{cam || note}}"><text class="{{note ? 'note' : 'cam'}}">{{note || 'Camera ' + cam}}</text></div>
+      <div class="below">
+        <div class="pace">
+          <text class="kmh {{over ? 'fast' : ''}}">{{kph}}</text>
+          <div class="post" if="{{limit > 0}}"><text class="max">{{limit}}</text></div>
+        </div>
+        <text class="time">{{lost ? 'Mất kết nối' : eta ? eta + ' · ' + left : ''}}</text>
+      </div>
+    </stack>
+
+    <!-- Without it: everything in large letters. -->
+    <div class="ride" if="{{phase === 'ride' && !mapped}}">
       <image class="turn" src="/common/turn/{{turn || 'straight'}}.png"></image>
       <text class="dist">{{dist || '…'}}</text>
       <text class="act">{{act || 'Đang định vị'}}</text>
@@ -47,36 +72,63 @@
 <script>
 import app from '@system.app'
 import brightness from '@system.brightness'
+import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
+import { Gatherer, Glide, RIDER, SLOTS, assign, corner, decode, facing, surplus } from '../../common/map.js'
 import { VERSION, apply, blank, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
+// The map moves this often; at town speed one step is about a pixel.
+const STEP = 200
+const FOLDER = 'internal://cache/map/'
+
+const empty = () => Array.from({ length: SLOTS }, (_, k) => ({ k, src: '', x: 0, y: 0 }))
 
 export default {
-  private: Object.assign(blank(), { lost: false, asking: false, flash: null }),
+  private: Object.assign(blank(), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ma: 0 }),
 
   onInit() {
     this.heardAt = 0
     this.timers = []
+    this.have = []
+    this.cells = Array(SLOTS).fill(null)
+    this.gatherer = new Gatherer()
+    this.glide = new Glide()
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
     this.link.onopen = () => this.hello()
+    // Pictures of the last ride: the same place looks the same today.
+    file.list({
+      uri: FOLDER,
+      success: (data) => {
+        this.have = data.fileList.filter((f) => f.length > 0).map((f) => f.uri.split('/').pop().replace('.png', ''))
+        this.ready = true
+        this.hello()
+      },
+      fail: () => {
+        this.ready = true
+        this.hello()
+      }
+    })
   },
   onShow() {
     this.shownAt = Date.now()
     this.keepLight(true)
     this.hello()
     this.clock = setInterval(() => this.check(), 2000)
+    this.move()
   },
   onHide() {
     clearInterval(this.clock)
+    this.rest()
     this.keepLight(false)
     this.send('BYE')
   },
   onDestroy() {
     clearInterval(this.clock)
+    this.rest()
     this.timers.forEach(clearTimeout)
   },
 
@@ -86,7 +138,7 @@ export default {
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
-    this.send('HELLO', { v: VERSION })
+    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have })
   },
   send(type, body) {
     const data = body ? { t: type, p: body } : { t: type }
@@ -98,9 +150,11 @@ export default {
     if (!message) return
     this.heardAt = Date.now()
     this.lost = false
-    const { set, buzz, flash, answer, quit } = apply(message)
+    if (message.type === 'MAP_TILE') return this.chart(message.body)
+    const { set, buzz, flash, answer, quit } = apply(message, this.ride)
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
     if (this.phase === 'end') this.asking = false
+    if (!this.mapped) this.rest()
     if (answer) this.send(answer)
     if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
     if (flash) this.show(flash)
@@ -123,8 +177,70 @@ export default {
     if (brightness) brightness.setKeepScreenOn({ keepScreenOn: on, fail: (e, code) => console.log('light failed: ' + code) })
   },
 
+  chart(p) {
+    if (p.k === 'tile') {
+      const pieces = this.gatherer.add(p)
+      if (pieces) this.store(p.id, pieces)
+    } else if (p.k === 'pos') {
+      this.glide.set(p, Date.now(), false)
+      this.move()
+    } else if (p.k === 'set') {
+      const cells = assign(p.new ? this.cells.map(() => null) : this.cells, p.cells)
+      const at = corner(p.new ? null : this.corner, p.cells)
+      cells.forEach((c, k) => {
+        if (c === this.cells[k] && at === this.corner) return
+        this.slots.splice(k, 1, c ? { k, src: FOLDER + c[0] + '.png', x: c[1] - at.x, y: c[2] - at.y } : { k, src: '', x: 0, y: 0 })
+      })
+      this.cells = cells
+      this.corner = at
+      this.glide.set(p.pos, Date.now(), !!p.new || !this.mapped)
+      this.mapped = true
+      this.move()
+    }
+  },
+  store(id, pieces) {
+    const receipt = () => this.send('RASTER_RECEIPT', { have: this.have })
+    file.writeArrayBuffer({
+      uri: FOLDER + id + '.png',
+      buffer: decode(pieces),
+      success: () => {
+        if (!this.have.includes(id)) this.have.push(id)
+        const old = surplus(this.have, this.cells.map((c) => (c ? c[0] : '')))
+        this.have = this.have.filter((name) => !old.includes(name))
+        old.forEach((name) => file.delete({ uri: FOLDER + name + '.png' }))
+        receipt()
+      },
+      fail: (e, code) => {
+        console.log('store failed: ' + code)
+        receipt()
+      }
+    })
+  },
+  // Runs only while there is somewhere to glide to.
+  move() {
+    if (!this.mapped || !this.glide.path) return
+    if (!this.moving) this.moving = setInterval(() => this.step(), STEP)
+    this.step()
+  },
+  step() {
+    const p = this.glide.at(Date.now())
+    const x = Math.round(RIDER.x - p.x + this.corner.x), y = Math.round(RIDER.y - p.y + this.corner.y)
+    if (x !== this.mx) this.mx = x
+    if (y !== this.my) this.my = y
+    const a = facing(p.a)
+    if (a !== this.ma) this.ma = a
+    if (p.done) this.rest()
+  },
+  rest() {
+    clearInterval(this.moving)
+    this.moving = null
+  },
+
   ask() {
     this.asking = true
+    clearTimeout(this.asked)
+    // A sleeve or rain may have touched the glass.
+    this.asked = setTimeout(() => this.unask(), 6000)
   },
   unask() {
     this.asking = false
@@ -148,6 +264,24 @@ export default {
   .head { width: 176px; font-family: Heavy; font-size: 33px; color: #ffffff; text-align: center; }
   .line { width: 176px; margin-top: 10px; font-family: Plain; font-size: 29px; color: #ffffff; text-align: center; }
   .soft { max-width: 176px; font-family: Plain; font-size: 25px; color: #a8b3bd; text-align: center; }
+  .tiny { margin-top: 26px; font-family: Plain; font-size: 17px; color: #6d7883; }
+
+  /* Without all of this the sheet is squeezed to the size of the glass, and cuts the map off there. */
+  .sheet { position: absolute; width: 2560px; height: 2560px; min-width: 2560px; min-height: 2560px; flex-shrink: 0; overflow: visible; }
+  .cell { width: 256px; height: 256px; }
+  .mark { left: 82px; top: 347px; width: 48px; height: 48px; }
+  .above { width: 212px; height: 142px; padding-top: 28px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
+  .way { height: 62px; align-items: center; justify-content: center; }
+  .small { width: 56px; height: 56px; }
+  .far { margin-left: 6px; font-family: Heavy; font-size: 44px; color: #ffffff; }
+  .road { width: 184px; height: 34px; font-family: Heavy; font-size: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
+  .pill { left: 26px; top: 150px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: rgba(0, 0, 0, 0.8); }
+  .below { top: 420px; width: 212px; height: 100px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-top-left-radius: 30px; border-top-right-radius: 30px; }
+  .pace { height: 58px; align-items: center; justify-content: center; }
+  .kmh { font-family: Heavy; font-size: 46px; color: #ffffff; }
+  .post { width: 48px; height: 48px; margin-left: 14px; border-radius: 24px; border: 6px solid #e02b20; background-color: #ffffff; align-items: center; justify-content: center; }
+  .max { font-family: Heavy; font-size: 23px; color: #000000; }
+  .time { font-family: Plain; font-size: 21px; color: #c5ced6; }
 
   .turn { width: 108px; height: 108px; margin-top: 26px; }
   .dist { height: 62px; font-family: Heavy; font-size: 56px; color: #ffffff; }

@@ -216,7 +216,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
         activity.start(trip.destination.name, activityState(nil))
-        band.startRide(to: trip.destination.name)
+        band.startRide(to: trip.destination.name, route)
         say(route.maneuvers[0].text, urgent: false)
         if let fix { drive(fix, trip) }
     }
@@ -314,13 +314,17 @@ final class AppModel: ObservableObject {
         }
         switch state {
         case .weak: problem = "GPS yếu"
-        case .drifting: problem = nil
+        case .drifting:
+            problem = nil
+            moveBand(fix, nil)
         case .offRoute:
+            moveBand(fix, nil)
             problem = rerouting ? "Đang tìm lại đường…" : "Bạn đang ngoài tuyến"
             reroute(fix, trip, guide)
         case .arrived: return arrive(trip)
         case .onRoute(let p):
             progress = p
+            moveBand(fix, p)
             if guide.wrongWay {
                 problem = "Bạn đang đi ngược hướng"
                 if !toldWrongWay {
@@ -349,6 +353,11 @@ final class AppModel: ObservableObject {
         }
         activity.update(activityState(progress))
         band.show(bandFace)
+    }
+    /// `p` is nil away from the route.
+    private func moveBand(_ fix: Fix, _ p: RideProgress?) {
+        band.move(MapRider(coord: p?.coord ?? fix.coord, heading: p?.heading ?? fix.course ?? progress?.heading ?? 0, speed: fix.speed ?? 0,
+                           along: p?.along, toNext: p?.toNext))
     }
     private var bandFace: BandFace {
         var face = BandFace()
@@ -403,6 +412,7 @@ final class AppModel: ObservableObject {
                 chosen = 0
                 stage = .driving(rest)
                 begin(route)
+                band.newRoute(route)
                 loadSpeeds()
                 Journal.add(.route, "Tuyến mới \(Int(route.length)) m")
             } catch {

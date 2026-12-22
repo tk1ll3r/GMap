@@ -86,10 +86,11 @@ final class PageTests: XCTestCase {
     }
     func testReadsThePage() {
         func read(_ s: String) -> RideWire.Word? { RideWire.read(Bytes(s.utf8)) }
-        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3))
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3, have: []))
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3,"have":["a"]}}"#), .hello(version: 3, have: ["a"]))
         XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
-        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"held":"a","have":["1","2"]}}"#), .receipt(held: "a", have: ["1", "2"]))
+        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(["1", "2"]))
         // Some versions wrap the message, or send it as text.
         XCTAssertEqual(read(#"{"data":{"t":"PONG"}}"#), .pong)
         XCTAssertEqual(read(#"{"data":"{\"t\":\"PONG\"}"}"#), .pong)

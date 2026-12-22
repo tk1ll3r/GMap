@@ -8,6 +8,7 @@
   "deviceTypeList": ["watch"],
   "features": [
     { "name": "system.app" },
+    { "name": "system.file" },
     { "name": "system.interconnect" },
     { "name": "system.vibrator" },
     { "name": "system.brightness" }

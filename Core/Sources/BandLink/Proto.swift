@@ -38,61 +38,65 @@ struct Proto {
     }
 }
 
-struct ProtoReader {
-    enum Value { case int(UInt64), data(Bytes) }
-    private let fields: [(number: Int, value: Value)]
+/// Reads without copying: inner messages are slices of the outer one.
+package struct ProtoReader {
+    package enum Value { case int(UInt64), data(ArraySlice<UInt8>) }
+    package let fields: [(number: Int, value: Value)]
 
+    package init?(_ bytes: Bytes) { self.init(bytes[...]) }
     /// nil on malformed input.
-    init?(_ bytes: Bytes) {
-        var i = 0
+    package init?(_ bytes: ArraySlice<UInt8>) {
+        var i = bytes.startIndex
         var out: [(Int, Value)] = []
-        func varint() -> UInt64? {
-            var v: UInt64 = 0
-            var shift: UInt64 = 0
-            while i < bytes.count, shift < 64 {
-                let b = bytes[i]
-                i += 1
-                v |= UInt64(b & 0x7f) << shift
-                if b < 0x80 { return v }
-                shift += 7
-            }
-            return nil
-        }
-        while i < bytes.count {
-            guard let tag = varint(), tag >> 3 > 0, tag >> 3 < 1 << 29 else { return nil }
+        while i < bytes.endIndex {
+            guard let tag = Self.varint(bytes, &i), tag >> 3 > 0, tag >> 3 < 1 << 29 else { return nil }
             let number = Int(tag >> 3)
             switch tag & 7 {
             case 0:
-                guard let v = varint() else { return nil }
+                guard let v = Self.varint(bytes, &i) else { return nil }
                 out.append((number, .int(v)))
             case 2:
-                guard let n = varint(), n <= UInt64(bytes.count - i) else { return nil }
-                out.append((number, .data(Bytes(bytes[i..<i + Int(n)]))))
+                guard let n = Self.varint(bytes, &i), n <= UInt64(bytes.endIndex - i) else { return nil }
+                out.append((number, .data(bytes[i..<i + Int(n)])))
                 i += Int(n)
             case 1, 5:
                 let n = tag & 7 == 1 ? 8 : 4
-                guard bytes.count - i >= n else { return nil }
+                guard bytes.endIndex - i >= n else { return nil }
                 i += n
             default: return nil
             }
         }
         fields = out
     }
+    package static func varint(_ bytes: ArraySlice<UInt8>, _ i: inout Int) -> UInt64? {
+        var v: UInt64 = 0
+        var shift: UInt64 = 0
+        while i < bytes.endIndex, shift < 64 {
+            let b = bytes[i]
+            i += 1
+            v |= UInt64(b & 0x7f) << shift
+            if b < 0x80 { return v }
+            shift += 7
+        }
+        return nil
+    }
 
-    func int(_ number: Int) -> Int? {
+    package func int(_ number: Int) -> Int? {
         for f in fields where f.number == number { if case .int(let v) = f.value { return Int(truncatingIfNeeded: v) } }
         return nil
     }
-    func data(_ number: Int) -> Bytes? {
+    package func slice(_ number: Int) -> ArraySlice<UInt8>? {
         for f in fields where f.number == number { if case .data(let v) = f.value { return v } }
         return nil
     }
-    func text(_ number: Int) -> String? { data(number).flatMap { String(bytes: $0, encoding: .utf8) } }
-    func message(_ number: Int) -> ProtoReader? { data(number).flatMap(ProtoReader.init) }
-    func messages(_ number: Int) -> [ProtoReader] {
+    package func data(_ number: Int) -> Bytes? { slice(number).map(Bytes.init) }
+    package func text(_ number: Int) -> String? { slice(number).flatMap { String(bytes: $0, encoding: .utf8) } }
+    package func message(_ number: Int) -> ProtoReader? { slice(number).flatMap(ProtoReader.init) }
+    package func messages(_ number: Int) -> [ProtoReader] { slices(number).compactMap(ProtoReader.init) }
+    package func slices(_ number: Int) -> [ArraySlice<UInt8>] {
         fields.compactMap { f in
             guard f.number == number, case .data(let v) = f.value else { return nil }
-            return ProtoReader(v)
+            return v
         }
     }
 }

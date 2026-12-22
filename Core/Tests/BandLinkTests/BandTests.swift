@@ -267,6 +267,26 @@ final class BandTests: XCTestCase {
         p.session.tellPresence("x.y", here: false)
         XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(8)?.int(2), 2)
     }
+    func testPicturesWaitForDirections() {
+        let pair = ready(), package = "x.y"
+        var rooms = 0
+        pair.session.onRoom = { rooms += 1 }
+        XCTAssertTrue(pair.session.hasRoom)
+        pair.band.silent = true
+        for i in 0..<8 { pair.session.message(package, [UInt8(i)], urgent: false) }
+        XCTAssertFalse(pair.session.hasRoom)
+        XCTAssertEqual(pair.session.urgentBacklog, 0)
+        pair.session.message(package, [99])
+        XCTAssertEqual(pair.session.urgentBacklog, 1)
+        XCTAssertEqual(rooms, 0)
+        pair.band.silent = false
+        pair.pass(3)
+        XCTAssertEqual(pair.session.backlog, 0)
+        XCTAssertGreaterThan(rooms, 0)
+        let order = pair.band.commands.compactMap { $0.0 == 20 && $0.1 == 8 ? $0.2.message(22)?.message(9)?.data(2)?.first : nil }
+        // Four frames were on the way already.
+        XCTAssertEqual(order, [0, 1, 2, 3, 99, 4, 5, 6, 7])
+    }
     func testRegistersAsAndroidThenAsPhone() {
         let p = ready()
         p.session.register()

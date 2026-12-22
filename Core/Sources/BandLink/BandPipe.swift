@@ -36,6 +36,7 @@ struct BandPipe {
     private var repeatedAt = Date.distantPast
 
     var backlog: Int { queue.count + flights.count }
+    var urgentBacklog: Int { queue.filter(\.urgent).count + flights.filter(\.packet.urgent).count }
     /// Bytes still to be confirmed.
     var backlogBytes: Int { queue.reduce(0) { $0 + $1.body.count } + flights.reduce(0) { $0 + $1.packet.body.count } }
 

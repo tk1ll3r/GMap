@@ -95,6 +95,11 @@ public final class BandSession {
     /// Messages still on their way.
     public var backlog: Int { pipe.backlog + held.count }
     public var backlogBytes: Int { pipe.backlogBytes }
+    /// The same without what can wait, such as map pictures.
+    public var urgentBacklog: Int { pipe.urgentBacklog + held.filter(\.urgent).count }
+    /// Called when the Band has confirmed something and the link can carry more.
+    public var onRoom: () -> Void = {}
+    public var hasRoom: Bool { isReady && !isHeld && upload == nil && backlog < 2 }
 
     /// `keys`: every pairing key that might fit. The Band's answer shows which one does.
     public init?(keys: [Bytes], nonce: (() -> Bytes)? = nil, clock: @escaping () -> Date = Date.init, write: @escaping (Data) -> Void,
@@ -177,7 +182,9 @@ public final class BandSession {
     public func receive(_ data: Data) {
         for frame in decoder.push(Bytes(data)) where phase == .opening || phase == .open {
             switch frame.kind {
-            case .ack: if phase == .open { carry(pipe.confirmed(frame.sequence, now)) }
+            case .ack:
+                if phase == .open { carry(pipe.confirmed(frame.sequence, now)) }
+                if hasRoom { onRoom() }
             case .nack: if phase == .open { carry(pipe.wanted(frame.sequence, now)) }
             case .session: opened(frame.payload)
             case .data:
