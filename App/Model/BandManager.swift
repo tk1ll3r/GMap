@@ -60,6 +60,9 @@ final class BandManager: ObservableObject {
     private var installStarted = Date()
 
     private var pageWasOpen = false
+    /// Since when the page is there without having been told about the ride; nil once it has been.
+    private var greetingSince: Date?
+    private var begunAt = Date.distantPast
 
     /// What the rider has chosen; takes effect at once, also during a ride.
     var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
@@ -171,6 +174,12 @@ final class BandManager: ObservableObject {
                 pageTickedAt = now
                 if session?.isHeld == false { perform(page.tick(now)) }
                 if !page.isOpen { mapper.closed() }
+                if riding, page.isOpen, begunAt == .distantPast, greetingSince == nil { greetingSince = now }
+                // Its first word can get lost while the link to the page is still opening.
+                if riding, page.isOpen, session?.isHeld == false, let since = greetingSince, now.timeIntervalSince(since) >= 3 {
+                    Journal.add(.band, "App trên vòng mở nhưng chưa chào, vẫn bắt đầu")
+                    beginOnPage()
+                }
                 sendFace(now)
             }
             mapper.pump()
@@ -226,6 +235,8 @@ final class BandManager: ObservableObject {
         pageWasOpen = page.isOpen
         page.stop()
         mapper.closed()
+        greetingSince = nil
+        begunAt = .distantPast
     }
 
     private func failed(_ trouble: Trouble) {
@@ -276,7 +287,11 @@ final class BandManager: ObservableObject {
             installedVersion = apps.first { $0.package == Self.package }?.version
             Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
             openPage()
-        case .appOpened(let package): if package == Self.package { page.heard(Date()) }
+        case .appOpened(let package):
+            guard package == Self.package else { break }
+            page.heard(Date())
+            // The word itself may have come first.
+            if Date().timeIntervalSince(begunAt) > 3 { greetingSince = Date() }
         case .appMessage(let package, let bytes):
             if package == Self.package, let word = RideWire.read(bytes) { heard(word) }
         case .taken: taken()
@@ -336,10 +351,14 @@ final class BandManager: ObservableObject {
         // After a lost link the page is still there but believes that the phone is gone.
         if pageWasOpen { session?.tellPresence(Self.package, here: true) }
         pageWasOpen = false
+        greetingSince = nil
+        begunAt = .distantPast
         if let step = page.start(Date()) { perform(step) } else { beginOnPage() }
     }
     private func beginOnPage() {
         guard let destination else { return }
+        greetingSince = nil
+        begunAt = Date()
         wire.forget()
         send(.settings, lookInUse.fields)
         send(.started, ["to": .text(destination), "id": .text(rideID)])
@@ -379,6 +398,8 @@ final class BandManager: ObservableObject {
         if case .bye = word {
             Journal.add(.band, "App trên vòng đóng")
             mapper.closed()
+            greetingSince = nil
+            begunAt = .distantPast
             return page.left()
         }
         page.heard(Date())
@@ -443,7 +464,8 @@ final class BandManager: ObservableObject {
     }
     /// At most once a second, and only after the last one has arrived: a slow link must not pile up old news.
     private func sendFace(_ now: Date) {
-        guard riding, page.isOpen, let session, !session.isHeld, session.urgentBacklog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
+        // Before the greeting the page would take the numbers for the whole story and never ask for the map.
+        guard riding, page.isOpen, greetingSince == nil, let session, !session.isHeld, session.urgentBacklog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
               let message = wire.update(face.fields(look, now: now).merging(["dark": .int(isDark ? 1 : 0)]) { $1 }) else { return }
         faceSentAt = now
         session.message(Self.package, message)

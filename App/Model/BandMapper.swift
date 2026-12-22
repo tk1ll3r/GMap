@@ -66,12 +66,14 @@ final class BandMapper {
     /// The page is there and has these pictures.
     func opened(_ have: [String]) {
         isOpen = true
+        Journal.add(.band, "Bắt đầu gửi bản đồ, vòng đang giữ \(have.count) ảnh\(rider == nil ? ", chưa có vị trí" : "")")
         feed.restart(have: have)
         replan()
     }
     func closed() { isOpen = false }
     func receipt(_ have: [String]) {
         feed.receipt(have)
+        Journal.add(.band, "Vòng báo đang giữ \(have.count) ảnh bản đồ")
         show()
         pump()
     }
@@ -130,7 +132,10 @@ final class BandMapper {
     }
     private func show() {
         guard isOpen, let rider else { return }
-        if let set = feed.show(rider, route: route, now: Date()) { send(set, true) } else if let pos = feed.pos(rider, route: route) { send(pos, true) }
+        if let set = feed.show(rider, route: route, now: Date()) {
+            if set["new"] == .int(1) { Journal.add(.band, "Vòng hiện bản đồ mới") }
+            send(set, true)
+        } else if let pos = feed.pos(rider, route: route) { send(pos, true) }
     }
 
     /// Draws ahead, and sends as much as the link takes.
@@ -147,7 +152,8 @@ final class BandMapper {
             let png = painter.paint(cell, tiles: there, route: route)
             DispatchQueue.main.async { [weak self] in
                 // A picture that cannot be packed would be tried for ever: go on without a map instead.
-                guard let self, let png else { return }
+                guard let self else { return }
+                guard let png else { return Journal.add(.band, "Không vẽ được ảnh bản đồ") }
                 self.painting = false
                 self.feed.drawn(name, png)
                 self.pump()
