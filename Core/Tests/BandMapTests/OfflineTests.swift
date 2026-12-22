@@ -98,6 +98,7 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(found.first?.kind, "Đường")
         XCTAssertLessThan(Geo.distance(try XCTUnwrap(found.first).coord, here), 3000)
         XCTAssertEqual(index.find("Nam Kỳ Khởi Nghĩa", near: here).first, found.first)
+        XCTAssertEqual(index.find("dinh doc lap", near: here).first?.name, "Dinh Độc Lập")
         // Letters inside a word do not count, nor does half a match.
         XCTAssertTrue(index.find("khoi xyz", near: here).isEmpty)
         XCTAssertTrue(index.find("", near: here).isEmpty)

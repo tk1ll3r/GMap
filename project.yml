@@ -111,7 +111,11 @@ targets:
   DuongDiUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources:
+      - path: UITests
+        excludes: ["*.tar"]
+      # Roads of the city centre, for the ride without a network.
+      - { path: UITests/saigon.tar, buildPhase: resources }
     dependencies:
       - target: DuongDi
       - package: Core

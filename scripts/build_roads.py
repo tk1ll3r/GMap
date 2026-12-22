@@ -66,6 +66,9 @@ def main():
             os.link(f"{tiles}/{path}", f"{part}/{path}")
             if side == SIDE[2]:
                 box = [min(box[0], lon), min(box[1], lat), max(box[2], lon + side), max(box[3], lat + side)]
+        if box[0] > box[2]:  # A smaller map than Vietnam: nothing here.
+            shutil.rmtree(part, ignore_errors=True)
+            continue
         file = f"{OUT}/DuongDi-{short}-{info.replace('-', '')}.tar"
         run("valhalla_build_extract", "-c", config(part, file), "--overwrite", log=f"extract-{short}.log")
         # The app reads this to tell the user what the file is. It has to come last: Valhalla wants its index first.

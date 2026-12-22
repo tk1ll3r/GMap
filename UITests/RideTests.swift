@@ -169,6 +169,53 @@ final class RideTests: XCTestCase {
         shot("13 tuyến qua điểm dừng")
     }
 
+    /// Stores the map along a route. Then, without a network, map, search and routes have to come from the phone.
+    func testWithoutANetwork() throws {
+        let roads = try XCTUnwrap(Bundle(for: RideTests.self).path(forResource: "saigon", ofType: "tar"))
+        app.launchArguments = ["-roads", roads]
+        launch()
+        find("Dinh Độc Lập", "Dinh Độc Lập")
+        tap(app.buttons["Chỉ đường"], "directions")
+        tap(app.buttons["Tải bản đồ dọc tuyến"], "download of the map", wait: 30)
+        Thread.sleep(forTimeInterval: 3)
+        shot("30 đang tải")
+        XCTAssertTrue(text("Bản đồ dọc tuyến đã có trên máy").waitForExistence(timeout: 90), "the download does not end")
+        shot("31 đã tải")
+
+        app.terminate()
+        app.launchArguments += ["-pretendOffline", "YES"]
+        app.launch()
+        Thread.sleep(forTimeInterval: 5)
+        shot("32 mất mạng")
+        find("dinh doc lap", "Dinh Độc Lập")
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 5), "no place without a network")
+        shot("33 tìm được nơi đến")
+        tap(app.buttons["Chỉ đường"], "directions")
+        XCTAssertTrue(text("Tìm trên máy").waitForExistence(timeout: 20), "no route without a network")
+        Thread.sleep(forTimeInterval: 2)
+        shot("34 tìm đường trên máy")
+        tap(app.buttons["Bắt đầu"], "start")
+        let route = try road(to: Coord(10.7770, 106.6953))
+        let meters = ride(route, from: 0, seconds: 10)
+        shot("35 đang đi, không mạng")
+        let away = Geo.move(route.position(at: meters).0, bearing: 45, meters: 180)
+        for i in 0..<12 {
+            stand(Geo.move(away, bearing: 45, meters: Double(i) * 8), course: 45, speed: 8)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        shot("36 tìm lại đường, không mạng")
+        end()
+
+        tap(app.buttons["Cài đặt"], "settings")
+        app.swipeUp()
+        tap(app.buttons["Khi mất mạng"], "offline page")
+        Thread.sleep(forTimeInterval: 2)
+        shot("37 trang khi mất mạng")
+        tap(app.buttons["Thêm vùng"], "add an area")
+        Thread.sleep(forTimeInterval: 3)
+        shot("38 thêm vùng")
+    }
+
     func testRoaming() throws {
         launch()
         tap(app.buttons["Chạy không có tuyến"], "roaming")
