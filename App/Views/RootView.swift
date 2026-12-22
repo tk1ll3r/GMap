@@ -5,6 +5,8 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.verticalSizeClass) private var height
     @State private var sheet: Sheet?
+    /// Height of the cards at the top. The compass stands below them.
+    @State private var topHeight = 0.0
     enum Sheet: String, Identifiable { case search, settings, band, map; var id: String { rawValue } }
     /// The phone lies on its side: cards on the left, the map stays free on the right.
     private var wide: Bool { height == .compact }
@@ -12,7 +14,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            MapView(covered: UIEdgeInsets(top: 0, left: wide ? Self.column + 12 : 0, bottom: 0, right: 0)).ignoresSafeArea()
+            MapView(covered: UIEdgeInsets(top: 0, left: wide ? Self.column + 12 : 0, bottom: 0, right: 0), compass: wide ? 12 : topHeight + 18).ignoresSafeArea()
             if wide {
                 HStack(spacing: 12) {
                     VStack(spacing: 10) {
@@ -34,7 +36,10 @@ struct RootView: View {
                 .padding(.vertical, 8)
             } else {
                 VStack(spacing: 10) {
-                    top
+                    VStack(spacing: 10) { top }
+                        .background(GeometryReader { g in
+                            Color.clear.onAppear { topHeight = g.size.height }.onChange(of: g.size.height) { topHeight = $0 }
+                        })
                     Spacer()
                     HStack(alignment: .bottom) {
                         credit

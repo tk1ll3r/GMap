@@ -15,6 +15,8 @@ struct MapView: UIViewRepresentable {
     @Environment(\.colorScheme) private var scheme
     /// Room taken by the cards, so that the rider is not drawn behind them.
     var covered = UIEdgeInsets.zero
+    /// Distance of the compass from the top.
+    var compass = 12.0
 
     private var choice: MapChoice {
         MapChoice(style: settings.mapStyle ?? (scheme == .dark ? .dark : .liberty), buildings: settings.buildings, terrain: settings.terrain)
@@ -52,8 +54,9 @@ struct MapView: UIViewRepresentable {
         if map.contentInset != covered || context.coordinator.covered == nil {
             context.coordinator.covered = covered
             map.setContentInset(covered, animated: false, completionHandler: nil)
-            map.compassViewMargins = CGPoint(x: 12, y: covered.left > 0 ? 12 : 130)
         }
+        let margins = CGPoint(x: 12, y: compass)
+        if map.compassViewMargins != margins { map.compassViewMargins = margins }
         context.coordinator.update(map)
     }
 

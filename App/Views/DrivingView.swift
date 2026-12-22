@@ -40,7 +40,7 @@ struct DrivingTop: View {
                 Spacer(minLength: 0)
             }
             if let then = model.progress?.then, let p = model.progress, then.at - p.next.at < 300 {
-                Label("Rồi \(then.text)", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1).opacity(0.85)
+                Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1).opacity(0.85)
             }
             if let problem = model.problem, !model.rerouting { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
         }

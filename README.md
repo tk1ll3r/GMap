@@ -11,9 +11,7 @@ App chỉ đường cho iPhone (iOS 16.4 trở lên), hiện chỗ rẽ và bả
 
 ## Dựng app
 
-Máy macOS của GitHub biên dịch mỗi khi đẩy lên `main`. Lấy IPA mới nhất:
-
-    gh run download $(gh run list --workflow ios.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId') --name DuongDi-unsigned --dir out
+Máy macOS của GitHub biên dịch mỗi khi đẩy lên `main`. `scripts/ipa.sh` lấy bản mới nhất về `out/DuongDi.ipa`.
 
 Chạy thử trong simulator và chụp từng màn hình: `gh workflow run simulator.yml`. Mỗi lần khoảng 8 phút macOS; gói miễn phí có chừng 190 phút một tháng.
 

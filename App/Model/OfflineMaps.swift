@@ -103,6 +103,8 @@ actor OfflineNames {
     }
     /// The stored map has changed.
     func forget() { index = nil }
+    /// Here, because writing on the main thread would make the screen stutter.
+    func append(_ names: PlaceIndex, to file: URL) { OfflineFiles.append(names, to: file) }
 }
 
 /// The areas the rider has chosen to keep, and their download.
@@ -233,7 +235,7 @@ final class OfflineMaps: ObservableObject {
             while let piece = try await group.next() {
                 bytes += piece.bytes
                 done += 1
-                OfflineFiles.append(piece.names, to: names)
+                await OfflineNames.shared.append(piece.names, to: names)
                 if shown.timeIntervalSinceNow < -0.3 {
                     shown = Date()
                     download?.done = done
