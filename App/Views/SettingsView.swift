@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var settings: Settings
     @Environment(\.dismiss) private var dismiss
+    @State private var log: LogFile?
 
     var body: some View {
         NavigationStack {
@@ -15,6 +16,7 @@ struct SettingsView: View {
                     Toggle("Tránh trạm thu phí", isOn: $settings.avoidTolls)
                     Toggle("Tránh cao tốc", isOn: $settings.avoidHighways)
                     Toggle("Tránh phà", isOn: $settings.avoidFerries)
+                    Toggle("Ít đường lớn", isOn: $settings.calmRoads)
                 }
                 Section {
                     Toggle("Đọc chỉ dẫn", isOn: $settings.voice)
@@ -42,11 +44,26 @@ struct SettingsView: View {
                     Link("© OpenStreetMap contributors (ODbL)", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                     Text("Bản đồ: OpenFreeMap, OpenMapTiles. Tìm đường: Valhalla (FOSSGIS). Tìm địa điểm: Photon (komoot).").font(.footnote).foregroundStyle(.secondary)
                 }
+                Section {
+                    Button { log = Journal.export().map(LogFile.init) } label: { Label("Chia sẻ nhật ký", systemImage: "square.and.arrow.up") }
+                    Button("Xoá nhật ký", role: .destructive) { Journal.clear() }
+                } header: { Text("Tìm lỗi") } footer: { Text("Nhật ký nằm trên máy này và có vị trí các chuyến bạn đã đi. Khoá ghép đôi và địa chỉ của vòng được che.") }
             }
+            .sheet(item: $log) { ShareSheet(file: $0.url) }
             .navigationTitle("Cài đặt").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } } }
         }
     }
+}
+
+struct LogFile: Identifiable { let url: URL; var id: URL { url } }
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 struct BandView: View {

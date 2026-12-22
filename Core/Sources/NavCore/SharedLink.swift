@@ -1,25 +1,85 @@
 import Foundation
 
-/// Reads coordinates that are already in a shared link or text. It never contacts Google.
+/// Reads places out of shared links and text. It only uses what the text itself says and never asks Google for more.
 public enum SharedLink {
+    public enum Found: Equatable, Sendable {
+        case point(Coord, name: String?)
+        /// A short link: its redirect has to be read first.
+        case short(URL)
+        /// Only a name or an address; the rider must pick from search results.
+        case name(String)
+        case plusCode(PlusCode)
+    }
+
+    public static func read(_ text: String) -> Found? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let link = firstLink(in: text)
+        if let c = coordinate(in: text) { return .point(c, name: link.flatMap(name)) }
+        if let link {
+            if isShort(link) { return .short(link) }
+            if let name = name(in: link) { return PlusCode.find(in: name).map { .plusCode($0) } ?? .name(name) }
+            return nil
+        }
+        return PlusCode.find(in: text).map { .plusCode($0) }
+    }
+
     public static func coordinate(in text: String) -> Coord? {
         let decoded = text.removingPercentEncoding ?? text
         // The pin (!3d!4d) is the place itself; @lat,lng is only the middle of the map view.
         let patterns = [
             #"!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)"#,
-            #"[?&](?:q|query|ll|sll|daddr|destination)=(?:loc:)?(-?\d{1,2}\.\d+),\s*\+?(-?\d{1,3}\.\d+)"#,
+            #"[?&](?:q|query|ll|sll|daddr|destination|coordinate)=(?:loc:)?(-?\d{1,2}\.\d+),\s*\+?(-?\d{1,3}\.\d+)"#,
+            #"/maps/(?:search|place|dir/)/?(-?\d{1,2}\.\d+),\s*\+?(-?\d{1,3}\.\d+)"#,
             #"geo:(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)"#,
             #"@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)"#,
-            #"^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$"#,
+            #"^\s*\(?(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\)?\s*$"#,
         ]
         for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let m = regex.firstMatch(in: decoded, range: NSRange(decoded.startIndex..., in: decoded)),
-                  let a = Range(m.range(at: 1), in: decoded), let b = Range(m.range(at: 2), in: decoded),
-                  let lat = Double(decoded[a]), let lon = Double(decoded[b]) else { continue }
+            guard let m = match(pattern, decoded), let lat = Double(m[1]), let lon = Double(m[2]) else { continue }
             let c = Coord(lat, lon)
-            if c.isValid { return c }
+            // geo:0,0?q=… carries its place in q.
+            if c.isValid, c != Coord(0, 0) { return c }
+        }
+        return degrees(in: decoded)
+    }
+
+    /// 10°46'37.0"N 106°41'43.0"E, as map apps show a dropped pin.
+    private static func degrees(in text: String) -> Coord? {
+        let part = #"(\d{1,3})\s*°\s*(\d{1,2})\s*['′’]\s*(\d{1,2}(?:\.\d+)?)\s*["″”]?\s*"#
+        guard let m = match(part + "([NS])[,\\s+]*" + part + "([EWĐT])", text) else { return nil }
+        func value(_ i: Int) -> Double { (Double(m[i]) ?? 0) + (Double(m[i + 1]) ?? 0) / 60 + (Double(m[i + 2]) ?? 0) / 3600 }
+        let c = Coord(value(1) * (m[4] == "S" ? -1 : 1), value(5) * (m[8] == "W" || m[8] == "T" ? -1 : 1))
+        return c.isValid ? c : nil
+    }
+
+    static func firstLink(in text: String) -> URL? {
+        match(#"((?:https?|geo|comgooglemaps)://?[^\s<>"]+)"#, text).flatMap { URL(string: $0[1]) }
+    }
+    public static func isShort(_ url: URL) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        return host == "maps.app.goo.gl" || host == "g.co" || host == "maps.apple" || host == "goo.gl" && url.path.hasPrefix("/maps")
+    }
+
+    /// The place's name in a map link, or the address it searches for.
+    static func name(in url: URL) -> String? {
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let query = parts?.queryItems?.first { ["q", "query", "name", "destination", "daddr"].contains($0.name) }?.value
+        let folders = url.absoluteString.components(separatedBy: "/maps/place/")
+        let path = folders.count > 1 ? folders[1].components(separatedBy: CharacterSet(charactersIn: "/?")).first : nil
+        for raw in [path, query].compactMap({ $0 }) {
+            let clean = (raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? raw)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // A plus code keeps its plus sign.
+            if let code = raw.removingPercentEncoding, PlusCode.find(in: code) != nil { return code }
+            if clean.count >= 2, coordinate(in: clean) == nil { return clean }
         }
         return nil
+    }
+
+    static func match(_ pattern: String, _ text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (0..<m.numberOfRanges).map { i in Range(m.range(at: i), in: text).map { String(text[$0]) } ?? "" }
     }
 }

@@ -96,7 +96,7 @@ public struct CameraWatch {
 
     /// `heading` is the direction the camera watches traffic going. Unknown means warn anyway.
     static func faces(_ camera: Place, travel: Double) -> Bool {
-        camera.heading.map { Geo.headingGap($0, travel) <= 60 } ?? true
+        camera.heading.map { Geo.headingGap($0, travel) <= 45 } ?? true
     }
 
     /// The nearest camera ahead and whether this is the moment to announce it.
@@ -104,6 +104,8 @@ public struct CameraWatch {
         guard let next = onRoute.first(where: { $0.at > along }) else { return nil }
         return decide(CameraAlert(camera: next.place, meters: next.at - along), speed: speed)
     }
+    /// How far the next camera on the route is, however far that is.
+    public func distance(along: Double) -> Double? { onRoute.first { $0.at > along }.map { $0.at - along } }
 
     /// Without a route: cameras inside a 40° cone in the direction of travel.
     public mutating func ahead(_ fix: Fix, cameras: PlaceStore) -> (CameraAlert, announce: Bool)? {
@@ -116,7 +118,7 @@ public struct CameraWatch {
     }
 
     private mutating func decide(_ alert: CameraAlert, speed: Double) -> (CameraAlert, announce: Bool)? {
-        let lead = min(max(speed * 18, 200), 600)
+        let lead = min(max(speed * 15, 150), 500)
         guard alert.meters <= lead else { return nil }
         // Too late to be useful: show it, but do not start speaking.
         let speak = alert.meters > 40 && announced.insert(alert.camera.id).inserted

@@ -37,6 +37,30 @@ public enum Geo {
         return min(d, 360 - d)
     }
 
+    /// The point `meters` from `a` in the direction `bearing`.
+    public static func move(_ a: Coord, bearing: Double, meters: Double) -> Coord {
+        let r = bearing * .pi / 180
+        return Coord(a.lat + meters * cos(r) / metersPerDegree,
+                     a.lon + meters * sin(r) / (metersPerDegree * cos(a.lat * .pi / 180)))
+    }
+
+    public static func encodePolyline6(_ points: [Coord]) -> String {
+        var out: [UInt8] = []
+        var lat = 0, lon = 0
+        func add(_ delta: Int) {
+            var v = delta < 0 ? ~(delta << 1) : delta << 1
+            while v >= 32 { out.append(UInt8(32 | v & 31) + 63); v >>= 5 }
+            out.append(UInt8(v) + 63)
+        }
+        for p in points {
+            let a = Int((p.lat * 1e6).rounded()), b = Int((p.lon * 1e6).rounded())
+            add(a - lat)
+            add(b - lon)
+            (lat, lon) = (a, b)
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
     /// Google encoded polyline with 6 decimals, as Valhalla returns it. nil when truncated or corrupt.
     public static func decodePolyline6(_ text: String) -> [Coord]? {
         var points: [Coord] = []

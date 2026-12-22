@@ -24,7 +24,7 @@ struct RootView: View {
                 switch model.stage {
                 case .browse: LayerBar()
                 case .place(let p): PlaceCard(place: p)
-                case .choosing(let p): RouteCard(place: p)
+                case .choosing(let trip): RouteCard(trip: trip)
                 case .driving: DrivingBottom()
                 }
             }
@@ -41,6 +41,11 @@ struct RootView: View {
         .alert("Đường Đi", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.message ?? "") }
+        .alert("Đi tiếp chuyến trước?", isPresented: Binding(get: { model.resumable != nil }, set: { if !$0 { model.resumable = nil } })) {
+            Button("Đi tiếp") { model.resume() }
+            Button("Thôi", role: .cancel) { model.forgetResume() }
+        } message: { Text("Chuyến tới \(model.resumable?.destination.name ?? "") bị ngắt giữa chừng.") }
+        .onChange(of: model.searchFor) { if $0 != nil { sheet = .search } }
     }
 
     private var searchBar: some View {
@@ -144,7 +149,7 @@ struct PlaceCard: View {
                 Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
                     .accessibilityLabel("Đóng")
             }
-            Button { model.findRoutes(to: place) } label: {
+            Button { model.findRoutes(Trip(to: place)) } label: {
                 Label("Chỉ đường", systemImage: "arrow.triangle.turn.up.right.diamond.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
@@ -155,11 +160,11 @@ struct PlaceCard: View {
 struct RouteCard: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var settings: Settings
-    let place: SavedPlace
+    let trip: Trip
     var body: some View {
         Card {
             HStack {
-                Text(place.name).font(.headline).lineLimit(1)
+                Text(trip.destination.name).font(.headline).lineLimit(1)
                 Spacer()
                 Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
                     .accessibilityLabel("Đóng")
@@ -170,9 +175,9 @@ struct RouteCard: View {
                 Text("Xe điện, 50cc").tag(Vehicle.moped)
             }
             .pickerStyle(.segmented)
-            .onChange(of: settings.vehicle) { _ in model.findRoutes(to: place) }
+            .onChange(of: settings.vehicle) { _ in model.findRoutes(trip) }
             if model.loading {
-                HStack { ProgressView(); Text("Đang tìm đường…") }.frame(maxWidth: .infinity).padding()
+                HStack { ProgressView(); Text(model.fix == nil ? "Đang chờ GPS…" : "Đang tìm đường…") }.frame(maxWidth: .infinity).padding()
             }
             ForEach(Array(model.routes.enumerated()), id: \.offset) { i, r in
                 Button { model.chosen = i } label: {

@@ -82,22 +82,36 @@ public enum SpeedRules {
     }
 }
 
-/// Decides when to warn about speeding: once per spell, and only after it lasts a few seconds.
+/// Decides when to warn about speeding: after 3 seconds over the limit, then once a minute while it lasts.
 public struct SpeedWatch {
     private var since: Date?
-    private var warned = false
+    private var warned: Date?
     public init() {}
 
-    public mutating func update(kph: Double, limit: Int?, now: Date) -> Bool {
-        // Phone GPS and speedometers disagree by a few km/h, so allow 5% + 2.
-        guard let limit, kph > Double(limit) * 1.05 + 2 else {
-            if limit.map({ kph <= Double($0) }) ?? true { since = nil; warned = false }
+    /// `margin`: phone GPS and speedometers disagree by a few km/h.
+    public mutating func update(kph: Double, limit: Int?, margin: Double = 3, now: Date) -> Bool {
+        guard let limit, kph > Double(limit) + margin else {
+            if limit.map({ kph <= Double($0) }) ?? true { since = nil; warned = nil }
             return false
         }
         let start = since ?? now
         since = start
-        guard !warned, now.timeIntervalSince(start) >= 3 else { return false }
-        warned = true
+        guard now.timeIntervalSince(start) >= 3, warned.map({ now.timeIntervalSince($0) >= 60 }) ?? true else { return false }
+        warned = now
         return true
+    }
+}
+
+/// Tells once about each lower limit that is posted ahead, in time to slow down.
+public struct LimitAhead {
+    private var told = -1.0
+    public init() {}
+
+    public mutating func update(along: Double, speed: Double, sections: [SpeedSection]) -> SpeedSection? {
+        guard let now = sections.first(where: { $0.from <= along && along < $0.to }),
+              let next = sections.first(where: { $0.from > along }), next.posted, next.limit < now.limit,
+              next.from - along <= min(max(speed * 10, 100), 300), next.from != told else { return nil }
+        told = next.from
+        return next
     }
 }

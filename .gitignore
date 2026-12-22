@@ -4,6 +4,7 @@ build/
 build.log
 DerivedData/
 .DS_Store
+LiveActivity/Info.plist
 *.mobileprovision
 node_modules/
 out/

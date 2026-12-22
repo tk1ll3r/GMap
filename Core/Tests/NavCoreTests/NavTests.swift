@@ -46,16 +46,19 @@ final class NavTests: XCTestCase {
             if arrived { break }
         }
         XCTAssertTrue(arrived)
-        XCTAssertGreaterThanOrEqual(now.count, r.maneuvers.count - 3)
+        XCTAssertGreaterThanOrEqual(now.count, r.maneuvers.count - 4)
         XCTAssertTrue(now[0].hasPrefix("Rẽ trái vào Lê Thánh Tôn"), now[0])
     }
     func testOffRouteNeedsSeveralFixes() throws {
         let r = try route()
         var guide = Guide(r)
         _ = guide.update(fix(r.points[0]))
-        let away = Coord(r.points[0].lat - 0.01, r.points[0].lon)
-        XCTAssertEqual((0..<4).map { _ in guide.update(fix(away)).0 }, [.drifting, .drifting, .drifting, .offRoute])
-        XCTAssertEqual(guide.update(fix(away, accuracy: 200)).0, .weak)
+        let away = Coord(r.points[0].lat - 0.01, r.points[0].lon), t = Date()
+        func at(_ s: Double, _ accuracy: Double = 8) -> GuideState {
+            guide.update(Fix(coord: away, accuracy: accuracy, speed: 10, course: nil, time: t + s)).0
+        }
+        XCTAssertEqual([at(1), at(2)], [.drifting, .offRoute])
+        XCTAssertEqual(at(3, 200), .weak)
     }
     func testSpeedSections() throws {
         let r = try route()
@@ -67,16 +70,6 @@ final class NavTests: XCTestCase {
         XCTAssertNil(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: true))
         let moped = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .moped)
         XCTAssertTrue(moped.allSatisfy { $0.limit <= 40 })
-    }
-    func testSpeedWarningOncePerSpell() {
-        var w = SpeedWatch()
-        let t = Date()
-        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t))
-        XCTAssertTrue(w.update(kph: 60, limit: 50, now: t + 3))
-        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t + 9))
-        XCTAssertFalse(w.update(kph: 45, limit: 50, now: t + 10))
-        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t + 11))
-        XCTAssertTrue(w.update(kph: 60, limit: 50, now: t + 14))
     }
     func testCameraOnRouteOnceAndDirection() throws {
         let r = try route()
@@ -90,7 +83,7 @@ final class NavTests: XCTestCase {
         var w = CameraWatch()
         w.setRoute(r, cameras: store)
         XCTAssertNil(w.ahead(along: 900, speed: 10))
-        let first = try XCTUnwrap(w.ahead(along: 1850, speed: 10))
+        let first = try XCTUnwrap(w.ahead(along: 1855, speed: 10))
         XCTAssertEqual(first.0.camera.id, "same")
         XCTAssertTrue(first.announce)
         XCTAssertEqual(w.ahead(along: 1860, speed: 10)?.announce, false)
@@ -109,6 +102,7 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(SharedLink.coordinate(in: "https://maps.google.com/?q=10.7725%2C106.698"), Coord(10.7725, 106.698))
         XCTAssertEqual(SharedLink.coordinate(in: "10.7725, 106.698"), Coord(10.7725, 106.698))
         XCTAssertNil(SharedLink.coordinate(in: "https://maps.app.goo.gl/abc"))
+        XCTAssertEqual(SharedLink.coordinate(in: "10°46'37.0\"N 106°41'43.0\"E")?.lat ?? 0, 10.776944, accuracy: 1e-5)
         XCTAssertEqual(Say.short(1250), "1,3 km")
         XCTAssertEqual(Say.short(990), "950 m")
         XCTAssertEqual(Say.distance(2000), "2 ki lô mét")

@@ -20,12 +20,14 @@ public struct RouteOptions: Equatable, Sendable {
     public var avoidTolls = false
     public var avoidHighways = false
     public var avoidFerries = false
+    /// Prefer smaller roads to big, fast ones.
+    public var calm = false
     public init() {}
 }
 
 public enum Turn: String, Codable, Sendable {
     case depart, straight, slightLeft, left, sharpLeft, slightRight, right, sharpRight
-    case uTurnLeft, uTurnRight, keepLeft, keepRight, merge, roundabout, ferry, arrive
+    case uTurnLeft, uTurnRight, keepLeft, keepRight, merge, roundabout, ferry, stop, arrive
 
     /// Valhalla maneuver `type` numbers.
     init(valhalla type: Int) {
@@ -65,6 +67,7 @@ public enum Turn: String, Codable, Sendable {
         case .merge: return "Nhập làn"
         case .roundabout: return "Vào vòng xuyến"
         case .ferry: return "Đi phà"
+        case .stop: return "Đến điểm dừng"
         case .arrive: return "Đến nơi"
         }
     }
@@ -77,9 +80,12 @@ public struct Maneuver: Equatable, Sendable {
     /// Metres from the start of the route.
     public let at: Double
     public let pointIndex: Int
-    let seconds: Double
+    /// 1 for the first stop on the way; nil for ordinary turns.
+    public var stop: Int?
+    var seconds: Double
 
     public var text: String {
+        if let stop { return "\(turn.label) \(stop)" }
         var t = turn.label
         if turn == .roundabout, let exit { t += ", ra lối thứ \(exit)" }
         if !street.isEmpty, turn != .arrive { t += (turn == .depart || turn == .straight ? " trên " : " vào ") + street }
@@ -102,15 +108,17 @@ public struct Route: Equatable, Sendable {
     public let hasFerry: Bool
     /// The encoded shape, sent back to ask for speed limits.
     public let shape: String
+    /// Metres from the start at each stop on the way, without the destination.
+    public let stops: [Double]
     public var length: Double { along.last ?? 0 }
 
     private struct Reply: Decodable {
-        struct Alternate: Decodable { let trip: Trip }
-        let trip: Trip?
+        struct Alternate: Decodable { let trip: Answer }
+        let trip: Answer?
         let alternates: [Alternate]?
         let error: String?
     }
-    private struct Trip: Decodable {
+    private struct Answer: Decodable {
         struct Summary: Decodable {
             let time: Double
             let has_toll: Bool?, has_highway: Bool?, has_ferry: Bool?
@@ -136,49 +144,65 @@ public struct Route: Equatable, Sendable {
         return [best] + (reply.alternates ?? []).compactMap { try? Route($0.trip) }
     }
 
-    private init(_ trip: Trip) throws {
-        guard trip.legs.count == 1, let points = Geo.decodePolyline6(trip.legs[0].shape), points.count >= 2 else {
-            throw RouteError.badData
+    private init(_ trip: Answer) throws {
+        var points: [Coord] = []
+        var steps: [(step: Answer.Step, index: Int, stop: Int?)] = []
+        for (n, leg) in trip.legs.enumerated() {
+            guard let part = Geo.decodePolyline6(leg.shape), part.count >= 2, !leg.maneuvers.isEmpty else { throw RouteError.badData }
+            // Legs share the point where they meet.
+            let joined = points.last == part[0]
+            let offset = joined ? points.count - 1 : points.count
+            points += joined ? Array(part.dropFirst()) : part
+            for (i, step) in leg.maneuvers.enumerated() {
+                guard part.indices.contains(step.begin_shape_index) else { throw RouteError.badData }
+                // Setting off again after a stop is not a turn; its time goes to the stop.
+                if n > 0, i == 0 { continue }
+                let atStop = n < trip.legs.count - 1 && i == leg.maneuvers.count - 1
+                steps.append((step, offset + step.begin_shape_index, atStop ? n + 1 : nil))
+            }
         }
+        guard points.count >= 2, zip(steps, steps.dropFirst()).allSatisfy({ $0.index <= $1.index }) else { throw RouteError.badData }
         var along = [0.0]
         along.reserveCapacity(points.count)
         for i in 1..<points.count { along.append(along[i - 1] + Geo.distance(points[i - 1], points[i])) }
-        let steps = trip.legs[0].maneuvers
-        guard !steps.isEmpty, steps.allSatisfy({ points.indices.contains($0.begin_shape_index) }),
-              zip(steps, steps.dropFirst()).allSatisfy({ $0.begin_shape_index <= $1.begin_shape_index }) else {
-            throw RouteError.badData
-        }
         self.points = points
         self.along = along
-        self.maneuvers = steps.map {
-            Maneuver(turn: Turn(valhalla: $0.type), street: $0.street_names?.first ?? "",
-                     exit: $0.roundabout_exit_count, at: along[$0.begin_shape_index],
-                     pointIndex: $0.begin_shape_index, seconds: $0.time ?? 0)
+        maneuvers = steps.map { step, index, stop in
+            let restart = stop.flatMap { trip.legs[$0].maneuvers[0].time } ?? 0
+            return Maneuver(turn: stop == nil ? Turn(valhalla: step.type) : .stop, street: step.street_names?.first ?? "",
+                            exit: step.roundabout_exit_count, at: along[index], pointIndex: index, stop: stop,
+                            seconds: (step.time ?? 0) + restart)
         }
+        stops = maneuvers.filter { $0.stop != nil }.map(\.at)
         seconds = trip.summary.time
         hasToll = trip.summary.has_toll ?? false
         hasHighway = trip.summary.has_highway ?? false
         hasFerry = trip.summary.has_ferry ?? false
-        shape = trip.legs[0].shape
+        shape = trip.legs.count == 1 ? trip.legs[0].shape : Geo.encodePolyline6(points)
     }
 
-    /// Body for Valhalla `/route`.
-    public static func request(from: Coord, heading: Double?, to: Coord, vehicle: Vehicle, options: RouteOptions,
+    /// Body for Valhalla `/route`. `places`: start, stops in order, destination.
+    public static func request(_ places: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions,
                                alternates: Int) throws -> Data {
-        var start: [String: Any] = ["lat": from.lat, "lon": from.lon]
+        guard places.count >= 2 else { throw RouteError.badData }
+        var locations: [[String: Any]] = places.map { ["lat": $0.lat, "lon": $0.lon] }
         if let heading {
-            start["heading"] = Int(Geo.normalize(heading))
-            start["heading_tolerance"] = 60
+            locations[0]["heading"] = Int(Geo.normalize(heading))
+            locations[0]["heading_tolerance"] = 60
         }
         var costing: [String: Any] = [:]
         if options.avoidTolls { costing["use_tolls"] = 0 }
-        if options.avoidHighways { costing["use_highways"] = 0 }
         if options.avoidFerries { costing["use_ferry"] = 0 }
-        if vehicle != .car { costing["top_speed"] = vehicle.topSpeed }
+        if vehicle == .car {
+            if options.avoidHighways { costing["use_highways"] = 0 } else if options.calm { costing["use_highways"] = 0.2 }
+        } else {
+            costing["top_speed"] = vehicle.topSpeed
+            if options.calm { costing["use_primary"] = 0.1 }
+        }
         return try JSONSerialization.data(withJSONObject: [
-            "locations": [start, ["lat": to.lat, "lon": to.lon]],
-            "costing": vehicle.costing, "costing_options": [vehicle.costing: costing],
-            "alternates": alternates, "units": "kilometers", "language": "vi-VN",
+            "locations": locations, "costing": vehicle.costing, "costing_options": [vehicle.costing: costing],
+            // Valhalla only offers alternatives between two points.
+            "alternates": places.count == 2 ? alternates : 0, "units": "kilometers", "language": "vi-VN",
         ] as [String: Any])
     }
 

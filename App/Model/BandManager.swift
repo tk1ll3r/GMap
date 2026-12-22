@@ -22,7 +22,7 @@ struct BandFrame: Encodable, Equatable {
 
     private enum CodingKeys: String, CodingKey { case t, turn, dist, text, street, left, eta, kph, limit, cam, buzz }
 
-    init(progress p: Progress, kph: Int, limit: Int?, camera: CameraAlert?, prompt: Prompt?) {
+    init(progress p: RideProgress, kph: Int, limit: Int?, camera: CameraAlert?, prompt: Prompt?) {
         turn = p.next.turn.rawValue
         dist = Say.short(p.toNext)
         text = p.next.turn.label
@@ -254,10 +254,13 @@ final class BandManager: NSObject, ObservableObject {
     func test() {
         if state == .ready { notify("Đường Đi", "Sau 120 m, rẽ phải vào Lê Lợi"); notice = "Đã gửi. Xem trên vòng tay." }
     }
-    func arrived() { if appOpen { send(["t": "end", "text": "Đã đến nơi"]) } else { notify("Đường Đi", "Bạn đã đến nơi") } }
-    func endRide() {
+    func arrive() {
+        if !appOpen { notify("Đường Đi", "Bạn đã đến nơi") }
+        endRide(text: "Đã đến nơi")
+    }
+    func endRide(text: String = "Đã kết thúc") {
         if riding, appOpen {
-            send(["t": "end", "text": "Đã kết thúc"])
+            send(["t": "end", "text": text])
             session?.endMessages(Self.package)
         }
         riding = false

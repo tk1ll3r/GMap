@@ -12,6 +12,7 @@ final class Settings: ObservableObject {
     @Published var avoidTolls: Bool { didSet { store.set(avoidTolls, forKey: "avoidTolls") } }
     @Published var avoidHighways: Bool { didSet { store.set(avoidHighways, forKey: "avoidHighways") } }
     @Published var avoidFerries: Bool { didSet { store.set(avoidFerries, forKey: "avoidFerries") } }
+    @Published var calmRoads: Bool { didSet { store.set(calmRoads, forKey: "calmRoads") } }
     /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
     @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
 
@@ -24,6 +25,7 @@ final class Settings: ObservableObject {
         avoidTolls = store.bool(forKey: "avoidTolls")
         avoidHighways = store.bool(forKey: "avoidHighways")
         avoidFerries = store.bool(forKey: "avoidFerries")
+        calmRoads = store.bool(forKey: "calmRoads")
         phoneNotices = store.bool(forKey: "phoneNotices")
     }
 
@@ -32,15 +34,9 @@ final class Settings: ObservableObject {
         o.avoidTolls = avoidTolls
         o.avoidHighways = avoidHighways
         o.avoidFerries = avoidFerries
+        o.calm = calmRoads
         return o
     }
-}
-
-struct SavedPlace: Codable, Identifiable, Equatable {
-    var id = UUID()
-    var name: String
-    var address: String
-    var coord: Coord
 }
 
 struct MyCamera: Codable, Identifiable, Equatable {
@@ -89,5 +85,20 @@ final class Library: ObservableObject {
     func removeCameras(at offsets: IndexSet) {
         cameras = cameras.enumerated().filter { !offsets.contains($0.offset) }.map(\.element)
         save()
+    }
+}
+
+/// The ride in progress, so that it can go on after the app was closed.
+enum ResumeStore {
+    private static let key = "rideResume"
+    static func save(_ ride: RideResume) {
+        if let data = try? JSONEncoder().encode(ride) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    /// nil when there is none or it is too old.
+    static func load(_ now: Date = Date()) -> Trip? {
+        guard let data = UserDefaults.standard.data(forKey: key), let ride = try? JSONDecoder().decode(RideResume.self, from: data),
+              ride.isFresh(now) else { return nil }
+        return ride.trip
     }
 }

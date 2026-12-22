@@ -1,0 +1,95 @@
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+@main
+struct RideWidgets: WidgetBundle {
+    var body: some Widget { RideWidget() }
+}
+
+private let green = Color(red: 0.25, green: 0.85, blue: 0.55)
+
+struct RideWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: RideAttributes.self) { context in
+            LockScreen(destination: context.attributes.destination, state: context.state, stale: context.isStale)
+                .activityBackgroundTint(Color(red: 0.02, green: 0.20, blue: 0.14))
+                .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            let s = context.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(green).padding(.leading, 6)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if let arrival = s.arrival { Text(arrival, style: .time).font(.headline).monospacedDigit() }
+                        Text(s.left).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.trailing, 6)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !s.distance.isEmpty { Text(s.distance).font(.title2.bold()).monospacedDigit() }
+                        Text(line(s, stale: context.isStale)).font(.subheadline).lineLimit(2)
+                        ProgressView(value: s.done).tint(green)
+                    }
+                    .padding(.horizontal, 6)
+                }
+            } compactLeading: {
+                Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
+            } compactTrailing: {
+                Text(s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
+            } minimal: {
+                Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
+            }
+            .keylineTint(green)
+        }
+    }
+}
+
+private func line(_ s: RideAttributes.ContentState, stale: Bool) -> String {
+    if s.arrived { return s.instruction }
+    if stale { return "Chưa có vị trí mới · \(s.instruction)" }
+    return s.problem.map { "\($0) · \(s.instruction)" } ?? s.instruction
+}
+
+private struct LockScreen: View {
+    let destination: String
+    let state: RideAttributes.ContentState
+    let stale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(green).frame(width: 52)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !state.distance.isEmpty { Text(state.distance).font(.system(size: 30, weight: .heavy)).monospacedDigit() }
+                    Text(state.instruction).font(.headline).lineLimit(2)
+                    if let problem = stale && !state.arrived ? "Chưa có vị trí mới" : state.problem {
+                        Text(problem).font(.subheadline).foregroundStyle(.yellow)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let limit = state.limit, !state.arrived {
+                    Text("\(limit)").font(.system(size: 17, weight: .heavy)).foregroundStyle(.black).frame(width: 38, height: 38)
+                        .background(.white, in: Circle()).overlay(Circle().strokeBorder(.red, lineWidth: 4))
+                        .accessibilityLabel("Giới hạn \(limit)")
+                }
+            }
+            ProgressView(value: state.done).tint(green)
+            HStack {
+                Text(destination).lineLimit(1)
+                Spacer()
+                if !state.arrived {
+                    Text(state.left).monospacedDigit()
+                    if let arrival = state.arrival { Text("đến \(arrival, style: .time)").monospacedDigit() }
+                }
+            }
+            .font(.footnote).foregroundStyle(.white.opacity(0.75))
+        }
+        .foregroundStyle(.white)
+        .opacity(stale && !state.arrived ? 0.7 : 1)
+        .padding(16)
+    }
+}

@@ -11,7 +11,11 @@ struct DuongDiApp: App {
                 .environmentObject(model.band)
                 .environmentObject(model.settings)
                 .tint(.green)
-                .onOpenURL { model.open(text: $0.absoluteString) }
+                .onOpenURL { url in
+                    // duongdi://share?text=… comes from the share button; geo: links are read as they are.
+                    let shared = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "text" }?.value
+                    model.open(text: url.scheme == "duongdi" ? shared ?? "" : url.absoluteString)
+                }
         }
     }
 }

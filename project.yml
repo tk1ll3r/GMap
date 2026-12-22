@@ -14,7 +14,9 @@ targets:
     sources:
       - path: App
         excludes: [Info.plist]
+      - path: Shared
     dependencies:
+      - target: LiveActivity
       - package: Core
         product: NavCore
       - package: Core
@@ -33,6 +35,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: Đường Đi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
         NSBluetoothAlwaysUsageDescription: Đường Đi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
+        NSLocationTemporaryUsageDescriptionDictionary:
+          PreciseNavigation: Chỉ đường từng chỗ rẽ cần vị trí chính xác.
+        NSSupportsLiveActivities: true
         UIBackgroundModes: [location, bluetooth-central, audio]
         CFBundleURLTypes:
           - CFBundleURLName: vn.duongdi.app
@@ -40,12 +45,33 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app
-        SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        TARGETED_DEVICE_FAMILY: "1"
-        CODE_SIGN_STYLE: Automatic
+  LiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveActivity
+        excludes: [Info.plist]
+      - path: Shared
+    info:
+      path: LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Đường Đi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: vi
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.LiveActivity
+        SKIP_INSTALL: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
 schemes:
   DuongDi:
-    build: { targets: { DuongDi: all } }
+    build: { targets: { DuongDi: all, LiveActivity: all } }

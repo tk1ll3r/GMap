@@ -1,0 +1,244 @@
+import XCTest
+@testable import NavCore
+
+final class RuleTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private func route(_ name: String = "route") throws -> Route {
+        try Route.parse(Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))))[0]
+    }
+    private func fix(_ c: Coord, at t: Double, course: Double? = nil, speed: Double? = 10, accuracy: Double = 8) -> Fix {
+        Fix(coord: c, accuracy: accuracy, speed: speed, course: course, time: start + t)
+    }
+    private func beside(_ r: Route, _ along: Double, _ meters: Double) -> Coord {
+        let (c, i) = r.position(at: along)
+        return Geo.move(c, bearing: Geo.bearing(r.points[i], r.points[i + 1]) + 90, meters: meters)
+    }
+
+    // MARK: Leaving the route
+
+    func testTwoFixesApartMeanOffRoute() {
+        var w = OffRouteWatch()
+        let c = Coord(10.77, 106.7)
+        XCTAssertEqual(w.judge(fix(c, at: 0), distance: 20), .onRoute)
+        XCTAssertEqual(w.judge(fix(c, at: 1), distance: 60), .waiting)
+        XCTAssertEqual(w.judge(fix(c, at: 1.5), distance: 60), .waiting, "0.5 s later is the same moment")
+        XCTAssertEqual(w.judge(fix(c, at: 2), distance: 60), .left)
+    }
+    func testBackOnTheRouteStartsOver() {
+        var w = OffRouteWatch()
+        let c = Coord(10.77, 106.7)
+        XCTAssertEqual(w.judge(fix(c, at: 0), distance: 60), .waiting)
+        XCTAssertEqual(w.judge(fix(c, at: 1), distance: 10), .onRoute)
+        XCTAssertEqual(w.judge(fix(c, at: 2), distance: 60), .waiting)
+    }
+    func testVagueFixesAndStandingProveNothing() {
+        var w = OffRouteWatch()
+        let c = Coord(10.77, 106.7)
+        for i in 0..<10 { XCTAssertEqual(w.judge(fix(c, at: Double(i), accuracy: 45), distance: 90), .waiting) }
+        for i in 10..<20 { XCTAssertEqual(w.judge(fix(c, at: Double(i), speed: 0.5), distance: 80), .waiting) }
+        XCTAssertEqual(w.judge(fix(c, at: 20, accuracy: 30), distance: 44), .onRoute, "1.5 times the accuracy")
+        // Standing still 300 m away is not a stop beside the road.
+        XCTAssertEqual(w.judge(fix(c, at: 21, speed: 0), distance: 300), .waiting)
+        XCTAssertEqual(w.judge(fix(c, at: 22, speed: 0), distance: 300), .left)
+    }
+    func testNewRouteRequestsAreSpacedOut() {
+        var clock = RerouteClock()
+        func ask(_ t: Double) -> Bool { clock.mayAsk(start + t) }
+        XCTAssertTrue(ask(0))
+        XCTAssertFalse(ask(5.9)); XCTAssertTrue(ask(6))
+        XCTAssertFalse(ask(20.9)); XCTAssertTrue(ask(21))
+        XCTAssertFalse(ask(50.9)); XCTAssertTrue(ask(51))
+        XCTAssertFalse(ask(80.9)); XCTAssertTrue(ask(81))
+        clock.onRoute()
+        XCTAssertFalse(ask(86)); XCTAssertTrue(ask(87))
+    }
+
+    // MARK: Wrong way
+
+    func testRidingBackwardsIsNoticedOnce() throws {
+        let r = try route()
+        var guide = Guide(r)
+        var t = 0.0, noticed: [Double] = []
+        // The middle of the longest stretch: near a junction the crossing road could be the one ridden.
+        let (from, to) = try XCTUnwrap(zip(r.maneuvers, r.maneuvers.dropFirst()).max { $0.1.at - $0.0.at < $1.1.at - $1.0.at })
+        let middle = (from.at + to.at) / 2
+        _ = guide.update(fix(r.position(at: middle).0, at: -1))
+        for m in stride(from: middle, to: middle - 100, by: -10) {
+            let (c, i) = r.position(at: m)
+            let (state, prompt) = guide.update(fix(c, at: t, course: Geo.bearing(r.points[i], r.points[i + 1]) + 180))
+            guard case .onRoute = state else { return XCTFail("\(state)") }
+            if guide.wrongWay { noticed.append(m); XCTAssertNil(prompt) }
+            t += 1
+        }
+        XCTAssertEqual(noticed.first, middle - 10)
+        let (c, i) = r.position(at: middle - 90)
+        _ = guide.update(fix(c, at: t, course: Geo.bearing(r.points[i], r.points[i + 1])))
+        XCTAssertFalse(guide.wrongWay)
+    }
+    func testWrongWayNeedsSpeedAndAccuracy() {
+        var w = WrongWayWatch()
+        for i in 0..<5 { w.judge(fix(Coord(10, 106), at: Double(i), course: 180, speed: 1.5), headings: [0]) }
+        for i in 5..<10 { w.judge(fix(Coord(10, 106), at: Double(i), course: 180, accuracy: 35), headings: [0]) }
+        for i in 10..<15 { w.judge(fix(Coord(10, 106), at: Double(i), course: 130), headings: [0]) }
+        // The route uses this road both ways.
+        for i in 15..<20 { w.judge(fix(Coord(10, 106), at: Double(i), course: 180), headings: [0, 178]) }
+        XCTAssertFalse(w.active)
+    }
+
+    // MARK: GPS
+
+    func testJumpsAreHeldBack() {
+        var f = FixFilter()
+        let home = Coord(10.77, 106.7)
+        func away(_ m: Double) -> Coord { Geo.move(home, bearing: 90, meters: m) }
+        XCTAssertTrue(f.accept(fix(home, at: 0)))
+        XCTAssertFalse(f.accept(fix(home, at: -1)), "older than the last one")
+        XCTAssertFalse(f.accept(fix(away(300), at: 1, accuracy: 60)))
+        XCTAssertTrue(f.accept(fix(away(60), at: 2, accuracy: 60)))
+        XCTAssertTrue(f.accept(fix(away(400), at: 3, accuracy: 10)), "a sharp fix is believed")
+        XCTAssertFalse(f.accept(fix(away(900), at: 4, accuracy: 60)))
+        XCTAssertTrue(f.accept(fix(away(900), at: 9, accuracy: 60)), "after a gap anything can be true")
+        XCTAssertTrue(f.accept(fix(home, at: 10, accuracy: 25)), "much sharper than the last one")
+        XCTAssertFalse(f.accept(fix(home, at: 11, accuracy: -1)))
+    }
+
+    // MARK: Speaking
+
+    func testPromptDistances() throws {
+        let r = try route()
+        // The longest stretch between two turns.
+        let pairs = zip(r.maneuvers, r.maneuvers.dropFirst())
+        let (from, to) = try XCTUnwrap(pairs.max { $0.1.at - $0.0.at < $1.1.at - $1.0.at })
+        XCTAssertGreaterThan(to.at - from.at, 700)
+        for (speed, far, near, now) in [(10.0, 400.0, 120.0, 25.0), (20, 600, 240, 50), (3, 400, 100, 20)] {
+            var guide = Guide(r)
+            var heard: [(Double, Prompt)] = [], t = 0.0
+            for m in stride(from: from.at + 6, to: to.at, by: 1) {
+                let (c, i) = r.position(at: m)
+                if let p = guide.update(fix(c, at: t, course: Geo.bearing(r.points[i], r.points[i + 1]), speed: speed)).1 { heard.append((to.at - m, p)) }
+                t += 1
+            }
+            XCTAssertEqual(heard.count, 3, "\(speed) m/s")
+            guard heard.count == 3 else { continue }
+            XCTAssertEqual(heard[0].0, far, accuracy: 1.5)
+            XCTAssertEqual(heard[1].0, near, accuracy: 1.5)
+            XCTAssertEqual(heard[2].0, now, accuracy: 1.5)
+            XCTAssertEqual(heard.map { $0.1.urgent }, [false, false, true])
+        }
+    }
+    func testSpokenDistancesAreRoundedDown() {
+        XCTAssertEqual(Say.distance(399), "350 mét")
+        XCTAssertEqual(Say.distance(100), "100 mét")
+        XCTAssertEqual(Say.distance(99), "90 mét")
+        XCTAssertEqual(Say.distance(4), "10 mét")
+        XCTAssertEqual(Say.distance(1240), "1,2 ki lô mét")
+    }
+    func testSpeedWarningRepeatsEveryMinute() {
+        var w = SpeedWatch()
+        func over(_ kph: Double, _ t: Double) -> Bool { w.update(kph: kph, limit: 50, now: start + t) }
+        XCTAssertFalse(over(53, 0)); XCTAssertFalse(over(53, 10), "3 km/h over is still the speedometer")
+        XCTAssertFalse(over(54, 11)); XCTAssertFalse(over(54, 13)); XCTAssertTrue(over(54, 14))
+        XCTAssertFalse(over(54, 73)); XCTAssertTrue(over(54, 74))
+        XCTAssertFalse(over(50, 75)); XCTAssertFalse(over(54, 76)); XCTAssertTrue(over(54, 79))
+        XCTAssertFalse(w.update(kph: 54, limit: nil, now: start + 200))
+    }
+    func testLowerPostedLimitIsToldOnce() {
+        let s = [SpeedSection(from: 0, to: 1000, limit: 60, posted: true), SpeedSection(from: 1000, to: 1500, limit: 40, posted: true),
+                 SpeedSection(from: 1500, to: 2000, limit: 60, posted: true), SpeedSection(from: 2000, to: 3000, limit: 50, posted: false)]
+        var w = LimitAhead()
+        XCTAssertNil(w.update(along: 800, speed: 10, sections: s))
+        XCTAssertEqual(w.update(along: 901, speed: 10, sections: s)?.limit, 40)
+        XCTAssertNil(w.update(along: 950, speed: 10, sections: s))
+        XCTAssertNil(w.update(along: 1450, speed: 10, sections: s), "60 is higher")
+        XCTAssertNil(w.update(along: 1950, speed: 10, sections: s), "a guess is not worth saying")
+    }
+    func testCameraLeadFollowsSpeed() throws {
+        let r = try route()
+        let store = PlaceStore([Place(id: "c", kind: .camera, coord: r.position(at: 3000).0, name: "")])
+        for (speed, lead) in [(5.0, 150.0), (20, 300), (40, 500)] {
+            var w = CameraWatch()
+            w.setRoute(r, cameras: store)
+            XCTAssertNil(w.ahead(along: 3000 - lead - 2, speed: speed))
+            XCTAssertEqual(w.ahead(along: 3000 - lead + 2, speed: speed)?.announce, true)
+        }
+        var late = CameraWatch()
+        late.setRoute(r, cameras: store)
+        XCTAssertEqual(late.ahead(along: 2965, speed: 10)?.announce, false)
+        XCTAssertTrue(CameraWatch.faces(Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", heading: 0), travel: 45))
+        XCTAssertFalse(CameraWatch.faces(Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", heading: 0), travel: 46))
+    }
+
+    // MARK: Trips
+
+    func testRouteWithStops() throws {
+        let r = try route("stops")
+        XCTAssertEqual(r.stops.count, 2)
+        XCTAssertEqual(r.length, 5986, accuracy: 40)
+        XCTAssertEqual(r.stops[0], 746, accuracy: 10)
+        XCTAssertEqual(r.stops[1], 746 + 2717, accuracy: 25)
+        XCTAssertEqual(r.maneuvers.filter { $0.turn == .stop }.map(\.text), ["Đến điểm dừng 1", "Đến điểm dừng 2"])
+        XCTAssertEqual(r.maneuvers.filter { $0.turn == .depart }.count, 1)
+        XCTAssertEqual(r.maneuvers.filter { $0.turn == .arrive }.count, 1)
+        XCTAssertEqual(r.secondsLeft(from: 0), r.seconds, accuracy: 1)
+        XCTAssertEqual(Geo.decodePolyline6(r.shape), r.points)
+
+        var guide = Guide(r)
+        var heard: [String] = [], passed: [Int] = [], arrived = false, t = 0.0
+        for m in stride(from: 0, through: r.length, by: 8) {
+            let (c, i) = r.position(at: m)
+            let (state, prompt) = guide.update(fix(c, at: t, course: Geo.bearing(r.points[i], r.points[i + 1]), speed: 8))
+            if let prompt { heard.append(prompt.text) }
+            if guide.stopsPassed != passed.last ?? 0 { passed.append(guide.stopsPassed) }
+            if state == .arrived { arrived = true; break }
+            guard case .onRoute = state else { return XCTFail("\(state) at \(m)") }
+            t += 1
+        }
+        XCTAssertTrue(arrived)
+        XCTAssertEqual(passed, [1, 2])
+        XCTAssertTrue(heard.contains { $0.hasPrefix("Đến điểm dừng 1") }, "\(heard)")
+        XCTAssertFalse(heard.contains("Đến nơi"), "arriving has its own message")
+    }
+    func testStandingAtAStopCounts() throws {
+        let r = try route("stops")
+        var guide = Guide(r)
+        _ = guide.update(fix(r.position(at: 600).0, at: 0))
+        let door = Geo.move(r.position(at: r.stops[0]).0, bearing: 45, meters: 30)
+        _ = guide.update(fix(door, at: 60, speed: 6))
+        let rolling = guide.stopsPassed
+        _ = guide.update(fix(door, at: 61, speed: 0))
+        XCTAssertLessThanOrEqual(rolling, 1)
+        XCTAssertEqual(guide.stopsPassed, 1)
+    }
+    func testRequestBody() throws {
+        func body(_ n: Int, _ v: Vehicle, _ o: RouteOptions) throws -> [String: Any] {
+            let places = (0..<n).map { Coord(10 + Double($0), 106) }
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: Route.request(places, heading: -90, vehicle: v, options: o, alternates: 2)) as? [String: Any])
+        }
+        var o = RouteOptions()
+        o.calm = true
+        o.avoidTolls = true
+        let bike = try body(4, .motorbike, o), car = try body(2, .car, o)
+        XCTAssertEqual((bike["locations"] as? [[String: Any]])?.count, 4)
+        XCTAssertEqual((bike["locations"] as? [[String: Any]])?[0]["heading"] as? Int, 270)
+        XCTAssertEqual(bike["alternates"] as? Int, 0)
+        XCTAssertEqual(car["alternates"] as? Int, 2)
+        XCTAssertEqual(((bike["costing_options"] as? [String: Any])?["motor_scooter"] as? [String: Any])?["use_primary"] as? Double, 0.1)
+        XCTAssertEqual(((car["costing_options"] as? [String: Any])?["auto"] as? [String: Any])?["use_highways"] as? Double, 0.2)
+        XCTAssertThrowsError(try Route.request([Coord(1, 1)], heading: nil, vehicle: .car, options: o, alternates: 0))
+    }
+
+    func testResumeLastsTwentyMinutes() throws {
+        let trip = Trip(to: SavedPlace(name: "A", address: "", coord: Coord(10, 106)))
+        let r = RideResume(trip: trip, savedAt: start)
+        XCTAssertTrue(r.isFresh(start + 1200))
+        XCTAssertFalse(r.isFresh(start + 1201))
+        XCTAssertFalse(r.isFresh(start - 1))
+        XCTAssertEqual(try JSONDecoder().decode(RideResume.self, from: JSONEncoder().encode(r)), r)
+    }
+    func testPassedStopsDropOut() {
+        let p = (0..<4).map { SavedPlace(name: "\($0)", address: "", coord: Coord(10 + Double($0), 106)) }
+        let trip = Trip(to: p[3], stops: [p[1], p[2]], start: p[0])
+        XCTAssertEqual(trip.points(from: Coord(0, 1)).map(\.lat), [10, 11, 12, 13])
+        XCTAssertEqual(trip.rest(after: 1).points(from: Coord(0, 1)).map(\.lat), [0, 12, 13])
+    }
+}

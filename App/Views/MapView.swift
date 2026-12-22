@@ -180,7 +180,8 @@ struct MapView: UIViewRepresentable {
             let destination: Coord?
             switch model.stage {
             case .browse: destination = nil
-            case .place(let p), .choosing(let p), .driving(let p): destination = p.coord
+            case .place(let p): destination = p.coord
+            case .choosing(let t), .driving(let t): destination = t.destination.coord
             }
             if drawnDestination != .some(destination) {
                 drawnDestination = .some(destination)

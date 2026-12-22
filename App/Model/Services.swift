@@ -1,17 +1,17 @@
 import AVFoundation
-import CoreLocation
 import Foundation
 import NavCore
 import UserNotifications
 
 enum ServiceError: LocalizedError {
-    case offline, busy, noRoute
+    case offline, busy, noRoute, deadLink
 
     var errorDescription: String? {
         switch self {
         case .offline: return "Không có mạng. Kiểm tra kết nối rồi thử lại."
         case .busy: return "Máy chủ bản đồ đang bận. Thử lại sau ít giây."
         case .noRoute: return "Không tìm được đường đi tới điểm này."
+        case .deadLink: return "Liên kết này không mở được. Thử chép lại từ ứng dụng bản đồ."
         }
     }
 }
@@ -52,9 +52,10 @@ enum Services {
         return try await load(request)
     }
 
-    static func routes(from: Coord, heading: Double?, to: Coord, vehicle: Vehicle, options: RouteOptions,
+    /// `points`: start, stops in order, destination.
+    static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions,
                        alternates: Int) async throws -> [Route] {
-        let body = try Route.request(from: from, heading: heading, to: to, vehicle: vehicle, options: options, alternates: alternates)
+        let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates)
         let (data, _) = try await post("route", body)
         do { return try Route.parse(data) } catch { throw ServiceError.noRoute }
     }
@@ -65,6 +66,22 @@ enum Services {
         let (data, status) = try await post("trace_attributes", SpeedRules.request(for: route, vehicle: vehicle))
         guard status == 200 else { throw ServiceError.busy }
         return try SpeedRules.sections(data, route: route, vehicle: vehicle)
+    }
+
+    /// Where a short map link leads. Only the redirect is read; the page behind it is never opened.
+    static func expand(_ link: URL) async throws -> URL {
+        var url = link
+        for _ in 0..<5 where SharedLink.isShort(url) {
+            let (_, response) = try await session.data(for: URLRequest(url: url), delegate: NoRedirect())
+            guard let answer = response as? HTTPURLResponse, let next = answer.value(forHTTPHeaderField: "Location"),
+                  let target = URL(string: next, relativeTo: url)?.absoluteURL else { throw ServiceError.deadLink }
+            url = target
+        }
+        return url
+    }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
     }
 
     private struct Features: Decodable {
@@ -105,43 +122,6 @@ enum Services {
     static func name(of c: Coord) async -> SavedPlace? {
         try? await places("reverse", [URLQueryItem(name: "lat", value: "\(c.lat)"), URLQueryItem(name: "lon", value: "\(c.lon)")]).first
     }
-}
-
-final class LocationService: NSObject, CLLocationManagerDelegate {
-    private let manager = CLLocationManager()
-    var onFix: (Fix) -> Void = { _ in }
-    var onDenied: () -> Void = {}
-
-    override init() {
-        super.init()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.activityType = .otherNavigation
-        manager.pausesLocationUpdatesAutomatically = false
-    }
-    func start() {
-        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } else { begin() }
-    }
-    /// Keeps GPS running with the screen off, only during a ride.
-    func setDriving(_ on: Bool) {
-        manager.desiredAccuracy = on ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
-        manager.allowsBackgroundLocationUpdates = on
-        manager.showsBackgroundLocationIndicator = on
-    }
-    private func begin() {
-        switch manager.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: manager.startUpdatingLocation()
-        case .denied, .restricted: onDenied()
-        default: break
-        }
-    }
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { begin() }
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let l = locations.last, abs(l.timestamp.timeIntervalSinceNow) < 10 else { return }
-        onFix(Fix(coord: Coord(l.coordinate.latitude, l.coordinate.longitude), accuracy: l.horizontalAccuracy,
-                  speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 ? l.course : nil))
-    }
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }
 
 final class Voice: NSObject, AVSpeechSynthesizerDelegate {

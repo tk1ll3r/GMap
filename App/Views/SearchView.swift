@@ -13,8 +13,8 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let c = SharedLink.coordinate(in: text) {
-                    Button { model.pick(c); dismiss() } label: { Label(String(format: "Đi tới %.5f, %.5f", c.lat, c.lon), systemImage: "mappin") }
+                if SharedLink.read(text) != nil {
+                    Button { model.open(text: text); dismiss() } label: { Label("Mở địa điểm này", systemImage: "mappin") }
                 } else if text.isEmpty {
                     nearby(.fuel, "Trạm xăng gần đây", "fuelpump.fill")
                     nearby(.charging, "Trạm sạc gần đây", "bolt.fill")
@@ -40,7 +40,10 @@ struct SearchView: View {
             }
             .navigationTitle("Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
-            .onAppear { focused = true }
+            .onAppear {
+                // A shared link that only has a name lands here with its words filled in.
+                if let words = model.searchFor { text = words; model.searchFor = nil } else { focused = true }
+            }
             // Restarts on every keystroke, so only a pause in typing sends a request.
             .task(id: text) { await search() }
         }
@@ -49,7 +52,7 @@ struct SearchView: View {
     private func search() async {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = nil
-        guard query.count >= 2, SharedLink.coordinate(in: query) == nil else { results = []; searching = false; return }
+        guard query.count >= 2, SharedLink.read(query) == nil else { results = []; searching = false; return }
         do {
             try await Task.sleep(nanoseconds: 400_000_000)
             searching = true
