@@ -17,7 +17,7 @@ let package = Package(
             .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
         ]),
         // What the Band shows: the words and the map.
-        .target(name: "BandMap", dependencies: ["NavCore", "BandLink", "CZlib"]),
+        .target(name: "BandMap", dependencies: ["NavCore", "BandLink", "CZlib"], resources: [.copy("Resources/letters.bin")]),
         .systemLibrary(name: "CZlib"),
         // Draws a ride as pictures, to look at the map without a phone or a Band.
         .executableTarget(name: "MapPreview", dependencies: ["BandMap"]),

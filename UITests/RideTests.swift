@@ -14,7 +14,6 @@ final class RideTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
-        XCUIDevice.shared.appearance = .light
         stand(home)
     }
 
@@ -74,6 +73,8 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         if pictures { shot("02 tìm kiếm") }
         field.typeText(words)
+        // Until the answer comes, the list holds places of earlier rides, which may have the same name.
+        Thread.sleep(forTimeInterval: 3)
         let result = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 20), "no search results")
         if pictures { shot("03 kết quả") }
@@ -99,9 +100,14 @@ final class RideTests: XCTestCase {
         let route = try road(to: Coord(10.7770, 106.6953))
         var meters = ride(route, from: 0, seconds: 12)
         shot("06 đang đi")
-        XCUIDevice.shared.appearance = .dark
+        // iOS closes the app in the middle of the ride: it has to offer to go on. Also a look at the dark side.
+        app.terminate()
+        app.launchArguments = ["-appearance", "dark"]
+        app.launch()
+        tap(app.buttons["Đi tiếp"], "offer to go on")
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 30), "the ride does not go on")
         meters = ride(route, from: meters, seconds: 8)
-        shot("07 đang đi, nền tối")
+        shot("07 đi tiếp, nền tối")
         XCUIDevice.shared.orientation = .landscapeLeft
         meters = ride(route, from: meters, seconds: 4)
         shot("07b nằm ngang")
@@ -119,7 +125,6 @@ final class RideTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride did not survive the background")
-        XCUIDevice.shared.appearance = .light
 
         // Two streets away: a new route has to come.
         let away = Geo.move(route.position(at: meters).0, bearing: 45, meters: 180)
@@ -129,10 +134,19 @@ final class RideTests: XCTestCase {
         }
         shot("10 lệch đường")
 
-        tap(app.buttons["Kết thúc"], "stop button")
-        Thread.sleep(forTimeInterval: 1)
-        shot("11 hỏi kết thúc")
-        tap(app.buttons.matching(identifier: "Kết thúc").element(boundBy: 0), "confirmation", wait: 3)
+        end(picture: "11 hỏi kết thúc")
+    }
+    /// The question comes with a button of the same name as the one that asked it.
+    private func end(picture: String? = nil) {
+        let stop = app.buttons["Kết thúc"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), "no stop button")
+        let place = stop.frame
+        stop.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        if let picture { shot(picture) }
+        let answer = app.buttons.matching(identifier: "Kết thúc").allElementsBoundByIndex.first { abs($0.frame.midY - place.midY) > 20 }
+        XCTAssertNotNil(answer, "no question")
+        answer?.tap()
         XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "the ride does not end")
     }
 
@@ -159,9 +173,7 @@ final class RideTests: XCTestCase {
         let meters = ride(try road(to: Coord(10.7770, 106.6953)), from: 60, seconds: 14)
         XCTAssertGreaterThan(meters, 100)
         shot("14 không có tuyến")
-        tap(app.buttons["Kết thúc"], "stop button")
-        tap(app.buttons.matching(identifier: "Kết thúc").element(boundBy: 0), "confirmation", wait: 3)
-        XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "roaming does not end")
+        end()
     }
 
     func testOtherScreens() {
@@ -182,6 +194,10 @@ final class RideTests: XCTestCase {
         app.swipeUp()
         Thread.sleep(forTimeInterval: 1)
         shot("21 cài đặt, cuối trang")
+        tap(app.buttons["Nguồn dữ liệu và giấy phép"], "credits")
+        Thread.sleep(forTimeInterval: 1)
+        shot("21b nguồn dữ liệu")
+        app.navigationBars.buttons.firstMatch.tap()
         tap(app.buttons["Xong"], "done")
         tap(app.buttons["Kết nối vòng tay"], "band")
         Thread.sleep(forTimeInterval: 1)

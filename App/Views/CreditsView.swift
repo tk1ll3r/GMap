@@ -1,0 +1,61 @@
+import SwiftUI
+
+/// Where maps, routes and places come from.
+struct CreditsView: View {
+    var body: some View {
+        List {
+            Section("Bản đồ") {
+                source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, địa điểm, trạm xăng, trạm sạc và camera.", "https://www.openstreetmap.org/copyright")
+                source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
+                source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. Đường Đi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối.", "https://openfreemap.org")
+                source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
+            }
+            Section("Tìm đường, tìm địa điểm") {
+                source("Valhalla", "Máy chủ công cộng do FOSSGIS vận hành.", "https://valhalla.openstreetmap.de")
+                source("Photon", "Máy chủ công cộng của komoot.", "https://photon.komoot.io")
+            }
+            Section {
+                source("Terrain Tiles", "Mapzen. Các nguồn độ cao:", "https://registry.opendata.aws/terrain-tiles/")
+                ForEach(Self.terrain, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Bóng địa hình") }
+            Section {
+                Text("Phông chữ trên vòng: Barlow, © The Barlow Project Authors, SIL Open Font License 1.1.").font(.footnote).foregroundStyle(.secondary)
+                NavigationLink("Giấy phép đầy đủ") { LicensesView() }
+            }
+        }
+        .navigationTitle("Nguồn dữ liệu").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func source(_ name: String, _ about: String, _ link: String) -> some View {
+        Link(destination: URL(string: link)!) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(about).font(.footnote).foregroundStyle(Color.secondary)
+            }
+        }
+    }
+
+    /// Word for word as the project asks: github.com/tilezen/joerd, docs/attribution.md.
+    private static let terrain = [
+        "ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736",
+        "Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017",
+        "Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich",
+        "Canada terrain data contains information licensed under the Open Government Licence – Canada",
+        "Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers",
+        "Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration",
+        "Mexico terrain data source: INEGI, Continental relief, 2016",
+        "New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved)",
+        "Norway terrain data © Kartverket",
+        "United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved",
+        "United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey",
+    ]
+}
+
+private struct LicensesView: View {
+    @State private var text = ""
+    var body: some View {
+        ScrollView { Text(text).font(.caption.monospaced()).textSelection(.enabled).padding().frame(maxWidth: .infinity, alignment: .leading) }
+            .navigationTitle("Giấy phép").navigationBarTitleDisplayMode(.inline)
+            .task { text = Bundle.main.url(forResource: "licenses", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+    }
+}

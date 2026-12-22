@@ -37,6 +37,8 @@ var have: [String] = [], incoming: [String: String] = [:]
 var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
 var painting = 0.0
+/// The longest time it took to find out the names of the pictures of one plan.
+var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 func note(_ at: Double, _ message: Bytes) {
@@ -63,17 +65,19 @@ while meters <= to {
     guard case .onRoute(let p) = state else { print("state", state); break }
     let rider = MapRider(coord: p.coord, heading: ahead, speed: speed, along: p.along, toNext: p.toNext)
     let plan = planner.plan(rider, route: mapRoute, now: now)
-    feed.update(plan) { painter.name($0, tiles: Set($0.tiles), route: mapRoute) }
+    for place in Set((plan.now + plan.soon).flatMap(\.tiles)) where tiles[place] == nil {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("\(place.zoom)-\(place.x)-\(place.y).pbf")) else {
+            print("missing", place.zoom, place.x, place.y); exit(1)
+        }
+        tiles[place] = VectorTile(Bytes(data))
+    }
+    let asked = DispatchTime.now().uptimeNanoseconds
+    feed.update(plan) { painter.name($0, tiles: tiles, route: mapRoute) }
+    naming = max(naming, Double(DispatchTime.now().uptimeNanoseconds - asked) / 1e6)
     // The link carries a second's worth of pictures.
     budget = min(budget + link, link)
     while budget > 0 {
         while let (cell, name) = feed.missing() {
-            for place in cell.tiles where tiles[place] == nil {
-                guard let data = try? Data(contentsOf: folder.appendingPathComponent("\(place.zoom)-\(place.x)-\(place.y).pbf")) else {
-                    print("missing", place.zoom, place.x, place.y); exit(1)
-                }
-                tiles[place] = VectorTile(Bytes(data))
-            }
             let began = DispatchTime.now().uptimeNanoseconds
             guard let png = painter.paint(cell, tiles: tiles, route: mapRoute) else { print("cannot pack", cell); exit(1) }
             painting += Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
@@ -115,7 +119,7 @@ while meters <= to {
     second += 1
     meters += speed
 }
-print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map")
+print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, at most \(naming) ms for the names")
 try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
 let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
 try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

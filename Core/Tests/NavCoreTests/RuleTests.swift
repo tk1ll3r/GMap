@@ -165,6 +165,8 @@ final class RuleTests: XCTestCase {
     func testOneSpellingOfStreetNames() {
         XCTAssertEqual(StreetName.clean("Đường Ðiện Biên Phủ"), "Điện Biên Phủ")
         XCTAssertEqual(StreetName.clean("Đường Lê Lợi"), "Lê Lợi")
+        XCTAssertEqual(CityName.vietnamese("Ho Chi Minh City"), "Thành phố Hồ Chí Minh")
+        XCTAssertEqual(CityName.vietnamese("Thủ Đức"), "Thủ Đức")
         XCTAssertEqual(StreetName.clean("Le\u{302} Lo\u{31B}\u{323}i").unicodeScalars.count, 6)
         for name in ["Đường số 5", "Đường Số 5", "Đường 3 Tháng 2", "Đường D2", "Đường sách Nguyễn Văn Bình", "Hẻm 202 Võ Văn Tần", "QL1A", ""] {
             XCTAssertEqual(StreetName.clean(name), name)

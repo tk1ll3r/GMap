@@ -26,6 +26,8 @@ public struct VectorTile: Sendable {
     }
     struct Street: Sendable {
         let name: String
+        /// 0 for motorways, 4 for small streets, 5 for service roads and paths.
+        let rank: Int
         let parts: [[SIMD2<Float>]]
         let low: SIMD2<Float>, high: SIMD2<Float>
     }
@@ -47,7 +49,7 @@ public struct VectorTile: Sendable {
                 if name == "transportation_name" {
                     guard type == 2, let street = about["name:vi"] ?? about["name"] ?? about["ref"],
                           let (parts, low, high) = Self.lines(geometry, scale, closed: false) else { continue }
-                    streets.append(Street(name: StreetName.clean(street), parts: parts, low: low, high: high))
+                    streets.append(Street(name: StreetName.clean(street), rank: Self.rank(about["class"]), parts: parts, low: low, high: high))
                 } else if let kind = Self.kind(name, about), kind.isArea == (type == 3),
                           let (parts, low, high) = Self.lines(geometry, scale, closed: kind.isArea) {
                     shapes.append(Shape(kind: kind, parts: parts, low: low, high: high))
@@ -55,7 +57,9 @@ public struct VectorTile: Sendable {
             }
         }
         self.shapes = shapes
-        self.streets = streets
+        // The important ones first: they get the room for their names.
+        func size(_ s: Street) -> Float { ((s.high - s.low) * (s.high - s.low)).sum() }
+        self.streets = streets.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : size($0) != size($1) ? size($0) > size($1) : $0.name < $1.name }
     }
 
     /// The street a rider is on: the nearest one that runs their way, within 30 m.
@@ -87,6 +91,16 @@ public struct VectorTile: Sendable {
         return best?.name
     }
 
+    private static func rank(_ type: String?) -> Int {
+        switch type {
+        case "motorway", "trunk": return 0
+        case "primary": return 1
+        case "secondary": return 2
+        case "tertiary": return 3
+        case "minor", "busway": return 4
+        default: return 5
+        }
+    }
     private static let layers: Set = ["water", "waterway", "landcover", "park", "building", "transportation", "transportation_name"]
 
     private static func kind(_ layer: String, _ about: [String: String]) -> Kind? {

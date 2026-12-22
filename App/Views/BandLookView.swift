@@ -46,12 +46,13 @@ struct BandLookView: View {
                 Picker("Mức phóng", selection: $settings.band.zoom) { ForEach(BandLook.Zoom.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Toggle("Tự thu xa khi đi nhanh", isOn: $settings.band.autoZoom)
                 Picker("Độ nét", selection: $settings.band.sharpness) { ForEach(BandLook.Sharpness.allCases, id: \.self) { Text($0.title).tag($0) } }
+                Toggle("Tên đường trên bản đồ", isOn: $settings.band.names).disabled(!settings.band.canWrite)
                 Picker("Dấu xe", selection: $settings.band.mark) { ForEach(BandLook.Mark.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Picker("Màu tuyến đường", selection: $settings.band.route) { ForEach(BandLook.routePaints, id: \.self) { Text($0.title).tag($0) } }
                 Picker("Mũi tên ở chỗ rẽ", selection: $settings.band.arrow) { ForEach(BandLook.arrowPaints, id: \.self) { Text($0.title).tag($0) } }
             }
         } header: { Text("Bản đồ") } footer: {
-            Text("Độ nét càng thấp thì ảnh gửi sang vòng càng nhanh. Nếu bản đồ hiện chậm, hãy hạ một mức.")
+            Text("Độ nét càng thấp thì ảnh gửi sang vòng càng nhanh. Nếu bản đồ hiện chậm, hãy hạ một mức. Tên đường trên bản đồ cần mức Khá trở lên.")
         }
     }
 

@@ -110,7 +110,7 @@ enum Services {
             let p = f.properties
             let line = [p.housenumber, p.street].compactMap { $0 }.joined(separator: " ")
             var seen = Set<String>()
-            let address = [line, p.locality, p.district, p.city, p.state].compactMap { $0 }
+            let address = [line, p.locality, p.district, p.city, p.state].compactMap { $0 }.map(CityName.vietnamese)
                 .filter { !$0.isEmpty && $0 != p.name && seen.insert($0).inserted }.joined(separator: ", ")
             return SavedPlace(name: p.name ?? (line.isEmpty ? address : line), address: address,
                               coord: Coord(f.geometry.coordinates[1], f.geometry.coordinates[0]))

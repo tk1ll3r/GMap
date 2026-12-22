@@ -33,8 +33,10 @@ public enum MapStyle: String, CaseIterable, Codable, Sendable {
                 "id": "buildings-3d", "type": "fill-extrusion", "source": map, "source-layer": "building", "minzoom": 14.5,
                 "filter": ["!", ["has", "hide_3d"]] as [Any],
                 "paint": [
-                    "fill-extrusion-base": ["get", "render_min_height"], "fill-extrusion-height": ["get", "render_height"],
-                    "fill-extrusion-color": isDark ? (self == .fiord ? "#4a5a78" : "#2a2f36") : "#ddd8d0", "fill-extrusion-opacity": 0.75,
+                    // Towers at their real height would hide the streets behind them.
+                    "fill-extrusion-base": ["min", ["get", "render_min_height"], 30] as [Any],
+                    "fill-extrusion-height": ["min", ["get", "render_height"], 30] as [Any],
+                    "fill-extrusion-color": isDark ? (self == .fiord ? "#4a5a78" : "#2a2f36") : "#ddd8d0", "fill-extrusion-opacity": 0.6,
                 ] as [String: Any],
             ], at: Self.roof(layers))
         }

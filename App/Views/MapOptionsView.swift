@@ -15,7 +15,15 @@ struct MapOptionsView: View {
                         ForEach(MapStyle.allCases, id: \.self) { choice($0) }
                     }
                     .padding(.vertical, 6)
-                } footer: { Text("Tự động: sáng khi iPhone ở giao diện sáng, tối khi iPhone ở giao diện tối.") }
+                } footer: { Text("Tự động: bản đồ sáng hay tối theo giao diện chọn bên dưới.") }
+                Section("Giao diện") {
+                    Picker("Giao diện", selection: $settings.appearance) {
+                        Text("Theo iPhone").tag(Settings.Appearance.system)
+                        Text("Sáng").tag(Settings.Appearance.light)
+                        Text("Tối").tag(Settings.Appearance.dark)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Section {
                     Toggle("Nhà 3D", isOn: $settings.buildings)
                     Toggle("Bóng địa hình", isOn: $settings.terrain)

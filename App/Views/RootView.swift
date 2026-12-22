@@ -97,8 +97,8 @@ struct RootView: View {
     private var credit: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !model.isRiding, let camera = model.camera { CameraBadge(alert: camera) }
-            Link("© OpenStreetMap, OpenMapTiles", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                .font(.caption2).foregroundStyle(Color.secondary)
+            Link("OpenFreeMap © OpenMapTiles Data from OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                .font(.caption2).foregroundStyle(Color.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())
         }
     }

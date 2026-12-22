@@ -6,7 +6,7 @@ struct DuongDiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Dressed()
                 .environmentObject(model)
                 .environmentObject(model.band)
                 .environmentObject(model.settings)
@@ -17,5 +17,13 @@ struct DuongDiApp: App {
                     model.open(text: url.scheme == "duongdi" ? shared ?? "" : url.absoluteString)
                 }
         }
+    }
+}
+
+/// Light or dark, as chosen in the app or on the phone.
+private struct Dressed: View {
+    @EnvironmentObject var settings: Settings
+    var body: some View {
+        RootView().preferredColorScheme(settings.appearance == .system ? nil : settings.appearance == .dark ? .dark : .light)
     }
 }

@@ -14,6 +14,15 @@ public enum StreetName {
     }
 }
 
+/// Some entries on the map carry a city's English name only.
+public enum CityName {
+    private static let known = [
+        "Ho Chi Minh City": "Thành phố Hồ Chí Minh", "Hanoi": "Hà Nội", "Da Nang": "Đà Nẵng", "Haiphong": "Hải Phòng", "Hai Phong": "Hải Phòng",
+        "Can Tho": "Cần Thơ", "Hue": "Huế",
+    ]
+    public static func vietnamese(_ name: String) -> String { known[name] ?? name }
+}
+
 public struct Coord: Codable, Equatable, Hashable, Sendable {
     public var lat: Double
     public var lon: Double

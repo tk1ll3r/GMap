@@ -21,9 +21,8 @@ final class BandMapper {
     private var isOpen = false
     private var painting = false
 
-    /// Tiles in memory, tiles known to exist, and when others could not be had.
+    /// Tiles in memory, and when others could not be had.
     private var tiles: [VectorTile.Place: VectorTile] = [:]
-    private var available: Set<VectorTile.Place> = []
     private var loading: Set<VectorTile.Place> = []
     private var failedAt: [VectorTile.Place: Date] = [:]
     private var names: [MapCell: (tiles: Set<VectorTile.Place>, name: String)] = [:]
@@ -102,7 +101,6 @@ final class BandMapper {
         loading.remove(place)
         if let tile {
             tiles[place] = tile
-            available.insert(place)
             failedAt[place] = nil
         } else {
             if failedAt[place] == nil { Journal.add(.band, "Thiếu ô bản đồ \(place.x)/\(place.y)") }
@@ -123,11 +121,11 @@ final class BandMapper {
     }
     /// Working out a name walks the whole route, so remember it.
     private func name(_ cell: MapCell) -> String {
-        let there = available.intersection(cell.tiles)
-        if let known = names[cell], known.tiles == there { return known.name }
+        let there = tiles.filter { cell.tiles.contains($0.key) }, places = Set(there.keys)
+        if let known = names[cell], known.tiles == places { return known.name }
         if names.count > 300 { names = [:] }
         let name = painter.name(cell, tiles: there, route: route)
-        names[cell] = (there, name)
+        names[cell] = (places, name)
         return name
     }
     private func show() {

@@ -36,6 +36,10 @@ public struct BandLook: Codable, Equatable, Sendable {
     public var shown: Set<Item> = [.street, .speed, .limit, .camera, .eta, .far, .bar]
     /// Off: large letters only, nothing to load.
     public var map = true
+    /// Street names on the map itself.
+    public var names = true
+    /// Coarser pictures blur the letters.
+    public var canWrite: Bool { sharpness.side >= 192 }
     public var sharpness = Sharpness.sharp
     public var zoom = Zoom.standard
     /// Further out when fast or when the turn is far.
@@ -75,7 +79,7 @@ public struct BandLook: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) { if let v = try? c.decode(T.self, forKey: key) { value = v } }
-        read(.shown, &shown); read(.map, &map); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
+        read(.shown, &shown); read(.map, &map); read(.names, &names); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
         read(.mark, &mark); read(.route, &route); read(.arrow, &arrow); read(.scroll, &scroll)
         read(.buzz, &buzz); read(.before, &before); read(.at, &at); read(.beforePulses, &beforePulses)
         read(.leftPulses, &leftPulses); read(.rightPulses, &rightPulses); read(.speeding, &speeding); read(.margin, &margin)

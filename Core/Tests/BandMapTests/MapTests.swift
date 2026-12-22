@@ -149,12 +149,17 @@ final class MapTests: XCTestCase {
 
     // MARK: Streets
 
-    func testNameOfTheStreetUnderTheWheels() throws {
-        // The sample that the iPhone app draws its preview from; test.sh mounts only Core, so a copy lies here.
+    /// The sample that the iPhone app draws its preview from; test.sh mounts only Core, so a copy lies here.
+    private func sample() throws -> (VectorTile, VectorTile.Place, Route) {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures/sample", withExtension: "pbf"))
         let tile = try XCTUnwrap(VectorTile(Bytes(Data(contentsOf: url))))
         let route = try Route.parse(Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "Fixtures/sample", withExtension: "json"))))[0]
-        XCTAssertEqual(VectorTile.Place(at: route.points[0]), .init(zoom: 14, x: 13047, y: 7698))
+        let place = VectorTile.Place(zoom: 14, x: 13047, y: 7698)
+        XCTAssertEqual(VectorTile.Place(at: route.points[0]), place)
+        return (tile, place, route)
+    }
+    func testNameOfTheStreetUnderTheWheels() throws {
+        let (tile, _, route) = try sample()
         var right = 0, wrong = 0
         for (m, next) in zip(route.maneuvers, route.maneuvers.dropFirst()) where !m.street.isEmpty && !m.street.hasPrefix("Hẻm") {
             // Not right at the corners, where either street would do.
@@ -166,6 +171,73 @@ final class MapTests: XCTestCase {
         }
         XCTAssertGreaterThan(right, 50)
         XCTAssertLessThanOrEqual(wrong, right / 20, "\(wrong) of \(right + wrong) names are wrong")
+    }
+
+    // MARK: Names on the map
+
+    func testLettersCoverVietnamese() throws {
+        let letters = try XCTUnwrap(Letters.shared)
+        for vowel in "aăâeêioôơuưy" {
+            for tone in ["", "\u{300}", "\u{301}", "\u{303}", "\u{309}", "\u{323}"] {
+                XCTAssertNotNil(letters.write(String(vowel) + tone), "\(vowel)\(tone)")
+                XCTAssertNotNil(letters.write((String(vowel) + tone).uppercased()), "\(vowel)\(tone)")
+            }
+        }
+        XCTAssertNotNil(letters.write("Đường 3 Tháng 2, Quốc lộ 1A - ĐT.743 (12/3)"))
+        XCTAssertNil(letters.write("三沙市"))
+        XCTAssertNil(letters.write(""))
+        XCTAssertNil(Letters([5, 0, 65, 0]))
+    }
+    func testNamesHaveRoomAndLeaveTheRouteFree() throws {
+        let (tile, place, route) = try sample()
+        let map = MapRoute(route)
+        func far(_ p: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+            let d = b - a, square = (d * d).sum(), t = square > 0 ? min(max(((p - a) * d).sum() / square, 0), 1) : 0
+            let v = p - a - d * t
+            return (v * v).sum().squareRoot()
+        }
+        XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 10), SIMD2(0, 10), SIMD2(10, 0)), 0)
+        XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 0), SIMD2(12, -5), SIMD2(12, 5)), 2)
+        XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 0), SIMD2(0, 3), SIMD2(10, 3)), 3)
+        for zoom in [142, 149, 158] {
+            for turn in 0..<8 {
+                let frame = MapFrame(zoom: zoom, turn: turn)
+                let names = MapNames.place(tile, place, frame, map)
+                XCTAssertGreaterThan(names.count, 6, "\(frame)")
+                let ends = names.map { n in (n.middle - SIMD2<Double>(n.along * n.half), n.middle + SIMD2<Double>(n.along * n.half)) }
+                let line = map.points.map(frame.point)
+                var apart = Double.infinity, off = Double.infinity
+                for (i, a) in ends.enumerated() {
+                    XCTAssertGreaterThanOrEqual(names[i].along.x, -0.06, "upside down")
+                    for t in stride(from: 0.0, through: 1, by: 0.05) {
+                        let p = a.0 + (a.1 - a.0) * t
+                        for b in ends[..<i] { apart = min(apart, far(p, b.0, b.1)) }
+                        for (s, e) in zip(line, line.dropFirst()) { off = min(off, far(p, s, e)) }
+                    }
+                }
+                // Letters of 19 pixels reach 11 to each side, the route 7.5.
+                XCTAssertGreaterThan(apart, 22.8, "\(frame)")
+                XCTAssertGreaterThan(off, 18.8, "\(frame)")
+            }
+        }
+        // Nothing to write on: no names, and no trouble.
+        XCTAssertTrue(MapNames.place(try XCTUnwrap(VectorTile([])), place, MapFrame(zoom: 149, turn: 0), nil).isEmpty)
+    }
+    func testNamesAreAChoice() throws {
+        let (tile, place, route) = try sample()
+        let map = MapRoute(route), here = route.position(at: 640).0
+        var planner = MapPlanner()
+        let plan = planner.plan(MapRider(coord: here, heading: 0, speed: 8), route: map, now: t0)
+        let cell = try XCTUnwrap(plan.now.first { !MapNames().names(in: $0, tiles: [place: tile], route: map).isEmpty })
+        var look = BandLook()
+        let with = MapPainter(look)
+        look.names = false
+        let without = MapPainter(look)
+        XCTAssertNotEqual(with.name(cell, tiles: [place: tile], route: map), without.name(cell, tiles: [place: tile], route: map))
+        XCTAssertNotEqual(with.paint(cell, tiles: [place: tile], route: map), without.paint(cell, tiles: [place: tile], route: map))
+        look.names = true
+        look.sharpness = .economy
+        XCTAssertFalse(look.canWrite)
     }
 
     // MARK: Feed
@@ -307,10 +379,11 @@ final class MapTests: XCTestCase {
         let route = try route()
         var planner = MapPlanner()
         let cell = planner.plan(rider(route, at: 500), route: route, now: t0).now[0]
-        let painter = MapPainter(), all = Set(cell.tiles)
+        let painter = MapPainter(), nothing = try XCTUnwrap(VectorTile([]))
+        let all = Dictionary(uniqueKeysWithValues: cell.tiles.map { ($0, nothing) })
         let name = painter.name(cell, tiles: all, route: route)
         XCTAssertEqual(name, painter.name(cell, tiles: all, route: route))
-        XCTAssertNotEqual(name, painter.name(cell, tiles: [], route: route))
+        XCTAssertNotEqual(name, painter.name(cell, tiles: [:], route: route))
         XCTAssertLessThanOrEqual(name.count, 13)
         XCTAssertNotNil(painter.paint(cell, tiles: [:], route: route))
         // Another colour or size is another picture.

@@ -5,6 +5,9 @@ import NavCore
 /// The route as the map draws it.
 public struct MapRoute: Sendable {
     public let route: Route
+    let id = UUID()
+    /// Pixels, with its dark edge.
+    static let width: Float = 15
     /// The same points as the route's, on the flat world square.
     let points: [SIMD2<Double>]
 
@@ -20,7 +23,7 @@ public struct MapPainter: Sendable {
     /// so half of the list are mixtures.
     struct Palette: Sendable {
         let land, green, water, building, rail, service, minor, medium, major, highway: SIMD3<Float>
-        let route, casing, arrow, end: SIMD3<Float>
+        let route, casing, arrow, end, name: SIMD3<Float>
         let colors: [SIMD3<Float>]
         /// Nearest colour for each of 32³ mixtures.
         let nearest: [UInt8]
@@ -30,10 +33,10 @@ public struct MapPainter: Sendable {
         static func dark(route: UInt32, arrow: UInt32) -> Palette {
             let land = rgb(0x0b0f14), green = rgb(0x10291c), water = rgb(0x143a5c)
             let minor = rgb(0x47525e), medium = rgb(0x66727f), major = rgb(0x8b96a1)
-            let route = rgb(route), casing = (route * 0.28).rounded(.down), arrow = rgb(arrow), end = rgb(0xff4d42)
+            let route = rgb(route), casing = (route * 0.28).rounded(.down), arrow = rgb(arrow), end = rgb(0xff4d42), name = rgb(0xe3e9ee)
             func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> { (a + b) / 2 }
             let colors = [land, green, water, minor, medium, major, route, casing, arrow, end,
-                          mix(land, minor), mix(land, major), mix(minor, major), mix(casing, route), mix(route, arrow), mix(land, mix(land, minor))]
+                          mix(land, minor), name, mix(major, name), mix(casing, route), mix(route, arrow), mix(land, mix(land, minor))]
             var nearest = [UInt8](repeating: 0, count: 32 * 32 * 32)
             for i in nearest.indices {
                 let c = SIMD3(Float(i >> 10), Float(i >> 5 & 31), Float(i & 31)) * 8 + 4
@@ -46,7 +49,7 @@ public struct MapPainter: Sendable {
                 }
             }
             return Palette(land: land, green: green, water: water, building: mix(land, minor), rail: mix(land, minor), service: mix(land, minor),
-                           minor: minor, medium: medium, major: major, highway: major, route: route, casing: casing, arrow: arrow, end: end,
+                           minor: minor, medium: medium, major: major, highway: major, route: route, casing: casing, arrow: arrow, end: end, name: name,
                            colors: colors, nearest: nearest)
         }
         func color(_ kind: VectorTile.Kind) -> SIMD3<Float> {
@@ -66,25 +69,33 @@ public struct MapPainter: Sendable {
 
     private let look: BandLook
     private let palette: Palette
+    private let names = MapNames()
+    private var writes: Bool { look.names && look.canWrite }
     public init(_ look: BandLook = BandLook()) {
         self.look = look
         palette = Palette.dark(route: look.route.hex, arrow: look.arrow.hex)
     }
 
     /// A short name for what `paint` would draw: it changes with the route on the cell and with the tiles at hand.
-    public func name(_ cell: MapCell, tiles: Set<VectorTile.Place>, route: MapRoute?) -> String {
+    public func name(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func add(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { for b in $0 { hash = (hash ^ UInt64(b)) &* 0x100_0000_01b3 } } }
         for v in [Self.version, look.sharpness.side, Int(look.route.hex), Int(look.arrow.hex), cell.frame.zoom, cell.frame.turn, cell.column, cell.row] { add(v) }
-        for (i, place) in cell.tiles.enumerated() where tiles.contains(place) { add(i) }
+        for (i, place) in cell.tiles.enumerated() where tiles[place] != nil { add(i) }
         for line in (route?.lines(in: cell) ?? []) + (route?.arrows(in: cell) ?? []) {
             add(line.count)
             for p in line { add(Int((p.x * 2).rounded())); add(Int((p.y * 2).rounded())) }
         }
+        if writes {
+            for name in names.names(in: cell, tiles: tiles, route: route) {
+                name.text.utf8.forEach { add(Int($0)) }
+                add(Int(name.middle.x.rounded())); add(Int(name.middle.y.rounded()))
+            }
+        }
         return String(hash, radix: 36)
     }
     /// Goes up when the drawing changes, so that the Band does not keep old pictures.
-    private static let version = 2
+    private static let version = 3
 
     /// Line width in pixels at zoom 15, nil for areas.
     private static func width(_ kind: VectorTile.Kind) -> Float? {
@@ -122,6 +133,7 @@ public struct MapPainter: Sendable {
             raster.paint(palette.color(kind))
         }
         if let route { draw(route, cell, &raster) }
+        if writes { write(names.names(in: cell, tiles: tiles, route: route), cell, &raster) }
         let indices = raster.pixels.map { p -> UInt8 in
             let i = SIMD3<Int>(p.clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 255)) / 8)
             return palette.nearest[i.x << 10 | i.y << 5 | i.z]
@@ -130,7 +142,7 @@ public struct MapPainter: Sendable {
     }
 
     private func draw(_ route: MapRoute, _ cell: MapCell, _ raster: inout Raster) {
-        for line in route.lines(in: cell) { raster.stroke(line, width: 15) }
+        for line in route.lines(in: cell) { raster.stroke(line, width: MapRoute.width) }
         raster.paint(palette.casing)
         for line in route.lines(in: cell) { raster.stroke(line, width: 10) }
         raster.paint(palette.route)
@@ -143,6 +155,25 @@ public struct MapPainter: Sendable {
             raster.paint(palette.arrow)
             raster.dot(p, radius: 6)
             raster.paint(palette.end)
+        }
+    }
+    private func write(_ names: [PlacedName], _ cell: MapCell, _ raster: inout Raster) {
+        guard let letters = Letters.shared else { return }
+        // Light letters with a dark edge, readable on streets of any grey.
+        for edge in [true, false] {
+            for name in names {
+                let along = name.along * name.size, across = SIMD2(-along.y, along.x)
+                var pen = SIMD2<Float>(name.middle - cell.origin) - name.along * name.half + across * Letters.capital / 2
+                for letter in letters.write(name.text) ?? [] {
+                    for ring in letter.rings {
+                        let shape = ring.map { pen + along * $0.x + across * $0.y }
+                        raster.fill(shape)
+                        if edge, let first = shape.first { raster.stroke(shape + [first], width: 5) }
+                    }
+                    pen += along * letter.advance
+                }
+            }
+            raster.paint(edge ? palette.land : palette.name)
         }
     }
     private static func head(_ line: [SIMD2<Float>]) -> [SIMD2<Float>] {
