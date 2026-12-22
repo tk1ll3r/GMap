@@ -39,7 +39,7 @@ struct TripEditor: View {
                 Section("Nơi đến") { row(trip.destination.name, trip.destination.address, "flag.checkered", .green) { choosing = .destination } }
             }
             .environment(\.editMode, .constant(trip.stops.isEmpty ? .inactive : .active))
-            .navigationTitle("Điểm đi và điểm dừng").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Sửa chuyến đi").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Huỷ") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Tìm đường") { model.findRoutes(trip); dismiss() }.bold() }
@@ -64,7 +64,7 @@ struct TripEditor: View {
             Image(systemName: symbol).foregroundStyle(colour).frame(width: 28)
             VStack(alignment: .leading) {
                 Text(name).foregroundStyle(Color.primary).lineLimit(1)
-                if !address.isEmpty { Text(address).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                if !address.isEmpty { Text(address).font(.footnote).foregroundStyle(Color.secondary).lineLimit(1) }
             }
         }
     }

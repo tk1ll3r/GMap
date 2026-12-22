@@ -67,7 +67,10 @@ struct BandView: View {
         }
     }
     private func step(_ number: Int, _ text: String) -> some View {
-        Label { Text(text) } icon: { Image(systemName: "\(number).circle.fill").foregroundStyle(.green) }
+        VStack(alignment: .leading, spacing: 10) {
+            Label { Text(text) } icon: { Image(systemName: "\(number).circle.fill").foregroundStyle(.green) }
+            StepPicture(number: number)
+        }
     }
 
     private var status: some View {
@@ -113,5 +116,68 @@ struct BandView: View {
                 Task { if await PhoneNotices.allow() { settings.phoneNotices = true } else { problem = "Hãy cho phép thông báo trong Cài đặt." } }
             }))
         } header: { Text("Khi không nối trực tiếp được") } footer: { Text("Cần bật Đường Đi trong mục thông báo của Mi Fitness.") }
+    }
+}
+
+/// What each step looks like, drawn small.
+private struct StepPicture: View {
+    let number: Int
+
+    var body: some View {
+        Group {
+            switch number {
+            case 1: pairing
+            case 2: folder
+            default: closing
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 92)
+        .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityHidden(true)
+    }
+
+    private var pairing: some View {
+        HStack(spacing: 20) {
+            Image(systemName: "iphone").font(.system(size: 56, weight: .light))
+            Image(systemName: "arrow.left.arrow.right").font(.title3).foregroundStyle(.green)
+            ZStack {
+                RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.35)).frame(width: 20, height: 82)
+                Capsule().fill(.black).frame(width: 27, height: 58)
+                Capsule().strokeBorder(Color.secondary, lineWidth: 1.5).frame(width: 27, height: 58)
+                Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.green)
+            }
+        }
+    }
+    /// The way through the folder picker of iOS.
+    private var folder: some View {
+        HStack(spacing: 10) {
+            place("iphone", "Trên iPhone")
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            place("folder.fill", "Mi Fitness").overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.green, lineWidth: 2))
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            Text("Mở").font(.footnote.bold()).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7).background(.green, in: Capsule())
+        }
+    }
+    private func place(_ symbol: String, _ name: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(symbol == "folder.fill" ? Color.blue : .primary).frame(height: 28)
+            Text(name).font(.caption2)
+        }
+        .frame(width: 74).padding(.vertical, 8)
+    }
+    /// The app switcher with the middle card on its way out.
+    private var closing: some View {
+        HStack(spacing: 8) {
+            card.opacity(0.4)
+            card.overlay { Text("Mi Fitness").font(.system(size: 9, weight: .semibold)).multilineTextAlignment(.center) }
+                .offset(y: -12)
+                .overlay(alignment: .bottom) { Image(systemName: "arrow.up").font(.caption.bold()).foregroundStyle(.green).offset(y: 6) }
+            card.opacity(0.4)
+        }
+        .clipped()
+    }
+    private var card: some View {
+        RoundedRectangle(cornerRadius: 7).fill(Color(.systemBackground)).frame(width: 46, height: 66)
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1))
     }
 }

@@ -98,7 +98,6 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(found.first?.kind, "Đường")
         XCTAssertLessThan(Geo.distance(try XCTUnwrap(found.first).coord, here), 3000)
         XCTAssertEqual(index.find("Nam Kỳ Khởi Nghĩa", near: here).first, found.first)
-        XCTAssertEqual(index.find("dinh doc lap", near: here).first?.name, "Dinh Độc Lập")
         // Letters inside a word do not count, nor does half a match.
         XCTAssertTrue(index.find("khoi xyz", near: here).isEmpty)
         XCTAssertTrue(index.find("", near: here).isEmpty)
@@ -117,6 +116,20 @@ final class OfflineTests: XCTestCase {
         copy.remove([.init(zoom: 14, x: 13047, y: 7698)])
         XCTAssertLessThan(copy.entries.count, index.entries.count / 50)
         print(index.entries.filter { $0.kind != "Đường" }.prefix(12).map { "\($0.name) (\($0.kind))" })
+    }
+    func testPlacesOfInterest() throws {
+        var index = PlaceIndex()
+        index.add(Bytes(try file("places", "pbf")), at: .init(zoom: 14, x: 13047, y: 7698))
+        index.tidy()
+        let palace = Coord(10.7770, 106.6953), theatre = Coord(10.7767, 106.7032)
+        // The palace, then the bus stop of the same name, then what only begins like it.
+        let found = index.find("dinh doc lap", near: theatre)
+        XCTAssertEqual(found.first?.name, "Dinh Độc Lập")
+        XCTAssertEqual(found.first?.kind, "Điểm tham quan")
+        XCTAssertLessThan(Geo.distance(try XCTUnwrap(found.first).coord, palace), 150)
+        XCTAssertEqual(found.dropFirst().first?.kind, "Trạm xe buýt")
+        XCTAssertTrue(found.contains { $0.name == "Dinh Độc Lập Cafe" && $0.kind == "Quán cà phê" })
+        XCTAssertEqual(index.find("chợ bến thành", near: palace).first?.kind, "Chợ")
     }
     func testPlainWords() {
         XCTAssertEqual(PlaceIndex.plain("Đường Điện Biên Phủ, 12/3"), " duong dien bien phu 12 3")

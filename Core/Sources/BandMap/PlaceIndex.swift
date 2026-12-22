@@ -34,7 +34,7 @@ public struct PlaceIndex: Sendable {
             return true
         }
     }
-    static let street = "Đường"
+    static let street = "Đường", busStop = "Trạm xe buýt"
 
     /// All words have to be there, each as the beginning of a word; accents do not matter.
     public func find(_ text: String, near: Coord?, most: Int = 15) -> [Entry] {
@@ -45,7 +45,8 @@ public struct PlaceIndex: Sendable {
             .map { e -> (Entry, Double) in
                 // A name that starts with the question comes before one that only contains it, unless it is far away.
                 let far = near.map { Geo.distance($0, e.coord) } ?? 0
-                return (e, far + (e.plain == whole ? 0 : e.plain.hasPrefix(whole) ? 2000 : 10_000))
+                // Bus stops are named after the place they serve; that place is what people look for.
+                return (e, far + (e.plain == whole ? 0 : e.plain.hasPrefix(whole) ? 2000 : 10_000) + (e.kind == Self.busStop ? 1500 : 0))
             }
             .sorted { $0.1 < $1.1 }.prefix(most).map(\.0)
     }

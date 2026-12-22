@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tarfile
 
@@ -36,6 +37,20 @@ def config(tiles, extract):
     return path
 
 
+def add_country():
+    """A map cut out at the border lacks the border itself, and roads outside any country get the world's average speeds
+    instead of those of Vietnam. The country is the sum of its provinces."""
+    with sqlite3.connect(WORK + "/admin.sqlite") as db:
+        db.enable_load_extension(True)
+        db.load_extension("mod_spatialite")
+        levels = {level for level, in db.execute("SELECT DISTINCT admin_level FROM admins")}
+        if 2 in levels or 4 not in levels:
+            return
+        row = db.execute("INSERT INTO admins (admin_level, iso_code, name, name_en, drive_on_right, allow_intersection_names, geom) "
+                         "SELECT 2, 'VN', 'Việt Nam', 'Vietnam', 1, 0, CastToMulti(ST_Union(geom)) FROM admins WHERE admin_level = 4").lastrowid
+        print(db.execute("UPDATE admins SET parent_admin = ? WHERE admin_level = 4", (row,)).rowcount, "provinces", flush=True)
+
+
 def corner(path):
     """South-west corner and side of a tile, from its file name."""
     level = int(path.split("/")[0])
@@ -51,6 +66,7 @@ def main():
     if not os.path.isdir(tiles + "/2") or os.path.getmtime(tiles + "/2") < os.path.getmtime(PBF):
         shutil.rmtree(tiles, ignore_errors=True)
         run("valhalla_build_admins", "-c", whole, PBF, log="admins.log")
+        add_country()
         run("valhalla_build_tiles", "-c", whole, PBF, log="tiles.log")
     info = subprocess.run(["date", "-u", "-d", "@%d" % os.path.getmtime(PBF), "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip()
     every = [os.path.relpath(os.path.join(folder, name), tiles) for folder, _, names in os.walk(tiles) for name in names if name.endswith(".gph")]

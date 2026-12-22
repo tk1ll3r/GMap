@@ -88,7 +88,7 @@ public struct VectorTile: Sendable {
         "fuel": "Trạm xăng", "charging_station": "Trạm sạc", "restaurant": "Nhà hàng", "fast_food": "Đồ ăn nhanh", "cafe": "Quán cà phê", "bar": "Quán bar", "beer": "Quán bia",
         "hospital": "Bệnh viện", "clinic": "Phòng khám", "doctors": "Phòng khám", "dentist": "Nha khoa", "pharmacy": "Nhà thuốc", "school": "Trường học", "kindergarten": "Trường mầm non", "college": "Trường học",
         "university": "Trường đại học", "bank": "Ngân hàng", "atm": "ATM", "lodging": "Chỗ nghỉ", "hotel": "Khách sạn", "guest_house": "Nhà nghỉ", "hostel": "Nhà nghỉ", "grocery": "Cửa hàng", "supermarket": "Siêu thị",
-        "convenience": "Cửa hàng", "shop": "Cửa hàng", "clothing_store": "Cửa hàng", "mall": "Trung tâm mua sắm", "marketplace": "Chợ", "bus": "Bến xe buýt", "bus_stop": "Trạm xe buýt", "bus_station": "Bến xe",
+        "convenience": "Cửa hàng", "shop": "Cửa hàng", "clothing_store": "Cửa hàng", "mall": "Trung tâm mua sắm", "marketplace": "Chợ", "bus": PlaceIndex.busStop, "bus_stop": PlaceIndex.busStop, "bus_station": "Bến xe",
         "railway": "Nhà ga", "station": "Nhà ga", "parking": "Bãi đỗ xe", "motorcycle_parking": "Bãi giữ xe", "place_of_worship": "Nơi thờ tự", "park": "Công viên", "museum": "Bảo tàng", "attraction": "Điểm tham quan",
         "police": "Công an", "post": "Bưu điện", "post_office": "Bưu điện", "town_hall": "Cơ quan nhà nước", "townhall": "Cơ quan nhà nước", "library": "Thư viện", "stadium": "Sân vận động", "cinema": "Rạp phim",
         "ferry_terminal": "Bến phà", "toll_booth": "Trạm thu phí", "car_repair": "Sửa xe", "motorcycle_repair": "Sửa xe", "city": "Thành phố", "town": "Thị xã, thị trấn", "village": "Xã, làng", "hamlet": "Thôn, ấp",

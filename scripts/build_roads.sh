@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the files with which the app finds routes without a network: scripts/build_roads.sh [work folder]
-# Needs Docker, about 6 GB of disk and 5 minutes. Results: out/roads/DuongDi-<region>-<day>.tar
+# Needs Docker, about 6 GB of disk and 6 minutes. Results: out/roads/DuongDi-<region>-<day>.tar
 #
 # The version of Valhalla has to match the one inside the app (valhalla-mobile in project.yml).
 set -e

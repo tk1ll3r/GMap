@@ -181,7 +181,8 @@ struct RouteDownload: View {
     @State private var missing: Int?
 
     var body: some View {
-        Group {
+        // Never empty: a view without content would not look for what is missing.
+        VStack(alignment: .leading, spacing: 4) {
             if let running = offline.download {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -190,10 +191,11 @@ struct RouteDownload: View {
                 .foregroundStyle(.secondary)
             } else if missing == 0 {
                 Label("Bản đồ dọc tuyến đã có trên máy", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-            } else if let area, missing != nil {
+            } else {
                 Button {
+                    guard let area else { return }
                     if offline.areas.contains(where: { $0.id == area.id }) { offline.start(area.id) } else { offline.add(area) }
-                } label: { Label("Tải bản đồ dọc tuyến", systemImage: "arrow.down.circle") }
+                } label: { Label("Tải bản đồ dọc tuyến", systemImage: "arrow.down.circle") }.disabled(missing == nil)
             }
             if let problem = offline.problem { Text(problem).foregroundStyle(.red) }
         }

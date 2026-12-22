@@ -38,6 +38,8 @@ final class RideTests: XCTestCase {
         let allow = springboard.buttons["Allow While Using App"]
         if allow.waitForExistence(timeout: asked ? 2 : 30) { allow.tap() }
         asked = true
+        // The app does not trust a position that is older than ten seconds.
+        stand(home)
     }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
 
@@ -171,6 +173,8 @@ final class RideTests: XCTestCase {
 
     /// Stores the map along a route. Then, without a network, map, search and routes have to come from the phone.
     func testWithoutANetwork() throws {
+        // Every step needs the one before.
+        continueAfterFailure = false
         let roads = try XCTUnwrap(Bundle(for: RideTests.self).path(forResource: "saigon", ofType: "tar"))
         app.launchArguments = ["-roads", roads]
         launch()
@@ -185,6 +189,7 @@ final class RideTests: XCTestCase {
         app.terminate()
         app.launchArguments += ["-pretendOffline", "YES"]
         app.launch()
+        stand(home)
         Thread.sleep(forTimeInterval: 5)
         shot("32 mất mạng")
         find("dinh doc lap", "Dinh Độc Lập")

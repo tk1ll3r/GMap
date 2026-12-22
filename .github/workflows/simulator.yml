@@ -1,7 +1,12 @@
 # Rides through the city in the simulator and keeps a picture of every screen. Started by hand: macOS minutes are few.
 name: Simulator
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Names of single tests, separated by spaces. Empty runs all of them.
+        default: ""
 
 permissions:
   contents: read
@@ -14,11 +19,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/project
       - name: Ride
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           code=0
+          for name in $ONLY; do set -- "$@" "-only-testing:DuongDiUITests/RideTests/$name"; done
           xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
             -clonedSourcePackagesDirPath packages -derivedDataPath build -resultBundlePath ride.xcresult \
-            COMPILER_INDEX_STORE_ENABLE=NO > test.log 2>&1 || code=$?
+            COMPILER_INDEX_STORE_ENABLE=NO "$@" > test.log 2>&1 || code=$?
           grep -E 'error:|Test Case|Executed|\*\* ' test.log | sort -u
           xcrun xcresulttool export attachments --path ride.xcresult --output-path shots || true
           # Films of failed tests weigh a hundred times as much as the pictures.
