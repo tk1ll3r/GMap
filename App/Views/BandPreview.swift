@@ -12,8 +12,9 @@ struct BandPreview: View {
     var scale: CGFloat = 0.5
     /// Turned so that its words are level, the way the rider reads them across the wrist.
     var isLevel = false
-    /// The piece whose size is being changed.
+    /// The piece whose size is being changed, and what a screen reader says about it.
     var marked: BandLayout.Part?
+    var note = ""
     /// Takes a finger's way over a level picture, in pixels as the rider sees the glass: where it started, how far it is now,
     /// and whether it has let go.
     var onDrag: ((SIMD2<Double>, SIMD2<Double>, Bool) -> Void)?
@@ -23,18 +24,23 @@ struct BandPreview: View {
     var body: some View {
         let face = face ?? (look.map ? .map : .text), words = BandSample.words(look, on: face), layout = BandLayout(words, look, on: face)
         let turned = isLevel && layout.tilt != 0
+        // Only this empty field is touched and read out. The pictures of the map reach far beyond the glass that cuts them,
+        // and would stand in the way of the buttons around it.
         Color.clear.contentShape(Rectangle())
             .frame(width: (turned ? 536 : 228) * scale, height: (turned ? 228 : 536) * scale)
-            // The pictures of the map reach far beyond the glass that cuts them: they must not catch what is meant for the buttons around it.
-            .overlay { glass(words, layout).rotationEffect(.degrees(turned ? -Double(layout.tilt) : 0)).scaleEffect(scale).allowsHitTesting(false) }
+            .accessibilityElement()
+            .accessibilityLabel(face == .map ? "Hình mặt vòng có bản đồ" : "Hình mặt vòng với chữ lớn")
+            .accessibilityValue(note)
+            .overlay {
+                glass(words, layout).rotationEffect(.degrees(turned ? -Double(layout.tilt) : 0)).scaleEffect(scale)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .overlay { if let onDrag { hand(layout, onDrag) } }
             .task(id: face == .map ? BandSample.choices(look) : nil) {
                 guard face == .map else { return }
                 let next = await BandSample.draw(look)
                 if !Task.isCancelled { sample = next }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(face == .map ? "Hình mặt vòng có bản đồ" : "Hình mặt vòng với chữ lớn")
     }
     private func hand(_ layout: BandLayout, _ tell: @escaping (SIMD2<Double>, SIMD2<Double>, Bool) -> Void) -> some View {
         Finger { start, size, way, isOver in
@@ -144,8 +150,8 @@ struct BandPreview: View {
     }
 }
 
-/// A finger on the picture, followed in the window's own coordinates. SwiftUI's drags give wrong places inside a scaled view,
-/// and iOS 26 takes a drag to the right for the way back to the page before.
+/// A finger on the picture, from the first touch on: before iOS 26 can take a drag to the right for the way back to the page
+/// before. It is followed in the window, because the picture may move when the controls next to it change.
 private struct Finger: UIViewRepresentable {
     /// Where it came down in this view, the view's size, how far it is from there, and whether it has let go.
     typealias Tell = (CGPoint, CGSize, CGPoint, Bool) -> Void

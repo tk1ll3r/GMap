@@ -271,8 +271,7 @@ private struct BandTuneView: View {
         let isSide = height == .compact
         let layout = isSide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 14))
         layout {
-            BandPreview(look: look, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part) { drag($0, $1, $2) }
-                .accessibilityValue(place)
+            BandPreview(look: look, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part, note: place) { drag($0, $1, $2) }
             ScrollView { controls.padding(.horizontal, 16).padding(.bottom, 20) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
