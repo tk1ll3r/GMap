@@ -24,7 +24,17 @@ struct MapZoom: Sendable {
     private(set) var value: Int?
     private var changedAt = Date.distantPast
 
-    static func ideal(speed: Double, toNext: Double?) -> Int {
+    /// Tenths of a zoom level, wider or closer, as the rider likes it.
+    var offset = 0
+    /// Off: always the same, for riders who want a calm map.
+    var isAutomatic = true
+    static let range = 134...158
+
+    func ideal(speed: Double, toNext: Double?) -> Int {
+        let value = (isAutomatic ? Self.automatic(speed: speed, toNext: toNext) : 149) + offset
+        return min(max(value, Self.range.lowerBound), Self.range.upperBound)
+    }
+    static func automatic(speed: Double, toNext: Double?) -> Int {
         let base = speed < 2 ? 152 : speed < 8 ? 149 : speed < 15 ? 146 : 143
         guard let toNext else { return base }
         if toNext <= 250 { return speed < 8 ? max(base, 150) : base }
@@ -32,7 +42,7 @@ struct MapZoom: Sendable {
     }
     /// `steady`: the map is not being turned; doing both at once would leave nothing prepared.
     mutating func update(speed: Double, toNext: Double?, steady: Bool = true, now: Date) -> Int {
-        let ideal = Self.ideal(speed: speed, toNext: toNext)
+        let ideal = ideal(speed: speed, toNext: toNext)
         guard let old = value else {
             value = ideal
             changedAt = now
@@ -70,7 +80,10 @@ public struct MapPlanner: Sendable {
     private var zoom = MapZoom()
     private var turn: Int?
     private var turnedAt = Date.distantPast
-    public init() {}
+    public init(_ look: BandLook = BandLook()) {
+        zoom.offset = look.zoom.offset
+        zoom.isAutomatic = look.autoZoom
+    }
 
     private struct Look { let flat: SIMD2<Double>; let heading: Double; let meters: Double }
 
@@ -79,7 +92,7 @@ public struct MapPlanner: Sendable {
             let looks = Self.looks(rider, route, pixel: MapFrame(zoom: z, turn: 0).metersPerPixel(at: rider.coord.lat))
             return (looks, looks.map(\.heading))
         }
-        var (looks, headings) = ahead(zoom.value ?? MapZoom.ideal(speed: rider.speed, toNext: rider.toNext))
+        var (looks, headings) = ahead(zoom.value ?? zoom.ideal(speed: rider.speed, toNext: rider.toNext))
         let first = Self.turn(current: turn, headings[...])
         if first != turn { turnedAt = now }
         turn = first
@@ -96,7 +109,7 @@ public struct MapPlanner: Sendable {
             up = Self.turn(current: up, headings[i...])
             // The zoom will change on the way to the turn as well.
             if let toNext = rider.toNext, look.meters < toNext {
-                let later = MapZoom.ideal(speed: rider.speed, toNext: toNext - look.meters)
+                let later = zoom.ideal(speed: rider.speed, toNext: toNext - look.meters)
                 if abs(later - close) >= MapZoom.step { close = later }
             }
             for cell in Self.visible(MapFrame(zoom: close, turn: up), look.flat) where seen.insert(cell).inserted {

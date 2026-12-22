@@ -133,6 +133,47 @@ final class RuleTests: XCTestCase {
         XCTAssertEqual(Say.distance(4), "10 mét")
         XCTAssertEqual(Say.distance(1240), "1,2 ki lô mét")
     }
+    func testOneSpellingOfStreetNames() {
+        XCTAssertEqual(StreetName.clean("Đường Ðiện Biên Phủ"), "Điện Biên Phủ")
+        XCTAssertEqual(StreetName.clean("Đường Lê Lợi"), "Lê Lợi")
+        XCTAssertEqual(StreetName.clean("Le\u{302} Lo\u{31B}\u{323}i").unicodeScalars.count, 6)
+        for name in ["Đường số 5", "Đường Số 5", "Đường 3 Tháng 2", "Đường D2", "Đường sách Nguyễn Văn Bình", "Hẻm 202 Võ Văn Tần", "QL1A", ""] {
+            XCTAssertEqual(StreetName.clean(name), name)
+        }
+    }
+    func testRoadWithoutARoute() throws {
+        let answer = #"{"edges":[{"names":["Pasteur"],"begin_shape_index":0,"end_shape_index":1,"speed_limit":60,"road_class":"secondary"},"#
+            + #"{"density":15,"lane_count":3,"traversability":"forward","end_shape_index":3,"begin_shape_index":2,"road_class":"tertiary","names":["Nguyễn Huệ","Đường Nguyễn Huệ"]}]}"#
+        let road = try SpeedRules.road(Data(answer.utf8), vehicle: .motorbike)
+        XCTAssertEqual(road.name, "Nguyễn Huệ")
+        XCTAssertEqual(road.limit?.limit, 60, "one way with three lanes in town")
+        XCTAssertEqual(road.limit?.posted, false)
+        XCTAssertEqual(try SpeedRules.road(Data(answer.utf8), vehicle: .moped).limit?.limit, 40)
+        XCTAssertThrowsError(try SpeedRules.road(Data(#"{"error":"no path"}"#.utf8), vehicle: .car))
+        let body = try JSONSerialization.jsonObject(with: SpeedRules.request(trail: [Coord(10, 106), Coord(10.001, 106)], vehicle: .car)) as? [String: Any]
+        XCTAssertEqual((body?["shape"] as? [[String: Double]])?.count, 2)
+    }
+    func testAsksAboutTheRoadSeldom() {
+        var probe = RoadProbe(), asked: [Int] = [], here = Coord(10.77, 106.70)
+        for second in 0..<200 {
+            here = Geo.move(here, bearing: 90, meters: 10)
+            let fix = Fix(coord: here, accuracy: 5, speed: 10, course: 90, time: Date(timeIntervalSince1970: Double(second)))
+            // The map shows another street at 60 s, and goes on saying so until the answer is there.
+            if let trail = probe.update(fix, newRoad: (60..<65).contains(second)) {
+                asked.append(second)
+                XCTAssertTrue((3...5).contains(trail.count))
+                XCTAssertEqual(trail.last, here)
+            }
+        }
+        XCTAssertEqual(asked.count, 6, "\(asked)")
+        XCTAssertTrue(asked.contains { (60..<65).contains($0) })
+        // Standing still or with a poor signal there is nothing to ask.
+        var quiet = RoadProbe()
+        for second in 0..<30 {
+            here = Geo.move(here, bearing: 90, meters: 20)
+            XCTAssertNil(quiet.update(Fix(coord: here, accuracy: 60, speed: 10, course: 90, time: Date(timeIntervalSince1970: Double(second))), newRoad: true))
+        }
+    }
     func testSpeedWarningRepeatsEveryMinute() {
         var w = SpeedWatch()
         func over(_ kph: Double, _ t: Double) -> Bool { w.update(kph: kph, limit: 50, now: start + t) }

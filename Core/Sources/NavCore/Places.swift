@@ -104,17 +104,21 @@ public struct CameraWatch {
         guard let next = onRoute.first(where: { $0.at > along }) else { return nil }
         return decide(CameraAlert(camera: next.place, meters: next.at - along), speed: speed)
     }
-    /// How far the next camera on the route is, however far that is.
-    public func distance(along: Double) -> Double? { onRoute.first { $0.at > along }.map { $0.at - along } }
-
     /// Without a route: cameras inside a 40° cone in the direction of travel.
     public mutating func ahead(_ fix: Fix, cameras: PlaceStore) -> (CameraAlert, announce: Bool)? {
+        Self.next(fix, cameras: cameras).flatMap { decide($0, speed: fix.speed ?? 0) }
+    }
+
+    /// The next camera within a kilometre, for a Band that warns at distances of its own.
+    public func next(along: Double) -> CameraAlert? {
+        guard let next = onRoute.first(where: { $0.at > along }), next.at - along <= 1000 else { return nil }
+        return CameraAlert(camera: next.place, meters: next.at - along)
+    }
+    public static func next(_ fix: Fix, cameras: PlaceStore) -> CameraAlert? {
         guard let course = fix.course, let speed = fix.speed, speed > 3 else { return nil }
-        let hit = cameras.near(fix.coord, meters: 800, kinds: [.camera]).first {
-            Geo.headingGap(Geo.bearing(fix.coord, $0.place.coord), course) <= 20 && Self.faces($0.place, travel: course)
-        }
-        guard let hit else { return nil }
-        return decide(CameraAlert(camera: hit.place, meters: hit.meters), speed: speed)
+        return cameras.near(fix.coord, meters: 1000, kinds: [.camera]).first {
+            Geo.headingGap(Geo.bearing(fix.coord, $0.place.coord), course) <= 20 && faces($0.place, travel: course)
+        }.map { CameraAlert(camera: $0.place, meters: $0.meters) }
     }
 
     private mutating func decide(_ alert: CameraAlert, speed: Double) -> (CameraAlert, announce: Bool)? {

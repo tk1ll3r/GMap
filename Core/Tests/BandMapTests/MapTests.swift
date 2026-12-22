@@ -37,14 +37,25 @@ final class MapTests: XCTestCase {
     // MARK: Zoom and direction
 
     func testZoomBySpeedAndTurn() {
-        XCTAssertEqual(MapZoom.ideal(speed: 0, toNext: nil), 152)
-        XCTAssertEqual(MapZoom.ideal(speed: 5, toNext: nil), 149)
-        XCTAssertEqual(MapZoom.ideal(speed: 10, toNext: nil), 146)
-        XCTAssertEqual(MapZoom.ideal(speed: 20, toNext: nil), 143)
-        XCTAssertEqual(MapZoom.ideal(speed: 5, toNext: 200), 150)
-        XCTAssertEqual(MapZoom.ideal(speed: 5, toNext: 500), 146)
-        XCTAssertEqual(MapZoom.ideal(speed: 5, toNext: 3000), 142)
-        XCTAssertEqual(MapZoom.ideal(speed: 20, toNext: 200), 143)
+        XCTAssertEqual(MapZoom.automatic(speed: 0, toNext: nil), 152)
+        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: nil), 149)
+        XCTAssertEqual(MapZoom.automatic(speed: 10, toNext: nil), 146)
+        XCTAssertEqual(MapZoom.automatic(speed: 20, toNext: nil), 143)
+        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 200), 150)
+        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 500), 146)
+        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 3000), 142)
+        XCTAssertEqual(MapZoom.automatic(speed: 20, toNext: 200), 143)
+    }
+    func testZoomAsTheRiderLikesIt() {
+        var look = BandLook()
+        look.zoom = .close
+        look.autoZoom = false
+        var planner = MapPlanner(look)
+        XCTAssertEqual(planner.plan(MapRider(coord: center, heading: 0, speed: 20), route: nil, now: t0).frame.zoom, 154)
+        look.zoom = .wide
+        look.autoZoom = true
+        planner = MapPlanner(look)
+        XCTAssertEqual(planner.plan(MapRider(coord: center, heading: 0, speed: 20), route: nil, now: t0).frame.zoom, 138)
     }
     func testZoomDoesNotFlickerInTraffic() {
         var zoom = MapZoom()
@@ -134,6 +145,27 @@ final class MapTests: XCTestCase {
             let missing = Set(plan.now.flatMap(\.tiles)).subtracting(tiles)
             XCTAssertLessThanOrEqual(missing.count, 1)
         }
+    }
+
+    // MARK: Streets
+
+    func testNameOfTheStreetUnderTheWheels() throws {
+        // The sample that the iPhone app draws its preview from; test.sh mounts only Core, so a copy lies here.
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures/sample", withExtension: "pbf"))
+        let tile = try XCTUnwrap(VectorTile(Bytes(Data(contentsOf: url))))
+        let route = try Route.parse(Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "Fixtures/sample", withExtension: "json"))))[0]
+        XCTAssertEqual(VectorTile.Place(at: route.points[0]), .init(zoom: 14, x: 13047, y: 7698))
+        var right = 0, wrong = 0
+        for (m, next) in zip(route.maneuvers, route.maneuvers.dropFirst()) where !m.street.isEmpty && !m.street.hasPrefix("Hẻm") {
+            // Not right at the corners, where either street would do.
+            for meters in stride(from: m.at + 20, to: next.at - 20, by: 25) {
+                let here = Geo.move(route.position(at: meters).0, bearing: 70, meters: 4)
+                let found = tile.street(at: here, heading: MapPlanner.heading(route, meters)) ?? ""
+                if found == m.street { right += 1 } else { wrong += 1 }
+            }
+        }
+        XCTAssertGreaterThan(right, 50)
+        XCTAssertLessThanOrEqual(wrong, right / 20, "\(wrong) of \(right + wrong) names are wrong")
     }
 
     // MARK: Feed
@@ -281,5 +313,14 @@ final class MapTests: XCTestCase {
         XCTAssertNotEqual(name, painter.name(cell, tiles: [], route: route))
         XCTAssertLessThanOrEqual(name.count, 13)
         XCTAssertNotNil(painter.paint(cell, tiles: [:], route: route))
+        // Another colour or size is another picture.
+        var look = BandLook()
+        look.route = .green
+        XCTAssertNotEqual(name, MapPainter(look).name(cell, tiles: all, route: route))
+        look = BandLook()
+        look.sharpness = .economy
+        XCTAssertNotEqual(name, MapPainter(look).name(cell, tiles: all, route: route))
+        let png = try XCTUnwrap(MapPainter(look).paint(cell, tiles: [:], route: route))
+        XCTAssertEqual(Array(png[16..<24]), [0, 0, 0, 128, 0, 0, 0, 128])
     }
 }

@@ -2,6 +2,7 @@
 """Draw the turn arrows for the Band: scripts/make_band_icons.py. Needs Pillow."""
 import math
 import os
+import shutil
 import subprocess
 import sys
 
@@ -80,6 +81,64 @@ def straight(name):
     icon.save(name)
 
 
+class Pen:
+    """Draws on a mark in units of the finished 48 x 48 picture, heading up."""
+    def __init__(self, image):
+        self.image = image
+
+    def shape(self, points, fill):
+        layer = Image.new("RGBA", self.image.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).polygon([(x * FINE, y * FINE) for x, y in points], fill=fill)
+        self.image.alpha_composite(layer)
+
+    def box(self, x, y, w, h, r, fill):
+        layer = Image.new("RGBA", self.image.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle((x * FINE, y * FINE, (x + w) * FINE, (y + h) * FINE), r * FINE, fill=fill)
+        self.image.alpha_composite(layer)
+
+    def round(self, x, y, r, fill):
+        self.box(x - r, y - r, 2 * r, 2 * r, r, fill)
+
+
+DEEP = (6, 38, 77, 255)
+
+
+def arrow_mark(pen):
+    for grow, colour in ((4.5, DEEP), (0, WHITE)):
+        tip, wing, notch = 6 - grow * 1.1, 14.5 + grow, 33 + grow
+        pen.shape([(24, tip), (24 + wing, 41 + grow * 0.7), (24, notch), (24 - wing, 41 + grow * 0.7)], colour)
+
+
+def bike_mark(pen):
+    """A rider on a motorbike, seen from above."""
+    for g, body, person in ((2.6, DEEP, DEEP), (0, WHITE, (255, 138, 31, 255))):
+        pen.box(21.4 - g, 3 - g, 5.2 + 2 * g, 42 + 2 * g, 2.6 + g, body)
+        pen.box(12 - g, 12 - g, 24 + 2 * g, 3.6 + 2 * g, 1.8 + g, body)
+        pen.box(19 - g, 30 - g, 10 + 2 * g, 12 + 2 * g, 4 + g, body)
+        pen.box(13.5 - g, 19.5 - g, 21 + 2 * g, 9 + 2 * g, 4.5 + g, person)
+    pen.round(24, 23, 5.4, DEEP)
+    pen.round(24, 23, 4, (255, 212, 170, 255))
+
+
+def car_mark(pen):
+    for g, body in ((2.6, DEEP), (0, WHITE)):
+        pen.box(13 - g, 3 - g, 22 + 2 * g, 42 + 2 * g, 7 + g, body)
+        pen.box(10.5 - g, 14 - g, 27 + 2 * g, 3 + 2 * g, 1.5 + g, body)
+    glass = (30, 70, 120, 255)
+    pen.shape([(16, 18), (32, 18), (30, 24), (18, 24)], glass)
+    pen.shape([(18, 35), (30, 35), (32, 40), (16, 40)], glass)
+    pen.box(14.5, 4.5, 5, 3, 1.4, (255, 213, 46, 255))
+    pen.box(28.5, 4.5, 5, 3, 1.4, (255, 213, 46, 255))
+
+
+def dot_mark(pen):
+    pen.shape([(24, 0.5), (35, 17), (13, 17)], DEEP)
+    pen.shape([(24, 4.5), (31.5, 16), (16.5, 16)], WHITE)
+    pen.round(24, 26, 14.5, DEEP)
+    pen.round(24, 26, 12.5, WHITE)
+    pen.round(24, 26, 8.5, (47, 139, 255, 255))
+
+
 def main():
     os.makedirs(os.path.join(OUT, "turn"), exist_ok=True)
     straight("straight")
@@ -123,18 +182,16 @@ def main():
         icon.dot((50, 36), 11, (0, 0, 0, 255))
         icon.save(name)
 
-    # The rider on the map: an arrow that stands out on roads, route and parks alike.
-    # One picture for every 15 degrees: rotating on the Band turns around a corner and depends on the firmware.
-    mark = Image.new("RGBA", (48 * FINE, 48 * FINE), (0, 0, 0, 0))
-    pen = ImageDraw.Draw(mark)
-    for grow, colour in ((4.5, (6, 38, 77, 255)), (0, WHITE)):
-        tip, wing, notch = 6 - grow * 1.1, 14.5 + grow, 33 + grow
-        shape = [(24, tip), (24 + wing, 41 + grow * 0.7), (24, notch), (24 - wing, 41 + grow * 0.7)]
-        pen.polygon([(x * FINE, y * FINE) for x, y in shape], fill=colour)
-    os.makedirs(os.path.join(OUT, "mark"), exist_ok=True)
-    for angle in range(0, 360, 15):
-        turned = mark.rotate(-angle, resample=Image.BICUBIC).resize((48, 48), Image.LANCZOS)
-        turned.quantize(24, method=Image.Quantize.FASTOCTREE).save(os.path.join(OUT, "mark", f"{angle}.png"), optimize=True)
+    # The rider on the map. One picture for every 15 degrees: rotating on the Band turns around a corner
+    # and depends on the firmware.
+    shutil.rmtree(os.path.join(OUT, "mark"), ignore_errors=True)
+    os.makedirs(os.path.join(OUT, "mark"))
+    for name, draw in (("arrow", arrow_mark), ("bike", bike_mark), ("car", car_mark), ("dot", dot_mark)):
+        mark = Image.new("RGBA", (48 * FINE, 48 * FINE), (0, 0, 0, 0))
+        draw(Pen(mark))
+        for angle in range(0, 360, 15):
+            turned = mark.rotate(-angle, resample=Image.BICUBIC).resize((48, 48), Image.LANCZOS)
+            turned.quantize(24, method=Image.Quantize.FASTOCTREE).save(os.path.join(OUT, "mark", f"{name}-{angle}.png"), optimize=True)
 
     subprocess.run([sys.executable, os.path.join(HERE, "make_icon.py"), "192", os.path.join(OUT, "logo.png"), "round"], check=True)
 

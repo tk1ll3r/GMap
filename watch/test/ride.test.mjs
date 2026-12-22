@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { apply, blank, open, pulses } from '../src/common/ride.js'
+import { DIM, Light } from '../src/common/light.js'
+import { apply, blank, choices, heights, open, pulses } from '../src/common/ride.js'
 
 const say = (t, p) => apply(open(JSON.stringify(p ? { t, n: 1, p } : { t, n: 1 })))
 
@@ -25,6 +26,45 @@ test('the same ride goes on where it was, another one starts clean', () => {
   const again = apply(open({ t: 'SESSION_STARTED', p: { id: '7' } }), '7').set
   assert.deepEqual(again, { phase: 'ride', ride: '7' })
   assert.equal(apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7').set.mapped, false)
+})
+test('choices outlast the ride', () => {
+  const state = Object.assign(blank(), choices())
+  Object.assign(state, say('SETTINGS_UPDATE', { mark: 'bike', scroll: 0, light: 60, rest: 1 }).set)
+  Object.assign(state, say('SESSION_STARTED', { id: '9' }).set)
+  assert.equal(state.mark, 'bike')
+  assert.equal(state.light, 60)
+})
+test('what is left out takes no room', () => {
+  const full = { turn: 'left', street: 'Lê Lợi', act: 'Rẽ trái', then: 'right', kph: 30, limit: 50, foot: '14:32', done: 40 }
+  const most = heights(full)
+  assert.ok(most.above + most.below < 330, 'some map must remain')
+  assert.ok(520 - most.below >= 395, 'the rider stays free')
+  assert.equal(heights({ ...full, then: '', act: '' }).above, 136)
+  assert.equal(heights({ ...full, foot: '', kph: -1, limit: 0, done: 40 }).below, 0)
+  assert.ok(heights({ ...full, kph: -1, limit: 0 }).below < 70)
+})
+test('the light goes back to what it was', () => {
+  const band = { mode: 1, value: 180, awake: null }
+  const system = {
+    getMode: ({ success }) => success({ mode: band.mode }),
+    getValue: ({ success }) => success({ value: band.value }),
+    setMode: ({ mode, complete }) => { band.mode = mode; if (complete) complete() },
+    setValue: ({ value, complete }) => { band.value = value; if (complete) complete() },
+    setKeepScreenOn: ({ keepScreenOn }) => { band.awake = keepScreenOn }
+  }
+  const light = new Light(system)
+  light.set(0, true)
+  assert.deepEqual(band, { mode: 1, value: 180, awake: true })
+  light.set(60, true)
+  assert.deepEqual(band, { mode: 0, value: 153, awake: true })
+  light.set(DIM, true)
+  assert.equal(band.value, 31)
+  light.release()
+  assert.deepEqual(band, { mode: 1, value: 180, awake: false })
+  // Opened again after the glass went out.
+  light.set(60, true)
+  assert.deepEqual(band, { mode: 0, value: 153, awake: true })
+  assert.doesNotThrow(() => new Light(null).set(50, true))
 })
 test('without a ride the page waits', () => {
   assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1 })

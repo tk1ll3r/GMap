@@ -68,6 +68,13 @@ enum Services {
         return try SpeedRules.sections(data, route: route, vehicle: vehicle)
     }
 
+    /// The road at the end of the last few places of a ride.
+    static func road(_ trail: [Coord], vehicle: Vehicle) async throws -> Road {
+        let (data, status) = try await post("trace_attributes", SpeedRules.request(trail: trail, vehicle: vehicle))
+        guard status == 200 else { throw ServiceError.busy }
+        return try SpeedRules.road(data, vehicle: vehicle)
+    }
+
     /// Where a short map link leads. Only the redirect is read; the page behind it is never opened.
     static func expand(_ link: URL) async throws -> URL {
         var url = link
@@ -94,7 +101,8 @@ enum Services {
     }
     private static func places(_ path: String, _ query: [URLQueryItem]) async throws -> [SavedPlace] {
         var parts = URLComponents(url: photon.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        parts.queryItems = query
+        // Names as they are written there: without this Photon follows the phone's language, which it knows only in English.
+        parts.queryItems = query + [URLQueryItem(name: "lang", value: "default")]
         let (data, status) = try await load(URLRequest(url: parts.url!))
         guard status == 200, let found = try? JSONDecoder().decode(Features.self, from: data) else { throw ServiceError.busy }
         return found.features.compactMap { f in

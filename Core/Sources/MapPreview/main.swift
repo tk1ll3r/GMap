@@ -3,7 +3,7 @@ import BandMap
 import Foundation
 import NavCore
 
-// MapPreview <tiles folder> <route.json> <out folder> [from metres] [to metres] [speed m/s]
+// MapPreview <tiles folder> <route.json> <out folder> [from metres] [to metres] [speed m/s] [link bytes/s] [options as JSON]
 //
 // Rides along the route and does what the phone does: plans, draws and sends the map. Writes
 // - NN.png and frames.json: the pictures the Band would hold and what it shows each second,
@@ -18,8 +18,9 @@ let from = number(4, 0), to = min(number(5, route.length), route.length), speed 
 let link = number(7, 15000)
 
 var tiles: [VectorTile.Place: VectorTile] = [:]
-let painter = MapPainter()
-var planner = MapPlanner(), feed = MapFeed(), guide = Guide(route), wire = RideWire()
+let look = arguments.count > 8 ? try JSONDecoder().decode(BandLook.self, from: Data(arguments[8].utf8)) : BandLook()
+let painter = MapPainter(look)
+var planner = MapPlanner(look), feed = MapFeed(), guide = Guide(route), wire = RideWire()
 var have: [String] = [], incoming: [String: String] = [:]
 var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
@@ -39,6 +40,7 @@ func plain(_ v: WireValue) -> Any {
 }
 
 note(0, wire.message(.helloAck))
+note(0, wire.message(.settings, look.fields))
 note(0, wire.message(.started, ["to": "Chợ Bến Thành"]))
 var second = 0.0, meters = from
 while meters <= to {
@@ -91,7 +93,7 @@ while meters <= to {
     face.kph = Int(speed * 3.6)
     face.limit = 50
     face.length = route.length
-    if let update = wire.update(face.fields(now: now)) { note(second, update) }
+    if let update = wire.update(face.fields(look, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom
     frame["turn"] = plan.frame.turn

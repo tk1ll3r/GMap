@@ -171,7 +171,7 @@ public struct Route: Equatable, Sendable {
         self.along = along
         maneuvers = steps.map { step, index, stop in
             let restart = stop.flatMap { trip.legs[$0].maneuvers[0].time } ?? 0
-            return Maneuver(turn: stop == nil ? Turn(valhalla: step.type) : .stop, street: step.street_names?.first ?? "",
+            return Maneuver(turn: stop == nil ? Turn(valhalla: step.type) : .stop, street: step.street_names?.first.map(StreetName.clean) ?? "",
                             exit: step.roundabout_exit_count, at: along[index], pointIndex: index, stop: stop,
                             seconds: (step.time ?? 0) + restart)
         }

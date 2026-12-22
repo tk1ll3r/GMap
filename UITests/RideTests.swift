@@ -5,6 +5,8 @@ import XCTest
 /// Uses the app like a rider would, in the simulator, and photographs every screen.
 /// Needs the network: map, search and routes are the real ones.
 final class RideTests: XCTestCase {
+    private static var wasAsked = false
+    private var asked: Bool { get { Self.wasAsked } set { Self.wasAsked = newValue } }
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     /// In front of the Municipal Theatre in Ho Chi Minh City.
@@ -33,8 +35,10 @@ final class RideTests: XCTestCase {
     }
     private func launch() {
         app.launch()
+        // A cold simulator takes its time to ask. The other test may have been asked already.
         let allow = springboard.buttons["Allow While Using App"]
-        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        if allow.waitForExistence(timeout: asked ? 2 : 30) { allow.tap() }
+        asked = true
     }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
 
@@ -60,20 +64,28 @@ final class RideTests: XCTestCase {
         return meters
     }
 
+    /// Opens the search, types and takes the first result that fits.
+    private func find(_ words: String, _ part: String, pictures: Bool = false) {
+        tap(app.buttons["Bạn muốn đi đâu?"], "search bar")
+        choose(words, part, pictures: pictures)
+    }
+    private func choose(_ words: String, _ part: String, pictures: Bool = false) {
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        if pictures { shot("02 tìm kiếm") }
+        field.typeText(words)
+        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20), "no search results")
+        if pictures { shot("03 kết quả") }
+        if result.exists { result.tap() }
+    }
+
     func testARide() throws {
         launch()
         Thread.sleep(forTimeInterval: 6)
         shot("01 mở app")
 
-        tap(app.buttons["Bạn muốn đi đâu?"], "search bar")
-        let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        shot("02 tìm kiếm")
-        field.typeText("Dinh Độc Lập")
-        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Độc Lập'")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 20), "no search results")
-        shot("03 kết quả")
-        result.tap()
+        find("Dinh Độc Lập", "Độc Lập", pictures: true)
         XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         shot("04 địa điểm")
@@ -120,6 +132,34 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "the ride does not end")
     }
 
+    func testATripWithAStop() {
+        launch()
+        find("Dinh Độc Lập", "Độc Lập")
+        tap(app.buttons["Chỉ đường"], "directions")
+        tap(app.buttons["Sửa điểm đi và điểm dừng"], "trip editor", wait: 30)
+        tap(app.buttons["Thêm điểm dừng"], "add a stop")
+        choose("Chợ Bến Thành", "Bến Thành")
+        XCTAssertTrue(app.buttons["Tìm đường"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        shot("12 điểm dừng")
+        app.buttons["Tìm đường"].tap()
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route through the stop")
+        Thread.sleep(forTimeInterval: 3)
+        shot("13 tuyến qua điểm dừng")
+    }
+
+    func testRoaming() throws {
+        launch()
+        tap(app.buttons["Chạy không có tuyến"], "roaming")
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 5))
+        let meters = ride(try road(to: Coord(10.7770, 106.6953)), from: 60, seconds: 14)
+        XCTAssertGreaterThan(meters, 100)
+        shot("14 không có tuyến")
+        tap(app.buttons["Kết thúc"], "stop button")
+        tap(app.buttons.matching(identifier: "Kết thúc").element(boundBy: 0), "confirmation", wait: 3)
+        XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "roaming does not end")
+    }
+
     func testOtherScreens() {
         launch()
         tap(app.buttons["Cài đặt"], "settings")
@@ -132,5 +172,14 @@ final class RideTests: XCTestCase {
         tap(app.buttons["Kết nối vòng tay"], "band")
         Thread.sleep(forTimeInterval: 1)
         shot("22 vòng tay")
+        app.swipeUp()
+        tap(app.buttons["Mặt vòng và rung"], "band options")
+        Thread.sleep(forTimeInterval: 3)
+        shot("23 mặt vòng")
+        for (i, what) in ["bản đồ", "rung", "pin"].enumerated() {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+            shot("\(24 + i) mặt vòng, \(what)")
+        }
     }
 }

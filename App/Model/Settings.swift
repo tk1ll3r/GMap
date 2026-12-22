@@ -1,3 +1,4 @@
+import BandMap
 import Foundation
 import NavCore
 
@@ -15,6 +16,7 @@ final class Settings: ObservableObject {
     @Published var calmRoads: Bool { didSet { store.set(calmRoads, forKey: "calmRoads") } }
     /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
     @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
+    @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
         store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true])
@@ -27,6 +29,7 @@ final class Settings: ObservableObject {
         avoidFerries = store.bool(forKey: "avoidFerries")
         calmRoads = store.bool(forKey: "calmRoads")
         phoneNotices = store.bool(forKey: "phoneNotices")
+        band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 
     var routeOptions: RouteOptions {
@@ -53,8 +56,9 @@ final class Library: ObservableObject {
     @Published private(set) var cameras: [MyCamera] = []
     /// Home and work.
     @Published private(set) var spots: [Spot: SavedPlace] = [:]
-    enum Spot: String, Codable, CaseIterable {
+    enum Spot: String, Codable, CaseIterable, Identifiable {
         case home, work
+        var id: String { rawValue }
         var title: String { self == .home ? "Nhà" : "Cơ quan" }
         var symbol: String { self == .home ? "house.fill" : "briefcase.fill" }
     }

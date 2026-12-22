@@ -23,7 +23,8 @@ struct SettingsView: View {
                     Toggle("Báo camera phía trước", isOn: $settings.cameraWarning)
                 } header: { Text("Cảnh báo") } footer: {
                     Text((Voice.hasVietnamese ? "" : "Máy chưa có giọng tiếng Việt. Tải trong Cài đặt › Trợ năng › Nội dung được đọc. ")
-                         + "Giới hạn ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app.")
+                         + "Giới hạn ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app. "
+                         + "Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi.")
                 }
                 Section("Vòng tay") {
                     NavigationLink("Xiaomi Smart Band") { BandView() }
@@ -41,7 +42,7 @@ struct SettingsView: View {
                 Section("Dữ liệu") {
                     LabeledContent("Trạm và camera", value: model.places.date)
                     Link("© OpenStreetMap contributors (ODbL)", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    Text("Bản đồ: OpenFreeMap, OpenMapTiles. Tìm đường: Valhalla (FOSSGIS). Tìm địa điểm: Photon (komoot).").font(.footnote).foregroundStyle(.secondary)
+                    Text("Bản đồ: OpenFreeMap, OpenMapTiles. Tìm đường: Valhalla (FOSSGIS). Tìm địa điểm: Photon (komoot). Phông chữ trên vòng: Barlow (SIL OFL 1.1).").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     Button { log = Journal.export().map(LogFile.init) } label: { Label("Chia sẻ nhật ký", systemImage: "square.and.arrow.up") }

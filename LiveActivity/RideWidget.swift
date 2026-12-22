@@ -32,14 +32,15 @@ struct RideWidget: Widget {
                     VStack(alignment: .leading, spacing: 4) {
                         if !s.distance.isEmpty { Text(s.distance).font(.title2.bold()).monospacedDigit() }
                         Text(line(s, stale: context.isStale)).font(.subheadline).lineLimit(2)
-                        ProgressView(value: s.done).tint(green)
+                        if !s.left.isEmpty { ProgressView(value: s.done).tint(green) }
                     }
                     .padding(.horizontal, 6)
                 }
             } compactLeading: {
                 Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
             } compactTrailing: {
-                Text(s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
+                // Without a route or a camera ahead there is still the limit.
+                Text(s.distance.isEmpty ? s.limit.map(String.init) ?? "" : s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
             } minimal: {
                 Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
             }
@@ -77,7 +78,7 @@ private struct LockScreen: View {
                         .accessibilityLabel("Giới hạn \(limit)")
                 }
             }
-            ProgressView(value: state.done).tint(green)
+            if !state.left.isEmpty { ProgressView(value: state.done).tint(green) }
             HStack {
                 Text(destination).lineLimit(1)
                 Spacer()

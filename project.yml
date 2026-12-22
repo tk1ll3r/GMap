@@ -15,8 +15,15 @@ targets:
       - path: App
         excludes: [Info.plist]
       - path: Shared
+      # The preview of the Band's face uses the Band app's own pictures and letters.
+      - { path: watch/src/common/turn, type: folder, buildPhase: resources }
+      - { path: watch/src/common/mark, type: folder, buildPhase: resources }
+      - { path: watch/src/common/bold.ttf, buildPhase: resources }
+      - { path: watch/src/common/text.ttf, buildPhase: resources }
+      - { path: watch/src/common/OFL.txt, buildPhase: resources }
     dependencies:
       - target: LiveActivity
+      - target: ShareExtension
       - package: Core
         product: NavCore
       - package: Core
@@ -34,6 +41,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
+        UIAppFonts: [bold.ttf, text.ttf]
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: Đường Đi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
         NSBluetoothAlwaysUsageDescription: Đường Đi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
@@ -67,6 +75,32 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.LiveActivity
         SKIP_INSTALL: true
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes: [Info.plist]
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Đường Đi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: vi
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.Share
+        SKIP_INSTALL: true
+        # It opens the app through UIApplication, which the extension-only API leaves out.
+        APPLICATION_EXTENSION_API_ONLY: false
   DuongDiUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -88,5 +122,5 @@ settings:
     CODE_SIGN_STYLE: Automatic
 schemes:
   DuongDi:
-    build: { targets: { DuongDi: all, LiveActivity: all } }
+    build: { targets: { DuongDi: all, LiveActivity: all, ShareExtension: all } }
     test: { targets: [DuongDiUITests] }

@@ -12,33 +12,46 @@
       <stack class="sheet" style="left: {{mx}}px; top: {{my}}px">
         <image for="{{slots}}" tid="k" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="left: {{$item.x}}px; top: {{$item.y}}px"></image>
       </stack>
-      <image class="mark" src="/common/mark/{{ma}}.png"></image>
-      <div class="above">
-        <div class="way">
-          <image class="small" src="/common/turn/{{turn || 'straight'}}.png"></image>
-          <text class="far">{{dist || '…'}}</text>
+      <image class="mark" src="/common/mark/{{mark}}-{{ma}}.png"></image>
+      <div class="above" style="height: {{above}}px">
+        <div class="way" if="{{turn}}">
+          <image class="small" src="/common/turn/{{turn}}.png"></image>
+          <text class="far">{{dist}}</text>
         </div>
-        <text class="road">{{street || act}}</text>
+        <marquee class="road" if="{{scroll}}" scrollamount="{{40}}" text-offset="{{40}}">{{street || act || 'Đang định vị'}}</marquee>
+        <text class="road" if="{{!scroll}}">{{street || act || 'Đang định vị'}}</text>
+        <text class="does" if="{{turn && act && street}}">{{act}}</text>
+        <div class="after" if="{{then}}">
+          <text class="gap">rồi</text>
+          <image class="tiny-turn" src="/common/turn/{{then}}.png"></image>
+          <text class="gap">{{gap}}</text>
+        </div>
       </div>
-      <div class="pill" if="{{cam || note}}"><text class="{{note ? 'note' : 'cam'}}">{{note || 'Camera ' + cam}}</text></div>
-      <div class="below">
-        <div class="pace">
-          <text class="kmh {{over ? 'fast' : ''}}">{{kph}}</text>
+      <div class="pill" if="{{cam || note}}" style="top: {{above + 8}}px"><text class="{{note ? 'note' : 'cam'}}">{{note || 'Camera ' + cam}}</text></div>
+      <div class="below" if="{{below}}" style="top: {{520 - below}}px; height: {{below}}px">
+        <div class="track" if="{{done >= 0}}"><div class="done" style="width: {{done * 2.12}}px"></div></div>
+        <text class="foot" if="{{foot || lost}}">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
+        <div class="pace" if="{{kph >= 0 || limit > 0}}">
+          <text class="kmh {{over ? 'fast' : ''}}" if="{{kph >= 0}}">{{kph}}</text>
           <div class="post" if="{{limit > 0}}"><text class="max">{{limit}}</text></div>
         </div>
-        <text class="time">{{lost ? 'Mất kết nối' : eta ? eta + ' · ' + left : ''}}</text>
       </div>
     </stack>
 
     <!-- Without it: everything in large letters. -->
-    <div class="ride" if="{{phase === 'ride' && !mapped}}">
+    <div class="ride" if="{{phase === 'ride' && !mapped && (turn || !act)}}" onclick="ask">
       <image class="turn" src="/common/turn/{{turn || 'straight'}}.png"></image>
       <text class="dist">{{dist || '…'}}</text>
-      <text class="act">{{act || 'Đang định vị'}}</text>
-      <text class="street">{{street}}</text>
-      <div class="bar"><div class="done" style="width: {{done * 1.4}}px"></div></div>
-      <div class="speed">
-        <div class="kph">
+      <text class="act" if="{{act || !turn}}">{{act || 'Đang định vị'}}</text>
+      <text class="street" if="{{street}}">{{street}}</text>
+      <div class="after" if="{{then}}">
+        <text class="gap">rồi</text>
+        <image class="tiny-turn" src="/common/turn/{{then}}.png"></image>
+        <text class="gap">{{gap}}</text>
+      </div>
+      <div class="bar" if="{{done >= 0}}"><div class="done" style="width: {{done * 1.4}}px"></div></div>
+      <div class="speed" if="{{kph >= 0 || limit > 0}}">
+        <div class="kph" if="{{kph >= 0}}">
           <text class="number {{over ? 'fast' : ''}}">{{kph}}</text>
           <text class="unit">km/h</text>
         </div>
@@ -46,9 +59,18 @@
       </div>
       <text class="cam" if="{{cam && !note}}">Camera {{cam}}</text>
       <text class="note" if="{{note}}">{{note}}</text>
-      <text class="soft" if="{{!cam && !note}}">{{left}}</text>
-      <text class="soft">{{lost ? 'Mất kết nối iPhone' : eta ? eta + ' · ' + time : ''}}</text>
-      <div class="stop" onclick="ask"><text class="cross">×</text></div>
+      <text class="soft">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
+    </div>
+
+    <!-- Riding without a route and without a map. -->
+    <div class="ride roam" if="{{phase === 'ride' && !mapped && !turn && act}}" onclick="ask">
+      <text class="street">{{street || act}}</text>
+      <text class="huge {{over ? 'fast' : ''}}" if="{{kph >= 0}}">{{kph}}</text>
+      <text class="unit" if="{{kph >= 0}}">km/h</text>
+      <div class="sign big" if="{{limit > 0}}"><text class="limit most">{{limit}}</text></div>
+      <text class="cam" if="{{cam && !note}}">Camera {{cam}}</text>
+      <text class="note" if="{{note}}">{{note}}</text>
+      <text class="soft">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
     </div>
 
     <div class="flash" if="{{flash}}" onclick="unflash">
@@ -75,8 +97,9 @@ import brightness from '@system.brightness'
 import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
+import { DIM, Light } from '../../common/light.js'
 import { Gatherer, Glide, RIDER, SLOTS, assign, corner, decode, facing, surplus } from '../../common/map.js'
-import { VERSION, apply, blank, open, pulses } from '../../common/ride.js'
+import { VERSION, apply, blank, choices, heights, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -87,7 +110,7 @@ const FOLDER = 'internal://cache/map/'
 const empty = () => Array.from({ length: SLOTS }, (_, k) => ({ k, src: '', x: 0, y: 0 }))
 
 export default {
-  private: Object.assign(blank(), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ma: 0 }),
+  private: Object.assign(blank(), choices(), heights(blank()), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ma: 0 }),
 
   onInit() {
     this.heardAt = 0
@@ -96,6 +119,7 @@ export default {
     this.cells = Array(SLOTS).fill(null)
     this.gatherer = new Gatherer()
     this.glide = new Glide()
+    this.lamp = new Light(brightness)
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
     this.link.onopen = () => this.hello()
@@ -115,26 +139,27 @@ export default {
   },
   onShow() {
     this.shownAt = Date.now()
-    this.keepLight(true)
+    this.shine()
     this.hello()
     this.clock = setInterval(() => this.check(), 2000)
     this.move()
   },
   onHide() {
     clearInterval(this.clock)
-    this.rest()
-    this.keepLight(false)
+    this.halt()
+    this.lamp.release()
     this.send('BYE')
   },
   onDestroy() {
     clearInterval(this.clock)
-    this.rest()
+    this.halt()
     this.timers.forEach(clearTimeout)
   },
 
   check() {
     const quiet = Date.now() - Math.max(this.heardAt, this.shownAt)
     this.lost = quiet > SILENCE
+    this.arrange()
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
@@ -154,7 +179,11 @@ export default {
     const { set, buzz, flash, answer, quit } = apply(message, this.ride)
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
     if (this.phase === 'end') this.asking = false
-    if (!this.mapped) this.rest()
+    if (!this.mapped) this.halt()
+    if (set) {
+      this.arrange()
+      this.shine()
+    }
     if (answer) this.send(answer)
     if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
     if (flash) this.show(flash)
@@ -172,13 +201,22 @@ export default {
   unflash() {
     this.flash = null
   },
-  keepLight(on) {
-    // Nice to have: without it the glass goes dark sooner.
-    if (brightness) brightness.setKeepScreenOn({ keepScreenOn: on, fail: (e, code) => console.log('light failed: ' + code) })
+  // Far from the next turn the glass may go out, or only be turned down, as the rider likes.
+  shine() {
+    const dark = this.dark && this.phase === 'ride'
+    this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
+  },
+  arrange() {
+    const { above, below } = heights(this)
+    if (above !== this.above) this.above = above
+    if (below !== this.below) this.below = below
   },
 
   chart(p) {
-    if (p.k === 'tile') {
+    if (p.k === 'off') {
+      this.mapped = false
+      this.halt()
+    } else if (p.k === 'tile') {
       const pieces = this.gatherer.add(p)
       if (pieces) this.store(p.id, pieces)
     } else if (p.k === 'pos') {
@@ -229,9 +267,9 @@ export default {
     if (y !== this.my) this.my = y
     const a = facing(p.a)
     if (a !== this.ma) this.ma = a
-    if (p.done) this.rest()
+    if (p.done) this.halt()
   },
-  rest() {
+  halt() {
     clearInterval(this.moving)
     this.moving = null
   },
@@ -270,18 +308,23 @@ export default {
   .sheet { position: absolute; width: 2560px; height: 2560px; min-width: 2560px; min-height: 2560px; flex-shrink: 0; overflow: visible; }
   .cell { width: 256px; height: 256px; }
   .mark { left: 82px; top: 347px; width: 48px; height: 48px; }
-  .above { width: 212px; height: 142px; padding-top: 28px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
+  .above { width: 212px; padding-top: 28px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
   .way { height: 62px; align-items: center; justify-content: center; }
   .small { width: 56px; height: 56px; }
   .far { margin-left: 6px; font-family: Heavy; font-size: 44px; color: #ffffff; }
-  .road { width: 184px; height: 34px; font-family: Heavy; font-size: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-  .pill { left: 26px; top: 150px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: rgba(0, 0, 0, 0.8); }
-  .below { top: 420px; width: 212px; height: 100px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-top-left-radius: 30px; border-top-right-radius: 30px; }
-  .pace { height: 58px; align-items: center; justify-content: center; }
+  .road { width: 184px; height: 36px; font-family: Heavy; font-size: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
+  .does { height: 26px; font-family: Heavy; font-size: 21px; color: #5ee08a; }
+  .after { height: 34px; align-items: center; justify-content: center; }
+  .tiny-turn { width: 28px; height: 28px; margin-left: 6px; margin-right: 6px; }
+  .gap { font-family: Heavy; font-size: 22px; color: #c5ced6; }
+  .pill { left: 26px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: rgba(0, 0, 0, 0.8); }
+  .below { width: 212px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-top-left-radius: 30px; border-top-right-radius: 30px; }
+  .track { width: 212px; height: 6px; background-color: #2b333b; }
+  .foot { height: 32px; font-family: Plain; font-size: 22px; color: #c5ced6; }
+  .pace { height: 60px; align-items: center; justify-content: center; }
   .kmh { font-family: Heavy; font-size: 46px; color: #ffffff; }
   .post { width: 48px; height: 48px; margin-left: 14px; border-radius: 24px; border: 6px solid #e02b20; background-color: #ffffff; align-items: center; justify-content: center; }
   .max { font-family: Heavy; font-size: 23px; color: #000000; }
-  .time { font-family: Plain; font-size: 21px; color: #c5ced6; }
 
   .turn { width: 108px; height: 108px; margin-top: 26px; }
   .dist { height: 62px; font-family: Heavy; font-size: 56px; color: #ffffff; }
@@ -298,8 +341,10 @@ export default {
   .limit { font-family: Heavy; font-size: 30px; color: #000000; }
   .cam { font-family: Heavy; font-size: 26px; color: #ffc83d; }
   .note { width: 190px; font-family: Heavy; font-size: 24px; color: #ff8a80; text-align: center; lines: 1; text-overflow: ellipsis; }
-  .stop { width: 46px; height: 46px; margin-top: 4px; border-radius: 23px; background-color: #2b333b; align-items: center; justify-content: center; }
-  .cross { font-family: Plain; font-size: 34px; color: #ffffff; }
+  .roam { padding-top: 62px; }
+  .huge { height: 118px; font-family: Heavy; font-size: 124px; color: #ffffff; }
+  .big { width: 92px; height: 92px; margin-top: 14px; margin-left: 0; margin-bottom: 10px; border-radius: 46px; border: 10px solid #e02b20; }
+  .most { font-size: 44px; }
 
   /* Over the speed, never over the turn. */
   .flash { top: 312px; height: 208px; padding-top: 34px; background-color: #7a1712; border-radius: 40px; }

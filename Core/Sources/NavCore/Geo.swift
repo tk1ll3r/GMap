@@ -1,5 +1,19 @@
 import Foundation
 
+public enum StreetName {
+    /// One spelling for what OpenStreetMap writes in several: letters in one piece, the Vietnamese Đ
+    /// instead of its Icelandic twin, and no "Đường" where the name stands by itself.
+    public static func clean(_ raw: String) -> String {
+        let name = raw.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\u{D0}", with: "Đ")
+            .replacingOccurrences(of: "\u{F0}", with: "đ").trimmingCharacters(in: .whitespaces)
+        guard name.lowercased().hasPrefix("đường ") else { return name }
+        let rest = name.dropFirst(6).trimmingCharacters(in: .whitespaces)
+        // "Đường số 5", "Đường 3 Tháng 2" and "Đường D2" need the word.
+        guard let first = rest.first, first.isLetter, first.isUppercase, rest.contains(" "), !rest.lowercased().hasPrefix("số ") else { return name }
+        return rest
+    }
+}
+
 public struct Coord: Codable, Equatable, Hashable, Sendable {
     public var lat: Double
     public var lon: Double

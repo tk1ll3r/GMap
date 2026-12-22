@@ -27,7 +27,7 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    enum Need: Hashable { case ride, screen, install }
+    enum Need: Hashable { case ride, screen, options, install }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
@@ -60,6 +60,23 @@ final class BandManager: ObservableObject {
     private var installStarted = Date()
 
     private var pageWasOpen = false
+
+    /// What the rider has chosen; takes effect at once, also during a ride.
+    var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
+    private var turnBuzz = TurnBuzz()
+    private var speedWatch = SpeedWatch()
+    private var warnedCamera: String?
+    private var light = BandLight()
+    private var isDark = false
+    /// The page was opened to light the glass, and has not answered yet.
+    private var wakeAsked: Date?
+    /// This Band stays dark when asked: until the end of the ride its glass is only dimmed.
+    private var cannotWake = false
+    private var lookInUse: BandLook {
+        var look = look
+        if cannotWake, look.saving == .rest { look.saving = .dim }
+        return look
+    }
 
     private var destination: String?
     private var riding: Bool { destination != nil }
@@ -294,12 +311,20 @@ final class BandManager: ObservableObject {
 
     // MARK: Riding
 
-    func startRide(to name: String, _ route: Route) {
+    /// `route` nil: riding without one.
+    func startRide(to name: String, _ route: Route?) {
         destination = name
         rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
         mapper.start(route)
         face = BandFace()
         wire = RideWire()
+        turnBuzz = TurnBuzz()
+        speedWatch = SpeedWatch()
+        light = BandLight()
+        warnedCamera = nil
+        isDark = false
+        wakeAsked = nil
+        cannotWake = false
         hold(.ride)
         openPage()
     }
@@ -313,10 +338,24 @@ final class BandManager: ObservableObject {
     private func beginOnPage() {
         guard let destination else { return }
         wire.forget()
+        send(.settings, lookInUse.fields)
         send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
-        mapper.opened(pageHas)
+        if look.map { mapper.opened(pageHas) }
+    }
+    private func lookChanged(_ old: BandLook) {
+        mapper.change(look)
+        guard riding, page.isOpen else { return }
+        if look.fields != old.fields { send(.settings, lookInUse.fields) }
+        if look.map != old.map {
+            if look.map { mapper.opened(pageHas) } else {
+                mapper.closed()
+                send(.map, ["k": "off"])
+            }
+        }
+        faceSentAt = .distantPast
+        sendFace(Date())
     }
     /// After looking for the way again.
     func newRoute(_ route: Route) { mapper.route(route) }
@@ -345,7 +384,7 @@ final class BandManager: ObservableObject {
             Journal.add(.band, "App trên vòng chào, bản \(version), có \(have.count) ảnh bản đồ")
             pageHas = have
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
-            beginOnPage()
+            if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
@@ -356,20 +395,60 @@ final class BandManager: ObservableObject {
         }
     }
 
-    func show(_ face: BandFace) {
+    /// `camera`: the next one, near or not.
+    func show(_ face: BandFace, camera: CameraAlert?) {
         self.face = face
-        sendFace(Date())
+        let camera = camera.flatMap { $0.meters <= Double(look.cameraMeters) ? $0 : nil }
+        self.face.camera = camera?.meters
+        self.face.speeding = face.limit.map { face.kph > $0 + look.margin } ?? false
+        let now = Date()
+        warn(camera, now)
+        shade(now)
+        sendFace(now)
+    }
+    /// The Band's own warnings, at the distances chosen for it. The voice on the phone keeps to its own.
+    private func warn(_ camera: CameraAlert?, _ now: Date) {
+        if let p = face.progress, let moment = turnBuzz.update(p, look: look) {
+            alert(moment == .before ? .turnAhead(p.next.text) : .turnNow(p.next.turn, p.next.text), title: Say.short(p.toNext))
+        }
+        if look.speeding, speedWatch.update(kph: Double(face.kph), limit: face.limit, margin: Double(look.margin), now: now), let limit = face.limit {
+            alert(.speeding(limit))
+        }
+        if look.cameras, let camera, camera.meters > 40, warnedCamera != camera.camera.id {
+            warnedCamera = camera.camera.id
+            alert(.camera(Say.short(camera.meters)))
+        }
+    }
+    /// Dark between turns, when the rider wants to save the Band's battery.
+    private func shade(_ now: Date) {
+        if let asked = wakeAsked {
+            if page.isOpen { wakeAsked = nil } else if state == .ready, now.timeIntervalSince(asked) > 6 {
+                wakeAsked = nil
+                cannotWake = true
+                Journal.add(.band, "Vòng không tự sáng lại, từ giờ chỉ giảm sáng")
+            }
+        }
+        let bright = light.isBright(lookInUse, toNext: face.progress?.toNext, problem: face.problem != nil || face.speeding, now: now)
+        guard bright == isDark else { return }
+        isDark = !bright
+        guard bright, lookInUse.saving == .rest, state == .ready else { return }
+        // Opening the page lights the glass. Going out may have taken the page with it, or left it behind the dark glass.
+        if page.isOpen { session?.open(Self.package) } else if let step = page.needed(now) {
+            wakeAsked = now
+            perform(step)
+        }
     }
     /// At most once a second, and only after the last one has arrived: a slow link must not pile up old news.
     private func sendFace(_ now: Date) {
         guard riding, page.isOpen, let session, !session.isHeld, session.urgentBacklog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
-              let message = wire.update(face.fields(now: now)) else { return }
+              let message = wire.update(face.fields(look, now: now).merging(["dark": .int(isDark ? 1 : 0)]) { $1 }) else { return }
         faceSentAt = now
         session.message(Self.package, message)
     }
     func alert(_ alert: BandAlert, title: String? = nil) {
         guard riding else { return }
-        if page.isOpen { return send(.alert, alert.fields) }
+        light.alerted(Date())
+        if page.isOpen { return send(.alert, alert.fields(look)) }
         // Without our page, turns and warnings arrive as ordinary notifications.
         notify(title ?? alert.title, alert.text)
         perform(page.needed(Date()))
@@ -407,6 +486,31 @@ final class BandManager: ObservableObject {
         guard state == .ready else { return }
         notify("120 m", "Rẽ phải vào Lê Lợi")
         notice = "Đã gửi. Xem trên vòng."
+    }
+    /// Left, right and the early one, a few seconds apart. Needs our page, so it is opened first.
+    func tryBuzzes() {
+        guard state == .ready, installedVersion != nil else { notice = "Hãy cài app Đường Đi lên vòng trước."; return }
+        guard !riding else { return send(.alert, BandAlert.trial(.at, left: true).fields(look)) }
+        guard trial.isEmpty else { return }
+        trial = [.trial(.before, left: false), .trial(.at, left: true), .trial(.at, left: false)]
+        trialNext = .distantPast
+        if page.isOpen { nextTrial() } else {
+            session?.open(Self.package)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+                guard let self, self.trial.count == 3 else { return }
+                self.trial = []
+                self.notice = "Vòng chưa trả lời. Mở Đường Đi trên vòng rồi thử lại."
+            }
+        }
+    }
+    private var trial: [BandAlert] = []
+    private var trialNext = Date.distantPast
+    private func nextTrial() {
+        // The page may say hello twice.
+        guard !trial.isEmpty, Date() >= trialNext else { return }
+        trialNext = Date().addingTimeInterval(3)
+        send(.alert, trial.removeFirst().fields(look))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in self?.nextTrial() }
     }
 
     func install() {

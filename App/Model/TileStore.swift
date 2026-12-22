@@ -4,6 +4,8 @@ import Foundation
 
 /// Vector tiles for the Band's map, kept on disk. The map on the iPhone screen has its own store.
 actor TileStore {
+    static let shared = TileStore()
+
     private static let index = URL(string: "https://tiles.openfreemap.org/planet")!
     private static let addressKey = "tileAddress"
     private static let goodFor = 30.0 * 86400
@@ -15,7 +17,7 @@ actor TileStore {
     private var addressChecked = Date.distantPast
     private var running: [VectorTile.Place: Task<Bytes?, Never>] = [:]
 
-    init() {
+    private init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         folder = caches.appendingPathComponent("BandTiles", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -13,19 +13,33 @@ struct RootView: View {
                 switch model.stage {
                 case .driving: DrivingTop()
                 case .choosing: EmptyView()
+                case .roaming:
+                    searchBar
+                    RoamingTop()
                 default: searchBar
                 }
                 Spacer()
                 HStack(alignment: .bottom) {
-                    if !model.isDriving, let camera = model.camera { CameraBadge(alert: camera) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !model.isRiding, let camera = model.camera { CameraBadge(alert: camera) }
+                        Link("© OpenStreetMap, OpenMapTiles", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                            .font(.caption2).foregroundStyle(Color.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())
+                    }
                     Spacer()
                     sideButtons
                 }
                 switch model.stage {
-                case .browse: LayerBar()
+                case .browse:
+                    Button { model.startRoaming() } label: {
+                        Label("Chạy không có tuyến", systemImage: "speedometer").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 12).background(.regularMaterial, in: Capsule())
+                    }
+                    .foregroundStyle(Color.primary)
+                    LayerBar()
                 case .place(let p): PlaceCard(place: p)
                 case .choosing(let trip): RouteCard(trip: trip)
-                case .driving: DrivingBottom()
+                case .driving, .roaming: DrivingBottom()
                 }
             }
             .padding(.horizontal, 12)
@@ -35,7 +49,10 @@ struct RootView: View {
             switch which {
             case .search: SearchView()
             case .settings: SettingsView()
-            case .band: NavigationStack { BandView() }
+            case .band:
+                NavigationStack {
+                    BandView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { sheet = nil } } }
+                }
             }
         }
         .alert("Đường Đi", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -56,12 +73,12 @@ struct RootView: View {
                     Text("Bạn muốn đi đâu?")
                     Spacer()
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
                 .padding(14)
                 .contentShape(Rectangle())
             }
             BandButton { sheet = .band }
-            Button { sheet = .settings } label: { Image(systemName: "gearshape.fill").padding(12) }
+            Button { sheet = .settings } label: { Image(systemName: "gearshape.fill").foregroundStyle(Color.secondary).padding(12) }
                 .accessibilityLabel("Cài đặt")
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
@@ -92,7 +109,7 @@ struct BandButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: band.state == .ready ? "applewatch.radiowaves.left.and.right" : "applewatch")
-                .foregroundStyle(band.state == .ready ? .green : .secondary)
+                .foregroundStyle(band.state == .ready ? Color.green : .secondary)
         }
         .accessibilityLabel(band.state == .ready ? "Vòng tay đã kết nối" : "Kết nối vòng tay")
     }
@@ -146,7 +163,7 @@ struct PlaceCard: View {
                     Image(systemName: model.library.isFavourite(place) ? "star.fill" : "star").font(.title3).foregroundStyle(.yellow)
                 }
                 .accessibilityLabel("Lưu địa điểm")
-                Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
+                Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Color.secondary) }
                     .accessibilityLabel("Đóng")
             }
             Button { model.findRoutes(Trip(to: place)) } label: {
@@ -161,12 +178,20 @@ struct RouteCard: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var settings: Settings
     let trip: Trip
+    @State private var editing = false
     var body: some View {
         Card {
             HStack {
-                Text(trip.destination.name).font(.headline).lineLimit(1)
+                Button { editing = true } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(trip.destination.name).font(.headline).foregroundStyle(Color.primary).lineLimit(1)
+                        Text(way).font(.subheadline).lineLimit(1)
+                    }
+                }
+                .accessibilityLabel("Sửa điểm đi và điểm dừng")
+                .sheet(isPresented: $editing) { TripEditor(trip: trip) }
                 Spacer()
-                Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
+                Button { model.back() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Color.secondary) }
                     .accessibilityLabel("Đóng")
             }
             Picker("Phương tiện", selection: $settings.vehicle) {
@@ -202,6 +227,10 @@ struct RouteCard: View {
                 .buttonStyle(.borderedProminent)
             }
         }
+    }
+    private var way: String {
+        let from = trip.start.map { "Từ \($0.name)" } ?? "Từ vị trí của tôi"
+        return trip.stops.isEmpty ? from + " · Thêm điểm dừng" : from + " · \(trip.stops.count) điểm dừng"
     }
     private func notes(_ r: Route) -> String {
         let n = [r.hasToll ? "Có trạm thu phí" : nil, r.hasHighway ? "Có cao tốc" : nil, r.hasFerry ? "Có phà" : nil].compactMap { $0 }

@@ -3,7 +3,7 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml", ".github/actions/**"]
+    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "watch/src/common/**", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml", ".github/actions/**"]
   workflow_dispatch:
 
 permissions:

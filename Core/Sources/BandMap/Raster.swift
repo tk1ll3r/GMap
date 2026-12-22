@@ -5,7 +5,10 @@ import Foundation
 /// Shapes of one colour first gather in `cover`, how much of each pixel they hide, and then go down
 /// together. So neighbouring shapes of the same colour leave no seams.
 struct Raster {
+    /// Pixels along each side.
     let side: Int
+    /// Shapes are given in units of which `scale` pixels make one.
+    private let scale: Float
     private(set) var pixels: [SIMD3<Float>]
     private var cover: [Float]
     /// Signed area of the shapes, summed from the left. Two spare columns catch what lies right of the picture.
@@ -13,8 +16,9 @@ struct Raster {
     private var hasArea = false
     private var hasLines = false
 
-    init(side: Int, background: SIMD3<Float>) {
+    init(side: Int, units: Int? = nil, background: SIMD3<Float>) {
         self.side = side
+        scale = Float(side) / Float(units ?? side)
         pixels = Array(repeating: background, count: side * side)
         cover = Array(repeating: 0, count: side * side)
         area = Array(repeating: 0, count: side * (side + 2))
@@ -23,8 +27,9 @@ struct Raster {
     /// Rings of an area; holes run the other way round.
     mutating func fill(_ ring: [SIMD2<Float>]) {
         guard ring.count >= 3 else { return }
-        var a = ring[ring.count - 1]
+        var a = ring[ring.count - 1] * scale
         for b in ring {
+            let b = b * scale
             edge(a, b)
             a = b
         }
@@ -93,10 +98,10 @@ struct Raster {
     mutating func dot(_ center: SIMD2<Float>, radius: Float) { segment(center, center, radius) }
 
     private mutating func segment(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ half: Float) {
-        let reach = half + 0.5
+        let reach = half * scale + 0.5
         let limit = Float(side - 1)
         // Pixel centres sit at whole numbers from here on.
-        let a = a - 0.5, b = b - 0.5
+        let a = a * scale - 0.5, b = b * scale - 0.5
         let top = max((min(a.y, b.y) - reach).rounded(.up), 0), bottom = min((max(a.y, b.y) + reach).rounded(.down), limit)
         guard top <= bottom, max(a.x, b.x) + reach >= 0, min(a.x, b.x) - reach <= limit else { return }
         hasLines = true

@@ -14,6 +14,7 @@ struct BandView: View {
         Form {
             if band.isSetUp { status } else { steps }
             if band.state == .ready, band.packageURL != nil { app }
+            Section { NavigationLink { BandLookView() } label: { Label("Mặt vòng và rung", systemImage: "slider.horizontal.3") } }
             fallback
             if band.isSetUp {
                 Section {

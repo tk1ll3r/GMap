@@ -10,8 +10,9 @@ final class BandMapper {
     var send: (_ payload: [String: WireValue], _ urgent: Bool) -> Void = { _, _ in }
     var hasRoom: () -> Bool = { false }
 
-    private let store = TileStore()
-    private let painter = MapPainter()
+    private let store = TileStore.shared
+    private var look = BandLook()
+    private var painter = MapPainter()
     private let queue = DispatchQueue(label: "vn.duongdi.map", qos: .userInitiated)
     private var planner = MapPlanner()
     private var feed = MapFeed()
@@ -30,11 +31,23 @@ final class BandMapper {
     /// Tiles are on disk up to here, in metres along the route.
     private var fetchedTo = 0.0
 
-    func start(_ route: Route) {
+    /// `route` nil: riding without one.
+    func start(_ route: Route?) {
         stop()
-        planner = MapPlanner()
+        planner = MapPlanner(look)
         feed = MapFeed()
-        self.route(route)
+        if let route { self.route(route) }
+    }
+    /// Other colours, sizes or zoom: the pictures get new names and are drawn again.
+    func change(_ new: BandLook) {
+        guard new != look else { return }
+        let mapIsNew = new.map && !look.map
+        look = new
+        painter = MapPainter(new)
+        planner = MapPlanner(new)
+        names = [:]
+        if mapIsNew { fetch(from: rider?.along ?? 0) }
+        replan()
     }
     func stop() {
         fetching?.cancel()
@@ -71,7 +84,7 @@ final class BandMapper {
 
     /// Gets the next stretch before it is needed: the network may be gone by then.
     private func fetch(from: Double) {
-        guard let route, from < route.route.length else { return }
+        guard look.map, let route, from < route.route.length else { return }
         fetchedTo = from + 20_000
         let places = route.tiles(from: from, to: fetchedTo)
         fetching?.cancel()

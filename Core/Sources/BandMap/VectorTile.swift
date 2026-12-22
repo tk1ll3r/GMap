@@ -1,11 +1,17 @@
 import BandLink
 import Foundation
+import NavCore
 
 /// One square of the OpenMapTiles world, reduced to what the Band's map draws.
 public struct VectorTile: Sendable {
     public struct Place: Hashable, Sendable {
         public let zoom: Int, x: Int, y: Int
         public init(zoom: Int, x: Int, y: Int) { self.zoom = zoom; self.x = x; self.y = y }
+        /// The most detailed tile around a place.
+        public init(at c: Coord) {
+            let p = MapFrame.flat(c) * Double(1 << MapCell.tileZoom)
+            self.init(zoom: MapCell.tileZoom, x: Int(p.x), y: Int(p.y))
+        }
     }
     /// In drawing order.
     enum Kind: Int, CaseIterable, Sendable {
@@ -41,7 +47,7 @@ public struct VectorTile: Sendable {
                 if name == "transportation_name" {
                     guard type == 2, let street = about["name:vi"] ?? about["name"] ?? about["ref"],
                           let (parts, low, high) = Self.lines(geometry, scale, closed: false) else { continue }
-                    streets.append(Street(name: street, parts: parts, low: low, high: high))
+                    streets.append(Street(name: StreetName.clean(street), parts: parts, low: low, high: high))
                 } else if let kind = Self.kind(name, about), kind.isArea == (type == 3),
                           let (parts, low, high) = Self.lines(geometry, scale, closed: kind.isArea) {
                     shapes.append(Shape(kind: kind, parts: parts, low: low, high: high))
@@ -50,6 +56,35 @@ public struct VectorTile: Sendable {
         }
         self.shapes = shapes
         self.streets = streets
+    }
+
+    /// The street a rider is on: the nearest one that runs their way, within 30 m.
+    public func street(at c: Coord, heading: Double?) -> String? {
+        let n = Double(1 << MapCell.tileZoom)
+        let flat = MapFrame.flat(c) * n
+        let here = SIMD2<Float>(Float(flat.x - flat.x.rounded(.down)), Float(flat.y - flat.y.rounded(.down)))
+        let meter = Float(n / (40_075_016.686 * cos(c.lat * .pi / 180)))
+        var best: (name: String, meters: Float)?
+        for street in streets where all(here .>= street.low - 30 * meter) && all(here .<= street.high + 30 * meter) {
+            for part in street.parts {
+                for (a, b) in zip(part, part.dropFirst()) {
+                    let d = b - a, p = here - a
+                    let square = (d * d).sum()
+                    guard square > 0 else { continue }
+                    let away = p - d * min(max((p * d).sum() / square, 0), 1)
+                    var meters = (away * away).sum().squareRoot() / meter
+                    guard meters <= 30 else { continue }
+                    if let heading {
+                        let way = Double(atan2(d.x, -d.y)) * 180 / .pi
+                        let gap = Geo.headingGap(way, heading)
+                        // Across a junction the side street may be nearer than the one being ridden.
+                        if min(gap, 180 - gap) > 35 { meters += 40 }
+                    }
+                    if best.map({ meters < $0.meters }) ?? true { best = (street.name, meters) }
+                }
+            }
+        }
+        return best?.name
     }
 
     private static let layers: Set = ["water", "waterway", "landcover", "park", "building", "transportation", "transportation_name"]

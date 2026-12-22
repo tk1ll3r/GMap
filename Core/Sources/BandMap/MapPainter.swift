@@ -27,10 +27,10 @@ public struct MapPainter: Sendable {
 
         static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 255), Float(hex >> 8 & 255), Float(hex & 255)) }
 
-        static let dark: Palette = {
+        static func dark(route: UInt32, arrow: UInt32) -> Palette {
             let land = rgb(0x0b0f14), green = rgb(0x10291c), water = rgb(0x143a5c)
             let minor = rgb(0x47525e), medium = rgb(0x66727f), major = rgb(0x8b96a1)
-            let route = rgb(0x2f8bff), casing = rgb(0x06264d), arrow = rgb(0xffffff), end = rgb(0xff4d42)
+            let route = rgb(route), casing = (route * 0.28).rounded(.down), arrow = rgb(arrow), end = rgb(0xff4d42)
             func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> { (a + b) / 2 }
             let colors = [land, green, water, minor, medium, major, route, casing, arrow, end,
                           mix(land, minor), mix(land, major), mix(minor, major), mix(casing, route), mix(route, arrow), mix(land, mix(land, minor))]
@@ -48,7 +48,7 @@ public struct MapPainter: Sendable {
             return Palette(land: land, green: green, water: water, building: mix(land, minor), rail: mix(land, minor), service: mix(land, minor),
                            minor: minor, medium: medium, major: major, highway: major, route: route, casing: casing, arrow: arrow, end: end,
                            colors: colors, nearest: nearest)
-        }()
+        }
         func color(_ kind: VectorTile.Kind) -> SIMD3<Float> {
             switch kind {
             case .green: return green
@@ -64,13 +64,18 @@ public struct MapPainter: Sendable {
         }
     }
 
-    public init() {}
+    private let look: BandLook
+    private let palette: Palette
+    public init(_ look: BandLook = BandLook()) {
+        self.look = look
+        palette = Palette.dark(route: look.route.hex, arrow: look.arrow.hex)
+    }
 
     /// A short name for what `paint` would draw: it changes with the route on the cell and with the tiles at hand.
     public func name(_ cell: MapCell, tiles: Set<VectorTile.Place>, route: MapRoute?) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func add(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { for b in $0 { hash = (hash ^ UInt64(b)) &* 0x100_0000_01b3 } } }
-        for v in [Self.version, cell.frame.zoom, cell.frame.turn, cell.column, cell.row] { add(v) }
+        for v in [Self.version, look.sharpness.side, Int(look.route.hex), Int(look.arrow.hex), cell.frame.zoom, cell.frame.turn, cell.column, cell.row] { add(v) }
         for (i, place) in cell.tiles.enumerated() where tiles.contains(place) { add(i) }
         for line in (route?.lines(in: cell) ?? []) + (route?.arrows(in: cell) ?? []) {
             add(line.count)
@@ -79,7 +84,7 @@ public struct MapPainter: Sendable {
         return String(hash, radix: 36)
     }
     /// Goes up when the drawing changes, so that the Band does not keep old pictures.
-    private static let version = 1
+    private static let version = 2
 
     /// Line width in pixels at zoom 15, nil for areas.
     private static func width(_ kind: VectorTile.Kind) -> Float? {
@@ -98,10 +103,12 @@ public struct MapPainter: Sendable {
 
     /// The finished picture as PNG; nil only when it cannot be packed.
     public func paint(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> Bytes? {
-        let palette = Palette.dark
-        var raster = Raster(side: MapCell.side, background: palette.land)
+        let side = look.sharpness.side
+        var raster = Raster(side: side, units: MapCell.side, background: palette.land)
+        // In a coarse picture the smallest things are only noise, and take room.
+        let small: Set<VectorTile.Kind> = side < 192 ? [.building, .service, .stream, .rail] : [.building]
         let grow = Float(exp2((Double(cell.frame.zoom) - 150) / 10 * 0.6))
-        for kind in VectorTile.Kind.allCases where kind != .building {
+        for kind in VectorTile.Kind.allCases where !small.contains(kind) {
             for place in cell.tiles {
                 guard let tile = tiles[place] else { continue }
                 let toCell = Placement(place, cell)
@@ -114,15 +121,15 @@ public struct MapPainter: Sendable {
             }
             raster.paint(palette.color(kind))
         }
-        if let route { draw(route, cell, palette, &raster) }
+        if let route { draw(route, cell, &raster) }
         let indices = raster.pixels.map { p -> UInt8 in
             let i = SIMD3<Int>(p.clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 255)) / 8)
             return palette.nearest[i.x << 10 | i.y << 5 | i.z]
         }
-        return IndexedPNG.encode(indices, width: MapCell.side, palette: palette.colors.map { SIMD3<UInt8>($0) })
+        return IndexedPNG.encode(indices, width: side, palette: palette.colors.map { SIMD3<UInt8>($0) })
     }
 
-    private func draw(_ route: MapRoute, _ cell: MapCell, _ palette: Palette, _ raster: inout Raster) {
+    private func draw(_ route: MapRoute, _ cell: MapCell, _ raster: inout Raster) {
         for line in route.lines(in: cell) { raster.stroke(line, width: 15) }
         raster.paint(palette.casing)
         for line in route.lines(in: cell) { raster.stroke(line, width: 10) }

@@ -6,7 +6,11 @@ import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum Stage: Equatable { case browse, place(SavedPlace), choosing(Trip), driving(Trip) }
+    enum Stage: Equatable {
+        case browse, place(SavedPlace), choosing(Trip), driving(Trip)
+        /// Riding without a route: speed, limit, street and cameras.
+        case roaming
+    }
 
     @Published private(set) var stage = Stage.browse
     @Published private(set) var fix: Fix?
@@ -44,6 +48,9 @@ final class AppModel: ObservableObject {
     private let location = LocationService()
     private let voice = Voice()
     private let activity = RideActivity()
+    private let road = RoadReader()
+    /// The street under the wheels while riding without a route.
+    @Published private(set) var street: String?
     private var guide: Guide?
     private var speeds: [SpeedSection] = []
     private var speedWatch = SpeedWatch()
@@ -61,6 +68,13 @@ final class AppModel: ObservableObject {
 
     var route: Route? { routes.indices.contains(chosen) ? routes[chosen] : nil }
     var isDriving: Bool { if case .driving = stage { return true } else { return false } }
+    private var lastCourse = 0.0
+    /// Which way the rider faces: along the route, else the way of travel, else where the phone points.
+    var heading: Double {
+        if let progress { return progress.heading }
+        return isRiding || (fix?.speed ?? 0) > 1.5 ? lastCourse : compass ?? lastCourse
+    }
+    var isRiding: Bool { isDriving || stage == .roaming }
     var kph: Double { max(0, (fix?.speed ?? 0) * 3.6) }
 
     init() {
@@ -87,7 +101,8 @@ final class AppModel: ObservableObject {
         activity.clear()
         resumable = ResumeStore.load()
         location.start()
-        band.onStop = { [weak self] in if self?.isDriving == true { self?.stopDriving() } }
+        band.onStop = { [weak self] in if self?.isRiding == true { self?.stopDriving() } }
+        settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
     }
 
     // MARK: Choosing a destination
@@ -98,20 +113,41 @@ final class AppModel: ObservableObject {
         work?.cancel()
         work = Task {
             do {
-                var found = SharedLink.read(text)
-                if case .short(let link)? = found { found = SharedLink.read(try await Services.expand(link).absoluteString) }
+                let found = try await read(text)
                 guard !Task.isCancelled else { return }
                 switch found {
-                case .point(let c, let name)?: pick(c, name: name)
-                case .name(let name)?: searchFor = name
-                case .plusCode(let code)?:
-                    var near = fix?.coord
-                    if !code.isFull, !code.locality.isEmpty { near = try await Services.search(code.locality, near: near).first?.coord ?? near }
-                    guard let c = code.coordinate(near: near) else { throw ServiceError.deadLink }
-                    pick(c, name: nil)
-                default: throw ServiceError.deadLink
+                case .point(let c, let name): pick(c, name: name)
+                case .words(let name): searchFor = name
                 }
             } catch is CancellationError {} catch { message = error.localizedDescription }
+        }
+    }
+    private enum Found { case point(Coord, String?), words(String) }
+    private func read(_ text: String) async throws -> Found {
+        var found = SharedLink.read(text)
+        if case .short(let link)? = found { found = SharedLink.read(try await Services.expand(link).absoluteString) }
+        switch found {
+        case .point(let c, let name)?: return .point(c, name)
+        case .name(let name)?: return .words(name)
+        case .plusCode(let code)?:
+            var near = fix?.coord
+            if !code.isFull, !code.locality.isEmpty { near = try await Services.search(code.locality, near: near).first?.coord ?? near }
+            guard let c = code.coordinate(near: near) else { throw ServiceError.deadLink }
+            return .point(c, nil)
+        // Shared words without a link: an address from a message, say.
+        case nil where !text.contains("://") && !text.isEmpty: return .words(String(text.prefix(120)))
+        default: throw ServiceError.deadLink
+        }
+    }
+    /// The place behind a link, for a stop or a start.
+    func place(from text: String) async throws -> SavedPlace {
+        switch try await read(text) {
+        case .point(let c, let name):
+            let known = await Services.name(of: c)
+            return SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c)
+        case .words(let words):
+            guard let first = try await Services.search(words, near: fix?.coord).first else { throw ServiceError.deadLink }
+            return first
         }
     }
     /// A point from the map or a link: shown at once, named when the answer arrives.
@@ -126,6 +162,7 @@ final class AppModel: ObservableObject {
     }
     func show(_ place: SavedPlace) {
         guard !isDriving else { return }
+        if stage == .roaming { stopDriving() }
         cancelSearch()
         following = false
         stage = .place(place)
@@ -214,13 +251,47 @@ final class AppModel: ObservableObject {
         stage = .driving(trip)
         following = true
         savedAt = .distantPast
-        location.setDriving(true)
-        UIApplication.shared.isIdleTimerDisabled = true
+        rideStarted()
         Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
         activity.start(trip.destination.name, activityState(nil))
         band.startRide(to: trip.destination.name, route)
         say(route.maneuvers[0].text, urgent: false)
         if let fix { drive(fix, trip) }
+    }
+    /// Riding without a route.
+    func startRoaming() {
+        guard stage == .browse else { return }
+        guard !locationDenied else { message = "Hãy cho phép Đường Đi dùng vị trí trong Cài đặt."; return }
+        cancelSearch()
+        stage = .roaming
+        following = true
+        cameraWatch = CameraWatch()
+        speedWatch = SpeedWatch()
+        rideStarted()
+        Journal.add(.route, "Bắt đầu đi không có tuyến")
+        activity.start("Đi không có tuyến", roamingState)
+        band.startRide(to: "Đi không có tuyến", nil)
+        if let fix { roam(fix) }
+    }
+    private func rideStarted() {
+        location.setDriving(true)
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+    private func roam(_ fix: Fix) {
+        problem = fix.accuracy > 65 ? "GPS yếu" : nil
+        road.update(fix, vehicle: settings.vehicle)
+        if street != road.name { street = road.name }
+        if limit != road.limit { limit = road.limit }
+        warnSpeed(fix)
+        cruise(fix)
+        band.move(MapRider(coord: fix.coord, heading: heading, speed: fix.speed ?? 0))
+        band.show(bandFace, camera: CameraWatch.next(fix, cameras: cameras))
+        activity.update(roamingState)
+    }
+    private var roamingState: RideAttributes.ContentState {
+        RideAttributes.ContentState(
+            symbol: camera == nil ? "location.north.fill" : "camera.fill", distance: camera.map { Say.short($0.meters) } ?? "", instruction: street ?? "Đang đi",
+            left: "", arrival: nil, limit: limit?.limit, done: 0, problem: problem)
     }
     private func begin(_ route: Route) {
         guide = Guide(route)
@@ -255,6 +326,8 @@ final class AppModel: ObservableObject {
         work?.cancel()
         speedWork?.cancel()
         voice.stop()
+        road.stop()
+        street = nil
         guide = nil
         routes = []
         speeds = []
@@ -280,18 +353,20 @@ final class AppModel: ObservableObject {
 
     private func received(_ fix: Fix) {
         self.fix = fix
+        if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
         locationDenied = false
         switch stage {
         case .driving(let trip): drive(fix, trip)
+        case .roaming: roam(fix)
         case .choosing(let trip) where loading && work == nil: findRoutes(trip)
         default: cruise(fix)
         }
     }
     private func lostSignal() {
-        guard case .driving = stage else { return }
+        guard isRiding else { return }
         problem = "Mất tín hiệu GPS"
-        activity.update(activityState(progress))
-        band.show(bandFace)
+        activity.update(isDriving ? activityState(progress) : roamingState)
+        band.show(bandFace, camera: nil)
     }
 
     /// No route: still warn about cameras ahead while the app is open.
@@ -346,20 +421,15 @@ final class AppModel: ObservableObject {
             if let prompt {
                 say(prompt.text, urgent: prompt.urgent)
                 Journal.add(.route, "\(Int(p.toNext)) m: \(prompt.text)")
-                switch prompt {
-                case .far: break
-                case .near(let text): band.alert(.turnAhead(text), title: Say.short(p.toNext))
-                case .now(let text): band.alert(.turnNow(p.next.turn, text), title: Say.short(p.toNext))
-                }
                 if settings.phoneNotices { PhoneNotices.post(Say.short(p.toNext), p.next.text) }
             }
         }
         activity.update(activityState(progress))
-        band.show(bandFace)
+        band.show(bandFace, camera: progress.flatMap { cameraWatch.next(along: $0.along) })
     }
     /// `p` is nil away from the route.
     private func moveBand(_ fix: Fix, _ p: RideProgress?) {
-        band.move(MapRider(coord: p?.coord ?? fix.coord, heading: p?.heading ?? fix.course ?? progress?.heading ?? 0, speed: fix.speed ?? 0,
+        band.move(MapRider(coord: p?.coord ?? fix.coord, heading: p?.heading ?? lastCourse, speed: fix.speed ?? 0,
                            along: p?.along, toNext: p?.toNext))
     }
     private var bandFace: BandFace {
@@ -367,8 +437,8 @@ final class AppModel: ObservableObject {
         face.progress = progress
         face.kph = Int(kph.rounded())
         face.limit = limit?.limit
-        face.speeding = settings.speedWarning && limit.map { kph > Double($0.limit) + 3 } ?? false
-        face.camera = camera?.meters
+        face.speeding = limit.map { kph > Double($0.limit) + 3 } ?? false
+        face.road = stage == .roaming ? street ?? "" : nil
         face.problem = problem
         face.length = route?.length ?? 0
         return face
@@ -376,24 +446,22 @@ final class AppModel: ObservableObject {
     /// Speed limits and cameras.
     private func warn(_ fix: Fix, _ p: RideProgress) {
         limit = speeds.first { $0.from <= p.along && p.along < $0.to }
-        if settings.speedWarning {
-            if speedWatch.update(kph: kph, limit: limit?.limit, now: fix.time), let limit {
-                say("Bạn đang chạy quá tốc độ. Giới hạn \(limit.limit)", urgent: false)
-                band.alert(.speeding(limit.limit))
-            }
-            if let next = limitAhead.update(along: p.along, speed: fix.speed ?? 0, sections: speeds) {
-                say("Sau \(Say.distance(next.from - p.along)), giới hạn \(next.limit)", urgent: false)
-            }
+        warnSpeed(fix)
+        if settings.speedWarning, let next = limitAhead.update(along: p.along, speed: fix.speed ?? 0, sections: speeds) {
+            say("Sau \(Say.distance(next.from - p.along)), giới hạn \(next.limit)", urgent: false)
         }
         let hit = settings.cameraWarning ? cameraWatch.ahead(along: p.along, speed: fix.speed ?? 0) : nil
         camera = hit?.0
         if let hit, hit.announce { announce(hit.0) }
     }
+    private func warnSpeed(_ fix: Fix) {
+        guard settings.speedWarning, speedWatch.update(kph: kph, limit: limit?.limit, now: fix.time), let limit else { return }
+        say("Bạn đang chạy quá tốc độ. Giới hạn \(limit.limit)", urgent: false)
+    }
     private func announce(_ alert: CameraAlert) {
         var text = "Sau \(Say.distance(alert.meters)) có camera"
         if let limit = Int(alert.camera.detail) { text += ", tốc độ tối đa \(limit)" }
         say(text, urgent: false)
-        band.alert(.camera(Say.short(alert.meters)))
     }
     private func say(_ text: String, urgent: Bool) { if settings.voice { voice.say(text, urgent: urgent) } }
 

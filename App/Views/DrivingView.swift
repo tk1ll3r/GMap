@@ -52,6 +52,21 @@ struct DrivingTop: View {
     }
 }
 
+/// Riding without a route: the street under the wheels.
+struct RoamingTop: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(model.street ?? "Đang tìm tên đường…").font(.title3.bold()).lineLimit(2).multilineTextAlignment(.center)
+            if let problem = model.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(Color(red: 0.02, green: 0.36, blue: 0.24), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct CameraBadge: View {
     let alert: CameraAlert
     var body: some View {
@@ -97,6 +112,7 @@ struct DrivingBottom: View {
     @EnvironmentObject var settings: Settings
     @State private var marking = false
     @State private var stopping = false
+    @State private var adding = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -115,16 +131,20 @@ struct DrivingBottom: View {
                 HStack(spacing: 12) {
                     button(settings.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", settings.voice ? "Tắt tiếng" : "Bật tiếng") { settings.voice.toggle() }
                     button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true }
+                    if model.isDriving { button("plus.circle.fill", "Thêm điểm dừng") { adding = true } }
                     Button(role: .destructive) { stopping = true } label: { Text("Kết thúc").bold().frame(maxWidth: .infinity).padding(.vertical, 6) }
                         .buttonStyle(.borderedProminent).tint(.red)
                 }
             }
         }
+        .sheet(isPresented: $adding) {
+            SearchView(purpose: .init(title: "Thêm điểm dừng") { if let place = $0 { model.addStop(place) } })
+        }
         .confirmationDialog("Có camera ở đây?", isPresented: $marking, titleVisibility: .visible) {
             ForEach([50, 60, 80], id: \.self) { v in Button("Camera tốc độ \(v)") { model.markCamera(limit: v) } }
             Button("Camera khác") { model.markCamera(limit: nil) }
         } message: { Text("Lưu vị trí hiện tại trên máy này để lần sau báo trước.") }
-        .confirmationDialog("Kết thúc chuyến đi?", isPresented: $stopping, titleVisibility: .visible) {
+        .confirmationDialog(model.isDriving ? "Kết thúc chuyến đi?" : "Thôi không chạy nữa?", isPresented: $stopping, titleVisibility: .visible) {
             Button("Kết thúc", role: .destructive) { model.stopDriving() }
         }
     }

@@ -21,7 +21,7 @@ fi
 version="$(sed -n 's/.*"versionCode": *\([0-9]*\).*/\1/p' watch/src/manifest.json)"
 grep -q "watchVersion = $version\$" App/Model/BandManager.swift || { echo "watchVersion trong BandManager.swift phải là $version"; exit 1; }
 
-run -v "$PWD/watch":/w:ro -w /w duongdi-aiot sh -c 'node --test test/*.test.mjs' | grep -E '^not ok|^# (pass|fail)'
+tests="$(run -v "$PWD/watch":/w:ro -w /w duongdi-aiot sh -c 'node --test test/*.test.mjs')" || { echo "$tests" | grep -vE '^ *(---|\.\.\.|duration_ms|type)' | head -60; exit 1; }
 mkdir -p watch/dist
 [ -z "$extra" ] || extra="-v $extra:/extra:ro"
 # shellcheck disable=SC2086
