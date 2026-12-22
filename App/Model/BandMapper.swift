@@ -82,20 +82,20 @@ final class BandMapper {
         loading.insert(place)
         Task { [store] in
             let tile = await store.tile(place)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.loading.remove(place)
-                if let tile {
-                    self.tiles[place] = tile
-                    self.available.insert(place)
-                    self.failedAt[place] = nil
-                } else {
-                    if self.failedAt[place] == nil { Journal.add(.band, "Thiếu ô bản đồ \(place.x)/\(place.y)") }
-                    self.failedAt[place] = Date()
-                }
-                self.replan()
-            }
+            await MainActor.run { self.arrived(place, tile) }
         }
+    }
+    private func arrived(_ place: VectorTile.Place, _ tile: VectorTile?) {
+        loading.remove(place)
+        if let tile {
+            tiles[place] = tile
+            available.insert(place)
+            failedAt[place] = nil
+        } else {
+            if failedAt[place] == nil { Journal.add(.band, "Thiếu ô bản đồ \(place.x)/\(place.y)") }
+            failedAt[place] = Date()
+        }
+        replan()
     }
 
     private func replan() {

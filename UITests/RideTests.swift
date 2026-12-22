@@ -1,0 +1,136 @@
+import CoreLocation
+import NavCore
+import XCTest
+
+/// Uses the app like a rider would, in the simulator, and photographs every screen.
+/// Needs the network: map, search and routes are the real ones.
+final class RideTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    /// In front of the Municipal Theatre in Ho Chi Minh City.
+    private let home = Coord(10.7767, 106.7032)
+
+    override func setUp() {
+        continueAfterFailure = true
+        XCUIDevice.shared.appearance = .light
+        stand(home)
+    }
+
+    private func shot(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+    private func stand(_ c: Coord, course: Double = 0, speed: Double = 0) {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon), altitude: 8, horizontalAccuracy: 5, verticalAccuracy: 5,
+            course: course, speed: speed, timestamp: Date()))
+    }
+    private func tap(_ element: XCUIElement, _ what: String, wait: TimeInterval = 15) {
+        XCTAssertTrue(element.waitForExistence(timeout: wait), "\(what) is missing")
+        if element.exists { element.tap() }
+    }
+    private func launch() {
+        app.launch()
+        let allow = springboard.buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+    }
+    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+
+    /// The road the app is most likely to take: the same question to the same server.
+    private func road(to end: Coord) throws -> Route {
+        var request = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!)
+        request.httpMethod = "POST"
+        request.httpBody = try Route.request([home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(), alternates: 2)
+        var answer: Data?
+        let done = expectation(description: "route")
+        URLSession.shared.dataTask(with: request) { data, _, _ in answer = data; done.fulfill() }.resume()
+        wait(for: [done], timeout: 30)
+        return try Route.parse(try XCTUnwrap(answer))[0]
+    }
+    private func ride(_ route: Route, from: Double, seconds: Int, speed: Double = 9) -> Double {
+        var meters = from
+        for _ in 0..<seconds {
+            let here = route.position(at: meters).0
+            stand(here, course: Geo.bearing(here, route.position(at: meters + 5).0), speed: speed)
+            Thread.sleep(forTimeInterval: 0.9)
+            meters += speed
+        }
+        return meters
+    }
+
+    func testARide() throws {
+        launch()
+        Thread.sleep(forTimeInterval: 6)
+        shot("01 mở app")
+
+        tap(app.buttons["Bạn muốn đi đâu?"], "search bar")
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        shot("02 tìm kiếm")
+        field.typeText("Dinh Độc Lập")
+        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Độc Lập'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20), "no search results")
+        shot("03 kết quả")
+        result.tap()
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        shot("04 địa điểm")
+        app.buttons["Chỉ đường"].tap()
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route")
+        Thread.sleep(forTimeInterval: 3)
+        shot("05 chọn tuyến")
+        app.buttons["Bắt đầu"].tap()
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride does not start")
+
+        let route = try road(to: Coord(10.7770, 106.6953))
+        var meters = ride(route, from: 0, seconds: 12)
+        shot("06 đang đi")
+        XCUIDevice.shared.appearance = .dark
+        meters = ride(route, from: meters, seconds: 8)
+        shot("07 đang đi, nền tối")
+
+        // In the background the ride goes on: Dynamic Island, then the lock screen.
+        XCUIDevice.shared.press(.home)
+        meters = ride(route, from: meters, seconds: 6)
+        shot("08 app chạy nền")
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        Thread.sleep(forTimeInterval: 1)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        meters = ride(route, from: meters, seconds: 4)
+        shot("09 màn hình khoá")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride did not survive the background")
+        XCUIDevice.shared.appearance = .light
+
+        // Two streets away: a new route has to come.
+        let away = Geo.move(route.position(at: meters).0, bearing: 45, meters: 180)
+        for i in 0..<14 {
+            stand(Geo.move(away, bearing: 45, meters: Double(i) * 8), course: 45, speed: 8)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        shot("10 lệch đường")
+
+        tap(app.buttons["Kết thúc"], "stop button")
+        Thread.sleep(forTimeInterval: 1)
+        shot("11 hỏi kết thúc")
+        tap(app.buttons.matching(identifier: "Kết thúc").element(boundBy: 0), "confirmation", wait: 3)
+        XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "the ride does not end")
+    }
+
+    func testOtherScreens() {
+        launch()
+        tap(app.buttons["Cài đặt"], "settings")
+        Thread.sleep(forTimeInterval: 1)
+        shot("20 cài đặt")
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        shot("21 cài đặt, cuối trang")
+        tap(app.buttons["Xong"], "done")
+        tap(app.buttons["Kết nối vòng tay"], "band")
+        Thread.sleep(forTimeInterval: 1)
+        shot("22 vòng tay")
+    }
+}

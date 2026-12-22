@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var progress: RideProgress?
     @Published private(set) var rerouting = false
+    /// The rider has added a stop: that request goes on although the old route is being followed.
+    private var changingTrip = false
     /// "GPS yếu" and the like; nil when all is well.
     @Published private(set) var problem: String?
     @Published private(set) var limit: SpeedSection?
@@ -260,6 +262,7 @@ final class AppModel: ObservableObject {
         limit = nil
         camera = nil
         rerouting = false
+        changingTrip = false
         problem = nil
         stage = .browse
         following = true
@@ -334,7 +337,7 @@ final class AppModel: ObservableObject {
                 }
                 reroute(fix, trip, guide)
             } else {
-                if rerouting { work?.cancel(); rerouting = false }
+                if rerouting, !changingTrip { work?.cancel(); rerouting = false }
                 clock.onRoute()
                 toldWrongWay = false
                 problem = nil
@@ -401,9 +404,23 @@ final class AppModel: ObservableObject {
         let rest = trip.rest(after: guide.stopsPassed)
         Journal.add(.route, "Tìm lại đường, ngược hướng: \(guide.wrongWay), còn \(rest.stops.count) điểm dừng")
         if !guide.wrongWay { say("Đang tìm lại đường", urgent: false) }
+        replaceRoute(rest, from: fix)
+    }
+    /// A stop to make first, chosen while riding.
+    func addStop(_ place: SavedPlace) {
+        guard case .driving(let trip) = stage, let guide, let fix else { return }
+        var rest = trip.rest(after: guide.stopsPassed)
+        guard rest.stops.count < Trip.maxStops else { message = "Mỗi chuyến có tối đa \(Trip.maxStops) điểm dừng."; return }
+        rest.stops.insert(place, at: 0)
+        rerouting = true
+        changingTrip = true
+        Journal.add(.route, "Thêm điểm dừng giữa chuyến")
+        replaceRoute(rest, from: fix)
+    }
+    private func replaceRoute(_ rest: Trip, from fix: Fix) {
         work?.cancel()
         work = Task {
-            defer { if !Task.isCancelled { rerouting = false } }
+            defer { if !Task.isCancelled { rerouting = false; changingTrip = false } }
             do {
                 let found = try await Services.routes(rest.points(from: fix.coord), heading: (fix.speed ?? 0) > 2 ? fix.course : nil,
                                                       vehicle: settings.vehicle, options: settings.routeOptions, alternates: 0)
@@ -418,6 +435,7 @@ final class AppModel: ObservableObject {
             } catch {
                 // Off the route without a network: keep the old line on screen; the clock decides when to try again.
                 Journal.add(.route, "Tìm lại đường lỗi: \(error.localizedDescription)")
+                if changingTrip, !Task.isCancelled { message = error.localizedDescription }
             }
         }
     }

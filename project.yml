@@ -67,6 +67,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.LiveActivity
         SKIP_INSTALL: true
+  DuongDiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: DuongDi
+      - package: Core
+        product: NavCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.UITests
+        GENERATE_INFOPLIST_FILE: YES
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -77,3 +89,4 @@ settings:
 schemes:
   DuongDi:
     build: { targets: { DuongDi: all, LiveActivity: all } }
+    test: { targets: [DuongDiUITests] }

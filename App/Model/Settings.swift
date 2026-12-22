@@ -51,8 +51,15 @@ final class Library: ObservableObject {
     @Published private(set) var recents: [SavedPlace] = []
     @Published private(set) var favourites: [SavedPlace] = []
     @Published private(set) var cameras: [MyCamera] = []
+    /// Home and work.
+    @Published private(set) var spots: [Spot: SavedPlace] = [:]
+    enum Spot: String, Codable, CaseIterable {
+        case home, work
+        var title: String { self == .home ? "Nhà" : "Cơ quan" }
+        var symbol: String { self == .home ? "house.fill" : "briefcase.fill" }
+    }
 
-    private struct File: Codable { var recents: [SavedPlace]; var favourites: [SavedPlace]; var cameras: [MyCamera] }
+    private struct File: Codable { var recents: [SavedPlace]; var favourites: [SavedPlace]; var cameras: [MyCamera]; var spots: [Spot: SavedPlace]? }
     private let url: URL? = {
         let manager = FileManager.default
         guard let folder = try? manager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -65,9 +72,10 @@ final class Library: ObservableObject {
         recents = file.recents
         favourites = file.favourites
         cameras = file.cameras
+        spots = file.spots ?? [:]
     }
     private func save() {
-        guard let url, let data = try? JSONEncoder().encode(File(recents: recents, favourites: favourites, cameras: cameras)) else { return }
+        guard let url, let data = try? JSONEncoder().encode(File(recents: recents, favourites: favourites, cameras: cameras, spots: spots)) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     func visited(_ place: SavedPlace) {
@@ -81,6 +89,7 @@ final class Library: ObservableObject {
         save()
     }
     func clearRecents() { recents = []; save() }
+    func set(_ spot: Spot, _ place: SavedPlace?) { spots[spot] = place; save() }
     func add(_ camera: MyCamera) { cameras.append(camera); save() }
     func removeCameras(at offsets: IndexSet) {
         cameras = cameras.enumerated().filter { !offsets.contains($0.offset) }.map(\.element)

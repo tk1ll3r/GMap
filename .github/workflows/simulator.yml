@@ -1,0 +1,32 @@
+# Rides through the city in the simulator and keeps a picture of every screen. Started by hand: macOS minutes are few.
+name: Simulator
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  ride:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/project
+      - name: Ride
+        run: |
+          code=0
+          xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -clonedSourcePackagesDirPath packages -derivedDataPath build -resultBundlePath ride.xcresult \
+            COMPILER_INDEX_STORE_ENABLE=NO > test.log 2>&1 || code=$?
+          grep -E 'error:|Test Case|Executed|\*\* ' test.log | sort -u
+          xcrun xcresulttool export attachments --path ride.xcresult --output-path shots || true
+          exit $code
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots
+          path: |
+            shots
+            test.log
+          retention-days: 7

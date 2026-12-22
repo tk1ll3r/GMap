@@ -3,7 +3,7 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml"]
+    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml", ".github/actions/**"]
   workflow_dispatch:
 
 permissions:
@@ -20,16 +20,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: packages
-          key: packages-maplibre-7.1.0-${{ hashFiles('Core/Package.resolved') }}
-      - name: Create the Xcode project
-        run: |
-          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  /tmp/xcodegen.zip" | shasum -a 256 -c
-          unzip -q /tmp/xcodegen.zip -d /tmp
-          /tmp/xcodegen/bin/xcodegen --quiet
+      - uses: ./.github/actions/project
       - name: Build
         run: |
           set -o pipefail
