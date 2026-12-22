@@ -19,10 +19,16 @@ Test phần lõi trên máy này: `scripts/test.sh`. Đóng gói lại app trên
 
 ## Cài lên iPhone
 
-IPA chưa ký. Trên Ubuntu có thể ký bằng Apple ID miễn phí và cài qua cáp với [iloader](https://github.com/nab138/iloader) (Import IPA). Bản ký miễn phí dùng được 7 ngày rồi phải ký lại.
+IPA chưa ký. Cắm cáp, mở khoá iPhone rồi chạy `scripts/install.sh`: script ký bằng Apple ID miễn phí và cài qua cáp. Bản ký miễn phí dùng được 7 ngày, chạy lại lệnh này để ký thêm 7 ngày, dữ liệu trong app vẫn còn.
 
-- iloader báo lỗi ở một tệp `.appex`: dùng `out/GNavi-gon.ipa`. Bản này không có thẻ trên màn hình khoá và nút Chia sẻ, còn lại giống hệt.
-- Lỗi `0xe8008024` hoặc `0xe8008018`: Apple đang chặn Apple ID đó. [Báo cáo #653](https://github.com/nab138/iloader/issues/653) ghi rằng đổi sang Apple ID khác thì cài được.
+- Lần đầu, hoặc khi phiên đăng nhập hết hạn: `scripts/install.sh login <Apple ID>`, rồi gõ mật khẩu và mã 6 số trong terminal.
+- Script dùng bản Impactor đã sửa ở `~/Applications/Impactor-patched`. Bản gốc xin mã xác nhận từ một máy chủ hay báo lỗi 503, bản sửa hỏi `new.ani.sidestore.io`.
+- Script không bao giờ thu hồi chứng chỉ, vì các app khác trên iPhone đang dùng chứng chỉ cũ.
+- Lỗi ở một tệp `.appex`: `scripts/install.sh out/GNavi-gon.ipa`. Bản này không có thẻ trên màn hình khoá và nút Chia sẻ, còn lại giống hệt.
+
+## Thử app trên vòng mà không cần vòng
+
+`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật.
 
 ## Dữ liệu đường để tìm đường khi mất mạng
 
