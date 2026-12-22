@@ -30,13 +30,15 @@ public struct RideWire: Sendable {
         public var have: [String] = []
         /// Where a finger has pulled the map to: frame, x, y and direction. Empty while the map follows the ride.
         public var look: [Int] = []
-        /// Milliseconds from one move to the next, and for turning all the pictures.
-        public var ms = 0, hang = 0
-        /// Thousands of characters of pictures the page has taken in since it was opened.
+        /// Thousands of bytes of text with pictures the page has taken in since it was opened.
         public var load = 0
-        public init(have: [String] = [], look: [Int] = [], ms: Int = 0, hang: Int = 0, load: Int = 0) {
-            self.have = have; self.look = look; self.ms = ms; self.hang = hang; self.load = load
-        }
+        /// Pictures came damaged: only base64 will do.
+        public var plain = false
+        /// Milliseconds from one move to the next, the longest wait since the last receipt, for drawing once, and for turning all the pictures.
+        public var ms = 0, most = 0, draw = 0, hang = 0
+        /// Pictures since the page was opened, and the milliseconds for reading and storing all of them.
+        public var got = 0, read = 0, write = 0
+        public init(have: [String] = [], look: [Int] = [], load: Int = 0) { self.have = have; self.look = look; self.load = load }
     }
     /// What the page says.
     public enum Word: Equatable, Sendable {
@@ -86,7 +88,11 @@ public struct RideWire: Sendable {
     }
     private static func receipt(_ p: [String: Any]) -> Receipt {
         func number(_ key: String) -> Int { p[key] as? Int ?? 0 }
-        return Receipt(have: p["have"] as? [String] ?? [], look: p["look"] as? [Int] ?? [], ms: number("ms"), hang: number("hang"), load: number("load"))
+        var r = Receipt(have: p["have"] as? [String] ?? [], look: p["look"] as? [Int] ?? [], load: number("load"))
+        r.plain = number("plain") == 1
+        (r.ms, r.most, r.draw, r.hang) = (number("ms"), number("most"), number("draw"), number("hang"))
+        (r.got, r.read, r.write) = (number("got"), number("read"), number("write"))
+        return r
     }
     /// The Band may hand over the object itself, the object as text, or either inside `data`.
     private static func open(_ bytes: Bytes, depth: Int) -> [String: Any]? {

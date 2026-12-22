@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, RIDER, assign, decode, hang, latest, mark, spin, stale, surplus, swing, turned } from '../src/common/map.js'
+import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, QUICK, RIDER, SLOW, assign, hang, latest, mark, plain, spin, stale, surplus, swing, turned, wide } from '../src/common/map.js'
 
 // Where a point of a turned picture lands: the Band turns it around its top left corner.
 const land = (style, x, y) => {
@@ -9,22 +9,49 @@ const land = (style, x, y) => {
 }
 const near = (a, b, by = 1) => assert.ok(Math.abs(a.x - b.x) <= by && Math.abs(a.y - b.y) <= by, `${JSON.stringify(a)} is not ${JSON.stringify(b)}`)
 
-test('decodes pictures that came in pieces', () => {
-  for (const size of [1, 2, 3, 2400, 2401, 7000]) {
-    const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 37 + 11) & 255)
-    const text = Buffer.from(bytes).toString('base64')
-    const pieces = text.match(/.{1,3200}/g)
-    assert.deepEqual(decode(pieces), bytes)
+const sample = (size) => Uint8Array.from({ length: size }, (_, i) => (i * i * 37 + (i >> 3)) & 255)
+// The way the phone packs a piece: Parcel.swift.
+const pack = (bytes) => {
+  let d = '', x = ''
+  for (let i = 0; i < bytes.length; i += 2) {
+    const word = bytes[i] | ((bytes[i + 1] || 0) << 8), fits = word >= 256 && (word < 0xd800 || word > 0xdfff) && word !== 0xfeff && word < 0xfffd
+    if (!fits) x += String.fromCharCode(256 + d.length, word ^ 0x8000)
+    d += String.fromCharCode(fits ? word : 256)
   }
+  return { d, x, s: d.length }
+}
+test('reads every pair of bytes from one character', () => {
+  assert.deepEqual(pack([0x89, 0x50, 5, 0, 0, 0xd9]), { d: '\u5089\u0100\u0100', x: '\u0101\u8005\u0102\u5900', s: 3 })
+  const all = new Uint8Array(new Uint16Array(65536).map((_, i) => i).buffer)
+  for (let i = 0; i < all.length; i += 2000) {
+    const { d, x, s } = JSON.parse(JSON.stringify(pack(all.slice(i, i + 2000))))
+    assert.deepEqual(wide(d, x, s), all.slice(i, i + 2000))
+  }
+  const { d, x, s } = pack(sample(2000))
+  for (const other of ['?', '\ufffd', '']) assert.equal(wide(d.slice(0, 500) + other + d.slice(501), x, s), null)
 })
-test('waits for all pieces, in any order and twice', () => {
-  const g = new Gatherer()
-  assert.equal(g.add({ id: 'a', i: 1, n: 3, d: 'y' }), null)
-  assert.equal(g.add({ id: 'b', i: 0, n: 1, d: 'q' })[0], 'q')
-  assert.equal(g.add({ id: 'a', i: 1, n: 3, d: 'y' }), null)
-  assert.equal(g.add({ id: 'a', i: 0, n: 3, d: 'x' }), null)
-  assert.deepEqual(g.add({ id: 'a', i: 2, n: 3, d: 'z' }), ['x', 'y', 'z'])
-  assert.equal(g.add({ id: 'a', i: 0, n: 3, d: 'x' }), null)
+test('reads base64', () => {
+  for (const size of [1, 2, 3, 2400, 2401]) assert.deepEqual(Buffer.from(plain(Buffer.from(sample(size)).toString('base64'))), Buffer.from(sample(size)))
+})
+test('puts a picture together from its pieces, in any order and twice', () => {
+  const g = new Gatherer(), bytes = sample(5000)
+  const piece = (i) => Object.assign({ id: 'a', i, n: 3 }, pack(bytes.slice(i * 2000, i * 2000 + 2000)))
+  assert.equal(g.add(piece(1)), null)
+  assert.deepEqual(g.add({ id: 'b', i: 0, n: 1, d: 'AQID' }), Uint8Array.of(1, 2, 3))
+  assert.equal(g.add(piece(1)), null)
+  assert.equal(g.add(piece(0)), null)
+  assert.deepEqual(g.add(piece(2)), bytes)
+  assert.equal(g.add(piece(0)), null)
+  assert.ok(!g.plain)
+})
+test('asks for base64 when a character was changed on the way', () => {
+  const g = new Gatherer(), good = pack(sample(100))
+  assert.equal(g.add({ id: 'a', i: 0, n: 2, d: good.d, x: good.x, s: good.s }), null)
+  assert.equal(g.add({ id: 'a', i: 1, n: 2, d: '?' + good.d.slice(1), x: good.x, s: good.s }), null)
+  assert.ok(g.plain)
+  // What was still on its way is not mixed with what comes after.
+  assert.equal(g.add({ id: 'a', i: 1, n: 2, d: good.d, x: good.x, s: good.s }), null)
+  assert.deepEqual(g.add({ id: 'a', i: 0, n: 1, d: 'AQID' }), Uint8Array.of(1, 2, 3))
 })
 test('deletes the oldest files, never one on the glass', () => {
   const have = Array.from({ length: FILES + 2 }, (_, i) => 'f' + i)
@@ -97,17 +124,30 @@ test('a finger pulls the map, and it comes back', () => {
   f.down(5, 300)
   assert.ok(!f.drag(100, 300, ride, 0), 'the way back belongs to the Band')
 })
-test('a slow Band gets fewer moves', () => {
-  const quick = new Pace(), slow = new Pace()
-  for (let i = 1; i < 100; i++) assert.ok(!quick.beat(i * 110))
-  assert.equal(quick.mean, 110)
-  let changes = 0
-  for (let i = 1, t = 1; i < 100; i++, t += Math.max(slow.wait, 260)) if (slow.beat(t)) changes++
-  assert.equal(changes, 1)
-  assert.equal(slow.wait, 200)
+test('moves as often as the Band can draw, slower and quicker', () => {
+  const pace = new Pace()
+  let measures = 0
+  for (let i = 1; i <= 17; i++) if (pace.beat(i * 110)) measures++
+  assert.equal(measures, 2)
+  assert.equal(pace.mean, 110)
+  // Nor are pictures that come in: only the longest wait is noted.
+  for (let i = 18; i <= 40; i++) assert.ok(!pace.beat(i * 700, true))
+  assert.equal(pace.mean, 110)
+  assert.equal(pace.most, 18 * 700 - 17 * 110)
   // A pause between two rides is not slowness.
-  slow.clear()
-  assert.ok(!slow.beat(1e6))
+  pace.clear()
+  assert.ok(!pace.beat(1e6))
+  for (let i = 0; i < 5; i++) pace.drew(200)
+  assert.equal(pace.wait, 260)
+  // One slow drawing changes nothing, a quicker Band does.
+  assert.ok(!pace.drew(900))
+  assert.equal(pace.wait, 260)
+  for (let i = 0; i < 5; i++) pace.drew(70)
+  assert.equal(pace.wait, 91)
+  for (let i = 0; i < 5; i++) pace.drew(10)
+  assert.equal(pace.wait, QUICK)
+  for (let i = 0; i < 5; i++) pace.drew(2000)
+  assert.equal(pace.wait, SLOW)
 })
 test('cells that stay keep their slot', () => {
   const none = [null, null, null]

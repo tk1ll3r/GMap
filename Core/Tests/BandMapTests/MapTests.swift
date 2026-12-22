@@ -296,11 +296,11 @@ final class MapTests: XCTestCase {
 
     /// The page on the Band: keeps files and shows what it is told.
     private struct Page {
-        var have: [String] = [], pieces: [String: [String]] = [:], shown: [String] = []
+        var have: [String] = [], pieces: [String: [[String: WireValue]]] = [:], shown: [String] = []
         mutating func take(_ message: [String: WireValue]) {
             guard case .text(let kind)? = message["k"] else { return XCTFail("no kind") }
-            if kind == "tile", case .text(let id)? = message["id"], case .int(let n)? = message["n"], case .text(let d)? = message["d"] {
-                pieces[id, default: []].append(d)
+            if kind == "tile", case .text(let id)? = message["id"], case .int(let n)? = message["n"] {
+                pieces[id, default: []].append(message)
                 if pieces[id]?.count == n { have.append(id) }
             } else if kind == "set", case .list(let cells)? = message["cells"] {
                 shown = cells.compactMap { if case .list(let c) = $0, case .text(let id) = c[0] { return id } else { return nil } }
@@ -334,6 +334,7 @@ final class MapTests: XCTestCase {
         }
         XCTAssertEqual(page.have.count, drawn)
         XCTAssertEqual(page.pieces.values.first?.count, 3)
+        XCTAssertNotNil(page.pieces.values.first?[0]["x"])
         XCTAssertTrue(feed.isShowing)
         XCTAssertNil(feed.pos(rider, route: route), "the set carried this position already")
         XCTAssertNotNil(feed.pos(self.rider(route, at: 520), route: route))
@@ -341,6 +342,58 @@ final class MapTests: XCTestCase {
         feed.restart(have: page.have)
         XCTAssertNil(feed.next(t0))
         XCTAssertNotNil(feed.show(rider, route: route, now: t0))
+    }
+    /// What the page does: watch/src/common/map.js.
+    private func unpack(_ piece: [String: WireValue]) -> Bytes? {
+        guard case .text(let d)? = piece["d"], case .text(let x)? = piece["x"], case .int(let count)? = piece["s"] else { return nil }
+        var words = Array(d.utf16)
+        guard words.count == count, words.allSatisfy({ $0 >= 256 && $0 != 0xFFFD }) else { return nil }
+        let extra = Array(x.utf16)
+        for i in stride(from: 0, to: extra.count, by: 2) { words[Int(extra[i]) - 256] = extra[i + 1] ^ 0x8000 }
+        return words.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }
+    }
+    func testEveryPairOfBytesSurvivesTheWay() throws {
+        let all: Bytes = (0...65535).flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }
+        var wire = RideWire(), back = Bytes()
+        for piece in Parcel.wide(all) {
+            // Through the same text the Band gets.
+            let bytes = wire.message(.map, piece)
+            XCTAssertLessThan(bytes.count, 7100)
+            XCTAssertFalse(bytes.contains(0))
+            let message = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any])
+            let p = try XCTUnwrap(message["p"] as? [String: Any])
+            back += try XCTUnwrap(unpack(["d": .text(p["d"] as? String ?? ""), "x": .text(p["x"] as? String ?? ""), "s": .int(p["s"] as? Int ?? 0)]))
+        }
+        XCTAssertEqual(back, all)
+        // An odd number of bytes gets one more at the end, which no reader of PNG minds.
+        XCTAssertEqual(unpack(Parcel.wide([1, 2, 3])[0]), [1, 2, 3, 0])
+        // As the page's own test packs it: watch/test/map.test.mjs.
+        XCTAssertEqual(Parcel.wide([0x89, 0x50, 5, 0, 0, 0xD9])[0], ["d": "\u{5089}\u{100}\u{100}", "x": "\u{101}\u{8005}\u{102}\u{5900}", "s": 3])
+        let picture = Bytes((0..<3400).map { UInt8(truncatingIfNeeded: $0 &* $0 &* 31 &+ $0 >> 4) })
+        XCTAssertLessThan(Parcel.wide(picture).map { wire.message(.map, $0).count }.max() ?? 0, 3600)
+    }
+    func testGoesBackToBase64() throws {
+        let route = try route()
+        var planner = MapPlanner(), feed = MapFeed()
+        let plan = planner.plan(rider(route, at: 500), route: route)
+        feed.update(plan) { "\($0.column)/\($0.row)" }
+        let first = try XCTUnwrap(feed.missing())
+        feed.drawn(first.name, Bytes(repeating: 7, count: 5000))
+        XCTAssertNotNil(feed.next(t0)?["x"])
+        // The page says that the pieces came damaged: the picture is drawn and sent again.
+        feed.receipt([], plain: true)
+        XCTAssertNil(feed.next(t0))
+        XCTAssertEqual(feed.missing()?.name, first.name)
+        feed.drawn(first.name, Bytes(repeating: 7, count: 5000))
+        let piece = try XCTUnwrap(feed.next(t0))
+        XCTAssertNil(piece["x"])
+        XCTAssertEqual(piece["n"], .int(3))
+        // An app on the Band from before version 4 knows nothing else.
+        var old = MapFeed()
+        old.restart(have: [], wide: false)
+        old.update(plan) { "\($0.column)/\($0.row)" }
+        old.drawn(first.name, Bytes(repeating: 7, count: 5000))
+        XCTAssertNil(try XCTUnwrap(old.next(t0))["x"])
     }
     func testNewRouteKeepsOldPicturesUntilNewOnesArrive() throws {
         let route = try route()

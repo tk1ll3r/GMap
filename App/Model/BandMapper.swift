@@ -24,6 +24,9 @@ final class BandMapper {
     private var painting = false
     private var openedAt = Date()
     private var notedAt = Date.distantPast
+    private var isPlain = false
+    /// The longest wait between two moves since the last note.
+    private var longest = 0
 
     /// Tiles in memory, and when others could not be had.
     private var tiles: [VectorTile.Place: VectorTile] = [:]
@@ -68,24 +71,29 @@ final class BandMapper {
         fetch(from: 0)
         replan()
     }
-    /// The page is there and has these pictures.
-    func opened(_ have: [String]) {
+    /// The page is there and has these pictures. `version`: of the app on the Band.
+    func opened(_ have: [String], version: Int) {
         isOpen = true
         looking = nil
         openedAt = Date()
         notedAt = openedAt
         Journal.add(.band, "Bắt đầu gửi bản đồ, vòng đang giữ \(have.count) ảnh\(rider == nil ? ", chưa có vị trí" : "")")
-        feed.restart(have: have)
+        feed.restart(have: have, wide: version >= 4)
         replan()
     }
     func closed() { isOpen = false }
     func receipt(_ word: RideWire.Receipt) {
-        feed.receipt(word.have)
+        if word.plain, !isPlain { Journal.add(.band, "Ảnh tới vòng bị sai ký tự, chuyển sang base64") }
+        isPlain = word.plain
+        feed.receipt(word.have, plain: word.plain)
         looking = feed.spot(word.look).map { ($0, Date()) }
+        longest = max(longest, word.most)
         if notedAt.timeIntervalSinceNow < -10 {
             notedAt = Date()
             Journal.add(.band, "Bản đồ trên vòng: \(word.have.count) ảnh, đã nhận \(word.load) KB trong \(Int(-openedAt.timeIntervalSinceNow)) s, "
-                + "mỗi bước \(word.ms) ms, xoay hết \(word.hang) ms\(looking == nil ? "" : ", đang kéo bằng tay")")
+                + "mỗi bước \(word.ms) ms, lâu nhất \(longest) ms, vẽ \(word.draw) ms, xoay hết \(word.hang) ms, "
+                + "mỗi ảnh đọc \(word.read / max(word.got, 1)) ms, ghi \(word.write / max(word.got, 1)) ms\(looking == nil ? "" : ", đang kéo bằng tay")")
+            longest = 0
         }
         replan()
     }

@@ -98,7 +98,7 @@ import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
-import { Finger, Gatherer, Glide, HALF, Pace, RIDER, SLOTS, assign, decode, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
+import { Finger, Gatherer, Glide, HALF, Pace, RIDER, SLOTS, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { VERSION, apply, blank, choices, heights, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
@@ -106,6 +106,8 @@ const SILENCE = 12000
 const FOLDER = 'internal://cache/map/'
 // The phone hears of a finger on the map this often.
 const TELL = 500
+// So long after a piece of a picture the Band is still busy with it.
+const BUSY = 400
 
 // `id` starts at 1: a list never updates an entry whose `tid` is 0.
 const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
@@ -128,8 +130,11 @@ export default {
     this.frame = 0
     this.marked = ''
     this.toldAt = 0
-    // Characters of pictures so far: memory that only closing the page gives back.
+    // Text of pictures so far: memory that only closing the page gives back.
     this.load = 0
+    // Pictures since the page opened, and the milliseconds for reading and storing them.
+    this.spent = { got: 0, read: 0, write: 0 }
+    this.busyUntil = 0
     this.lamp = new Light(brightness)
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
@@ -232,9 +237,13 @@ export default {
       this.mapped = false
       this.halt()
     } else if (p.k === 'tile') {
-      this.load += p.d.length
-      const pieces = this.gatherer.add(p)
-      if (pieces) this.store(p.id, pieces)
+      const from = Date.now(), base = this.gatherer.plain
+      this.load += p.d.length * (p.x === undefined ? 1 : 2)
+      const picture = this.gatherer.add(p)
+      this.busyUntil = Date.now() + BUSY
+      this.spent.read += this.busyUntil - BUSY - from
+      if (picture) this.store(p.id, picture)
+      else if (this.gatherer.plain !== base) this.tell()
     } else if (p.k === 'pos') {
       this.glide.set(p, Date.now(), false)
       this.move()
@@ -256,32 +265,36 @@ export default {
       if (there.length < p.cells.length) this.tell()
     }
   },
-  store(id, pieces) {
-    const receipt = () => this.tell()
+  store(id, buffer) {
+    const from = Date.now()
     file.writeArrayBuffer({
       uri: FOLDER + id + '.png',
-      buffer: decode(pieces),
+      buffer,
       success: () => {
+        this.spent.got++
+        this.spent.write += Date.now() - from
         this.have = latest(this.have, [id])
         const old = surplus(this.have, this.cells.map((c) => (c ? c[0] : '')))
         this.have = this.have.filter((name) => !old.includes(name))
         old.forEach((name) => file.delete({ uri: FOLDER + name + '.png' }))
-        receipt()
+        this.tell()
       },
       fail: (e, code) => {
         console.log('store failed: ' + code)
-        receipt()
+        this.tell()
       }
     })
   },
-  // What the phone has to know about the map: the pictures here, where a finger has pulled it to, and how long a move takes.
+  // What the phone has to know about the map: the pictures here, where a finger has pulled it to, and how long everything takes.
   tell() {
-    const { view } = this.finger
+    const { view } = this.finger, { got, read, write } = this.spent
     this.toldAt = Date.now()
     this.send('RASTER_RECEIPT', {
-      have: this.have, ms: this.pace.mean, hang: this.cost || 0, load: Math.round(this.load / 1000),
-      look: view ? [this.frame, Math.round(view.x), Math.round(view.y), view.a] : []
+      have: this.have, load: Math.round(this.load / 1000), plain: this.gatherer.plain ? 1 : 0,
+      look: view ? [this.frame, Math.round(view.x), Math.round(view.y), view.a] : [],
+      ms: this.pace.mean, most: this.pace.most, draw: this.pace.draw, hang: this.cost || 0, got, read, write
     })
+    this.pace.most = 0
   },
   // Runs only while there is somewhere to glide to, or a finger has to be waited for.
   move() {
@@ -293,11 +306,24 @@ export default {
     this.step()
   },
   beat() {
-    if (this.pace.beat(Date.now())) {
-      this.halt()
-      return this.move()
-    }
+    const now = Date.now(), measure = this.pace.beat(now, now < this.busyUntil)
     this.step()
+    if (measure && this.moving) this.watch()
+  },
+  // Timers stand still while the Band draws: the longest gap in a chain of short ones is the time for one drawing.
+  watch() {
+    const from = Date.now()
+    let last = from, gap = 0
+    const next = () => {
+      const now = Date.now()
+      gap = Math.max(gap, now - last)
+      last = now
+      if (now - from < this.pace.wait * 0.8) return setTimeout(next, 2)
+      if (now < this.busyUntil || !this.pace.drew(gap) || !this.moving) return
+      this.halt()
+      this.move()
+    }
+    setTimeout(next, 2)
   },
   step() {
     const now = Date.now(), ride = this.glide.at(now)
@@ -382,7 +408,8 @@ export default {
   .sheet { position: absolute; width: 2560px; height: 2560px; min-width: 2560px; min-height: 2560px; flex-shrink: 0; overflow: visible; }
   .cell { width: 258px; height: 258px; }
   .mark { width: 52px; height: 52px; }
-  .above { width: 212px; padding-top: 28px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
+  /* Solid: through a glassy panel the Band draws the turned map again for every step of a street name that scrolls. */
+  .above { width: 212px; padding-top: 28px; flex-direction: column; align-items: center; background-color: #121212; border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
   .way { height: 62px; align-items: center; justify-content: center; }
   .small { width: 56px; height: 56px; }
   .far { margin-left: 6px; font-family: Heavy; font-size: 44px; color: #ffffff; }
@@ -391,8 +418,8 @@ export default {
   .after { height: 34px; align-items: center; justify-content: center; }
   .tiny-turn { width: 28px; height: 28px; margin-left: 6px; margin-right: 6px; }
   .gap { font-family: Heavy; font-size: 22px; color: #c5ced6; }
-  .pill { left: 26px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: rgba(0, 0, 0, 0.8); }
-  .below { width: 212px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-top-left-radius: 30px; border-top-right-radius: 30px; }
+  .pill { left: 26px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: #121212; }
+  .below { width: 212px; flex-direction: column; align-items: center; background-color: #121212; border-top-left-radius: 30px; border-top-right-radius: 30px; }
   .track { width: 212px; height: 6px; background-color: #2b333b; }
   .foot { height: 32px; font-family: Plain; font-size: 22px; color: #c5ced6; }
   .pace { height: 60px; align-items: center; justify-content: center; }

@@ -31,7 +31,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 3
+    static let watchVersion = 4
 
     @Published private(set) var state = State.off
     @Published private(set) var battery: Int?
@@ -87,6 +87,7 @@ final class BandManager: ObservableObject {
     private var rideID = ""
     /// The page's map, as it last said.
     private var pageMap = RideWire.Receipt()
+    private var pageVersion = 0
     private var page = BandPage()
     private var pageTickedAt = Date.distantPast
     private var wire = RideWire()
@@ -365,7 +366,7 @@ final class BandManager: ObservableObject {
         send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
-        if look.map { mapper.opened(pageMap.have) }
+        if look.map { mapper.opened(pageMap.have, version: pageVersion) }
     }
     /// Pictures fill up the page's memory: close it in good time, before the Band does, and open it again.
     private func renewPage(_ now: Date) {
@@ -383,7 +384,7 @@ final class BandManager: ObservableObject {
         guard riding, page.isOpen else { return }
         if look.fields != old.fields { send(.settings, lookInUse.fields) }
         if look.map != old.map {
-            if look.map { mapper.opened(pageMap.have) } else {
+            if look.map { mapper.opened(pageMap.have, version: pageVersion) } else {
                 mapper.closed()
                 send(.map, ["k": "off"])
             }
@@ -422,6 +423,7 @@ final class BandManager: ObservableObject {
         case .hello(let version, let map):
             Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ")
             pageMap = map
+            pageVersion = version
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
             if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):

@@ -238,6 +238,7 @@ final class RideTests: XCTestCase {
         shot("15 chạy thử")
         end()
         tap(app.buttons["Kết nối vòng tay"], "band")
+        app.swipeUp()
         tap(app.buttons["Chạy thử 30 km/h"], "sample trial")
         XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the sample trial does not start")
         Thread.sleep(forTimeInterval: 10)

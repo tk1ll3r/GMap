@@ -126,8 +126,12 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
         XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(.init(have: ["1", "2"])))
-        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1"],"look":[3,-20,140,355],"ms":104,"hang":7,"load":40}}"#),
-                       .receipt(.init(have: ["1"], look: [3, -20, 140, 355], ms: 104, hang: 7, load: 40)))
+        var receipt = RideWire.Receipt(have: ["1"], look: [3, -20, 140, 355], load: 40)
+        receipt.plain = true
+        (receipt.ms, receipt.most, receipt.draw, receipt.hang) = (104, 450, 61, 7)
+        (receipt.got, receipt.read, receipt.write) = (9, 80, 900)
+        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1"],"look":[3,-20,140,355],"load":40,"plain":1,"ms":104,"most":450,"draw":61,"hang":7,"got":9,"read":80,"write":900}}"#),
+                       .receipt(receipt))
         // Some versions wrap the message, or send it as text.
         XCTAssertEqual(read(#"{"data":{"t":"PONG"}}"#), .pong)
         XCTAssertEqual(read(#"{"data":"{\"t\":\"PONG\"}"}"#), .pong)

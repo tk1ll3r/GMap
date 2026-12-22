@@ -9,36 +9,61 @@ export const RIDER = { x: 106, y: 371 }
 export const SLOTS = 12
 export const FILES = 36
 
-const CODES = {}
+const CODES = new Uint8Array(128)
 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((c, i) => { CODES[c.charCodeAt(0)] = i })
 
-// Every piece but the last holds a multiple of four characters, so each can be decoded by itself.
-export function decode(pieces) {
-  let size = 0
-  for (const p of pieces) size += (p.length * 3) / 4 - (p.endsWith('==') ? 2 : p.endsWith('=') ? 1 : 0)
-  const out = new Uint8Array(size)
-  let at = 0
-  for (const p of pieces) {
-    for (let i = 0; i < p.length; i += 4) {
-      const v = (CODES[p.charCodeAt(i)] << 18) | (CODES[p.charCodeAt(i + 1)] << 12) | ((CODES[p.charCodeAt(i + 2)] || 0) << 6) | (CODES[p.charCodeAt(i + 3)] || 0)
-      if (at < size) out[at++] = v >> 16
-      if (at < size) out[at++] = (v >> 8) & 255
-      if (at < size) out[at++] = v & 255
-    }
+// A piece of a picture with two bytes in each of its `s` characters. Only built-in functions touch every character:
+// the Band runs a loop so slowly that base64 takes it 25 times longer, and nothing moves meanwhile.
+// Values that do not fit come in `x`, place and value in turn. Null when something was changed on the way.
+export function wide(d, x, s) {
+  if (typeof escape !== 'function') return null
+  const list = escape(d).split('%u')
+  if (list.length !== s + 1 || d.includes('\ufffd')) return null
+  const out = new Uint16Array(list.join(',0x').split(',')).slice(1)
+  for (let i = 0; i < x.length; i += 2) out[x.charCodeAt(i) - 256] = x.charCodeAt(i + 1) ^ 0x8000
+  return new Uint8Array(out.buffer)
+}
+// The same in base64, for a Band that does not let every character through.
+export function plain(d) {
+  const n = d.length, out = new Uint8Array((n / 4) * 3)
+  for (let i = 0, at = 0; i < n; i += 4) {
+    const v = (CODES[d.charCodeAt(i)] << 18) | (CODES[d.charCodeAt(i + 1)] << 12) | (CODES[d.charCodeAt(i + 2)] << 6) | CODES[d.charCodeAt(i + 3)]
+    out[at++] = v >> 16
+    out[at++] = v >> 8
+    out[at++] = v
   }
-  return out
+  return out.subarray(0, out.length - (d.endsWith('==') ? 2 : d.endsWith('=') ? 1 : 0))
 }
 
-// Gathers the pieces of pictures. Returns the pieces of a finished one, otherwise null.
+// Gathers the pieces of pictures. Each is read as it comes, so no message holds the map up for long.
 export class Gatherer {
-  constructor() { this.parts = {} }
+  constructor() { this.parts = {}; this.plain = false }
+  // The bytes of a picture once its last piece is here, otherwise null.
   add(p) {
-    const got = this.parts[p.id] || (this.parts[p.id] = { list: [], count: 0 })
-    if (got.list[p.i] === undefined) got.count++
-    got.list[p.i] = p.d
+    const base = p.x === undefined
+    if (this.plain && !base) return null
+    const got = this.parts[p.id] || (this.parts[p.id] = { list: [], count: 0, size: 0 })
+    if (!got.list[p.i]) {
+      const piece = base ? plain(p.d) : wide(p.d, p.x, p.s)
+      if (!piece) {
+        // From now on only base64 will do; the phone hears of it.
+        this.plain = true
+        this.parts = {}
+        return null
+      }
+      got.list[p.i] = piece
+      got.count++
+      got.size += piece.length
+    }
     if (got.count < p.n) return null
     delete this.parts[p.id]
-    return got.list
+    const out = new Uint8Array(got.size)
+    let at = 0
+    for (const piece of got.list) {
+      out.set(piece, at)
+      at += piece.length
+    }
+    return out
   }
 }
 
@@ -157,23 +182,34 @@ export class Finger {
   late(now) { return !!this.view && now > this.until }
 }
 
-// How fast the Band can draw. Moves come every 100 ms; a Band that needs longer gets fewer of them.
+// How often the Band moves the map: as often as it can draw it, with a little time left for messages and fingers.
+export const QUICK = 80
+export const SLOW = 400
 export class Pace {
-  constructor() { this.wait = 100; this.mean = 0; this.clear() }
+  constructor() { this.wait = 120; this.mean = 0; this.most = 0; this.draw = 0; this.drawn = []; this.clear() }
   clear() { this.last = 0; this.count = 0; this.sum = 0 }
-  // Call at every move. True when the wait has changed.
-  beat(now) {
-    const took = now - this.last
-    const first = !this.last
+  // Call at every move. True when it is time to measure how long the Band draws.
+  // `busy`: pictures are coming in. That says nothing about drawing, only the longest wait is noted.
+  beat(now, busy) {
+    const took = this.last ? now - this.last : 0
     this.last = now
-    if (first) return false
+    if (!took) return false
+    this.most = Math.max(this.most, took)
+    if (busy) return false
     this.sum += took
-    if (++this.count < 20) return false
+    if (++this.count < 8) return false
     this.mean = Math.round(this.sum / this.count)
     this.count = 0
     this.sum = 0
-    if (this.mean < this.wait * 1.5 || this.wait >= 400) return false
-    this.wait *= 2
+    return true
+  }
+  // One drawing took so long. True when the wait has changed.
+  drew(ms) {
+    this.drawn = this.drawn.concat(ms).slice(-5)
+    this.draw = this.drawn.slice().sort((a, b) => a - b)[this.drawn.length >> 1]
+    const wait = Math.min(Math.max(Math.round(this.draw * 1.3), QUICK), SLOW)
+    if (Math.abs(wait - this.wait) < this.wait / 10) return false
+    this.wait = wait
     return true
   }
 }

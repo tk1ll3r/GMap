@@ -7,8 +7,6 @@ import NavCore
 /// The page on the Band keeps files, hangs them up where it is told and turns them the way the ride goes.
 /// It never sees a half-finished map: another zoom is shown once all of its visible pictures have arrived.
 public struct MapFeed: Sendable {
-    /// Characters of one message; the page puts the pieces together.
-    static let piece = 3200
     /// A page that cannot store a picture must not be sent it forever.
     static let tries = 2
     /// Seconds for the page to report a picture that was sent in full.
@@ -18,7 +16,7 @@ public struct MapFeed: Sendable {
     /// Pictures the page can hang up at once.
     static let slots = 12
 
-    private struct Picture { let pieces: [String]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
+    private struct Picture { let pieces: [[String: WireValue]]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
     private var names: [MapCell: String] = [:]
     /// All pictures of a place the page may have, the latest last.
     private var versions: [MapCell: [String]] = [:]
@@ -36,22 +34,33 @@ public struct MapFeed: Sendable {
     private var told: [String: WireValue] = [:]
     private var waitingSince: Date?
     private var angle = 0
+    /// How pictures are packed; not every page and perhaps not every Band takes the quicker way.
+    private var isWide = true
 
     public init() {}
 
     /// True once the page shows a map.
     public var isShowing: Bool { frame != nil }
 
-    /// The page has just opened; it still has these pictures.
-    public mutating func restart(have: [String]) {
+    /// The page has just opened; it still has these pictures. `wide`: it can read `Parcel.wide`.
+    public mutating func restart(have: [String], wide: Bool = true) {
         self.have = Set(have)
+        pack(wide: wide)
         frame = nil
         shown = []
         told = [:]
         waitingSince = nil
         for name in pictures.keys { pictures[name]?.sent = 0; pictures[name]?.tries = 0 }
     }
-    public mutating func receipt(_ have: [String]) { self.have = Set(have) }
+    public mutating func receipt(_ have: [String], plain: Bool = false) {
+        self.have = Set(have)
+        if plain { pack(wide: false) }
+    }
+    private mutating func pack(wide: Bool) {
+        guard wide != isWide else { return }
+        isWide = wide
+        pictures = [:]
+    }
 
     /// `name`: what a cell is called with its present content; the same content always has the same name.
     public mutating func update(_ plan: MapPlan, name: (MapCell) -> String) {
@@ -72,10 +81,7 @@ public struct MapFeed: Sendable {
         return nil
     }
     public mutating func drawn(_ name: String, _ png: Bytes) {
-        let text = Array(Data(png).base64EncodedString().utf8)
-        pictures[name] = Picture(pieces: stride(from: 0, to: text.count, by: Self.piece).map {
-            String(decoding: text[$0..<min($0 + Self.piece, text.count)], as: UTF8.self)
-        })
+        pictures[name] = Picture(pieces: isWide ? Parcel.wide(png) : Parcel.base64(png))
     }
 
     /// The next piece of a picture; nil when the page has everything that is drawn.
@@ -91,7 +97,7 @@ public struct MapFeed: Sendable {
             picture.sent += 1
             if picture.sent == picture.pieces.count { picture.tries += 1; picture.doneAt = now }
             pictures[name] = picture
-            return ["k": "tile", "id": .text(name), "i": .int(i), "n": .int(picture.pieces.count), "d": .text(picture.pieces[i])]
+            return picture.pieces[i].merging(["k": "tile", "id": .text(name), "i": .int(i), "n": .int(picture.pieces.count)]) { $1 }
         }
         return nil
     }

@@ -35,6 +35,7 @@ struct BandPreview: View {
         Image(uiImage: Bundle.main.path(forResource: name, ofType: "png", inDirectory: folder).flatMap(UIImage.init) ?? UIImage())
             .resizable().frame(width: size, height: size)
     }
+    private static let panel = Color(red: 0.07, green: 0.07, blue: 0.07)
     private static let soft = Color(red: 0.77, green: 0.81, blue: 0.84), green = Color(red: 0.37, green: 0.88, blue: 0.54)
     private static let yellow = Color(red: 1, green: 0.78, blue: 0.24)
 
@@ -67,9 +68,9 @@ struct BandPreview: View {
                 }
                 .padding(.top, 28).padding(.bottom, 10)
                 .frame(width: 212)
-                .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 30))
+                .background(Self.panel, in: RoundedRectangle(cornerRadius: 30))
                 if !text("cam").isEmpty {
-                    Text("Camera " + text("cam")).font(font(26)).foregroundStyle(Self.yellow).frame(width: 160, height: 36).background(.black.opacity(0.8), in: Capsule())
+                    Text("Camera " + text("cam")).font(font(26)).foregroundStyle(Self.yellow).frame(width: 160, height: 36).background(Self.panel, in: Capsule())
                 }
                 Spacer(minLength: 0)
             }
@@ -97,7 +98,7 @@ struct BandPreview: View {
             }
             .padding(.bottom, pace ? 14 : 26)
             .frame(width: 212)
-            .background(.black.opacity(0.8))
+            .background(Self.panel)
         }
     }
     private var then: some View {
