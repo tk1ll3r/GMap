@@ -19,7 +19,10 @@ Test phần lõi trên máy này: `scripts/test.sh`. Đóng gói lại app trên
 
 ## Cài lên iPhone
 
-IPA chưa ký. Trên Ubuntu có thể ký bằng Apple ID miễn phí và cài qua cáp với [iloader](https://github.com/nab138/iloader). Bản ký miễn phí dùng được 7 ngày rồi phải ký lại.
+IPA chưa ký. Trên Ubuntu có thể ký bằng Apple ID miễn phí và cài qua cáp với [iloader](https://github.com/nab138/iloader) (Import IPA). Bản ký miễn phí dùng được 7 ngày rồi phải ký lại.
+
+- iloader báo lỗi ở một tệp `.appex`: dùng `out/DuongDi-gon.ipa`. Bản này không có thẻ trên màn hình khoá và nút Chia sẻ, còn lại giống hệt.
+- Lỗi `0xe8008024` hoặc `0xe8008018`: Apple đang chặn Apple ID đó. [Báo cáo #653](https://github.com/nab138/iloader/issues/653) ghi rằng đổi sang Apple ID khác thì cài được.
 
 ## Dữ liệu đường để tìm đường khi mất mạng
 
