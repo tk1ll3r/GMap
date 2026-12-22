@@ -24,7 +24,7 @@ final class MapProtocol: URLProtocol {
         c.urlCache = nil
         return URLSession(configuration: c)
     }()
-    private var task: URLSessionDataTask?
+    private var ask: URLSessionDataTask?
     private var stopped = false
 
     override class func canInit(with request: URLRequest) -> Bool { request.url.flatMap(MapResource.init) != nil }
@@ -42,11 +42,11 @@ final class MapProtocol: URLProtocol {
         if let stored { return answer(url, stored) }
         guard !Services.isOff else { return fall(back: resource, url, URLError(.notConnectedToInternet)) }
 
-        var ask = request
-        if resource == .planet { ask.timeoutInterval = 8 }
+        var question = request
+        if resource == .planet { question.timeoutInterval = 8 }
         // The client wants to hear from the thread it called on.
         let loop = CFRunLoopGetCurrent()
-        task = Self.network.dataTask(with: ask) { [weak self] data, response, error in
+        ask = Self.network.dataTask(with: question) { [weak self] data, response, error in
             CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) {
                 guard let self, !self.stopped else { return }
                 if error == nil, let response = response as? HTTPURLResponse, response.statusCode < 500 { self.pass(response, data ?? Data()) } else {
@@ -55,11 +55,11 @@ final class MapProtocol: URLProtocol {
             }
             CFRunLoopWakeUp(loop)
         }
-        task?.resume()
+        ask?.resume()
     }
     override func stopLoading() {
         stopped = true
-        task?.cancel()
+        ask?.cancel()
     }
 
     /// An old map is better than none.
