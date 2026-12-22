@@ -16,10 +16,14 @@ final class Settings: ObservableObject {
     @Published var calmRoads: Bool { didSet { store.set(calmRoads, forKey: "calmRoads") } }
     /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
     @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
+    /// nil: light by day, dark with the phone's dark mode.
+    @Published var mapStyle: MapStyle? { didSet { store.set(mapStyle?.rawValue, forKey: "mapStyle") } }
+    @Published var buildings: Bool { didSet { store.set(buildings, forKey: "buildings") } }
+    @Published var terrain: Bool { didSet { store.set(terrain, forKey: "terrain") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true])
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
         speedWarning = store.bool(forKey: "speedWarning")
@@ -29,6 +33,9 @@ final class Settings: ObservableObject {
         avoidFerries = store.bool(forKey: "avoidFerries")
         calmRoads = store.bool(forKey: "calmRoads")
         phoneNotices = store.bool(forKey: "phoneNotices")
+        mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
+        buildings = store.bool(forKey: "buildings")
+        terrain = store.bool(forKey: "terrain")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 

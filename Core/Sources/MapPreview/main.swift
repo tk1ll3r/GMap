@@ -8,7 +8,19 @@ import NavCore
 // Rides along the route and does what the phone does: plans, draws and sends the map. Writes
 // - NN.png and frames.json: the pictures the Band would hold and what it shows each second,
 // - script.js: the messages, for the demo build of the Band's app (scripts/band-demo.sh).
+//
+// MapPreview styles <out folder>
+//
+// Writes the iPhone's map styles as the app uses them, with everything switched on.
 let arguments = CommandLine.arguments
+if arguments.count == 3, arguments[1] == "styles" {
+    for style in MapStyle.allCases {
+        guard let json = style.bundled else { fatalError("no \(style.rawValue)") }
+        let to = URL(fileURLWithPath: arguments[2]).appendingPathComponent(style.rawValue + ".json")
+        try Data(style.adapted(json, buildings: true, terrain: true).utf8).write(to: to)
+    }
+    exit(0)
+}
 let folder = URL(fileURLWithPath: arguments[1]), out = URL(fileURLWithPath: arguments[3])
 func number(_ i: Int, _ fallback: Double) -> Double { arguments.count > i ? Double(arguments[i]) ?? fallback : fallback }
 let route = try Route.parse(Data(contentsOf: URL(fileURLWithPath: arguments[2])))[0]

@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import NavCore
+import UIKit
 
 final class LocationService: NSObject, CLLocationManagerDelegate {
     /// No fix for this long means the GPS has gone quiet.
@@ -95,6 +96,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateHeading h: CLHeading) {
+        // North is measured from the top of the screen, which is a side of the phone when it lies on its side.
+        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.interfaceOrientation }.first
+        let way: CLDeviceOrientation = screen == .landscapeRight ? .landscapeLeft : screen == .landscapeLeft ? .landscapeRight : .portrait
+        guard manager.headingOrientation == way else { manager.headingOrientation = way; return }
         guard h.headingAccuracy >= 0 else { return }
         onHeading(h.trueHeading >= 0 ? h.trueHeading : h.magneticHeading)
     }

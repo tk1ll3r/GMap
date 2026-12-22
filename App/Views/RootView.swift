@@ -3,52 +3,55 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.verticalSizeClass) private var height
     @State private var sheet: Sheet?
-    enum Sheet: String, Identifiable { case search, settings, band; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case search, settings, band, map; var id: String { rawValue } }
+    /// The phone lies on its side: cards on the left, the map stays free on the right.
+    private var wide: Bool { height == .compact }
+    private static let column = 340.0
 
     var body: some View {
         ZStack {
-            MapView().ignoresSafeArea()
-            VStack(spacing: 10) {
-                switch model.stage {
-                case .driving: DrivingTop()
-                case .choosing: EmptyView()
-                case .roaming:
-                    searchBar
-                    RoamingTop()
-                default: searchBar
-                }
-                Spacer()
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !model.isRiding, let camera = model.camera { CameraBadge(alert: camera) }
-                        Link("© OpenStreetMap, OpenMapTiles", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                            .font(.caption2).foregroundStyle(Color.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())
+            MapView(covered: UIEdgeInsets(top: 0, left: wide ? Self.column + 12 : 0, bottom: 0, right: 0)).ignoresSafeArea()
+            if wide {
+                HStack(spacing: 12) {
+                    VStack(spacing: 10) {
+                        top
+                        Spacer(minLength: 0)
+                        ViewThatFits(in: .vertical) {
+                            bottom
+                            ScrollView { bottom }
+                        }
                     }
+                    .frame(width: Self.column)
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Spacer(minLength: 0)
+                        sideButtons
+                        credit
+                    }
+                }
+                .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 10) {
+                    top
                     Spacer()
-                    sideButtons
-                }
-                switch model.stage {
-                case .browse:
-                    Button { model.startRoaming() } label: {
-                        Label("Chạy không có tuyến", systemImage: "speedometer").font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity).padding(.vertical, 12).background(.regularMaterial, in: Capsule())
+                    HStack(alignment: .bottom) {
+                        credit
+                        Spacer()
+                        sideButtons
                     }
-                    .foregroundStyle(Color.primary)
-                    LayerBar()
-                case .place(let p): PlaceCard(place: p)
-                case .choosing(let trip): RouteCard(trip: trip)
-                case .driving, .roaming: DrivingBottom()
+                    bottom
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
         .sheet(item: $sheet) { which in
             switch which {
             case .search: SearchView()
             case .settings: SettingsView()
+            case .map: MapOptionsView()
             case .band:
                 NavigationStack {
                     BandView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { sheet = nil } } }
@@ -63,6 +66,41 @@ struct RootView: View {
             Button("Thôi", role: .cancel) { model.forgetResume() }
         } message: { Text("Chuyến tới \(model.resumable?.destination.name ?? "") bị ngắt giữa chừng.") }
         .onChange(of: model.searchFor) { if $0 != nil { sheet = .search } }
+    }
+
+    @ViewBuilder private var top: some View {
+        switch model.stage {
+        case .driving: DrivingTop()
+        case .choosing: EmptyView()
+        case .roaming:
+            searchBar
+            RoamingTop()
+        default: searchBar
+        }
+    }
+    @ViewBuilder private var bottom: some View {
+        switch model.stage {
+        case .browse:
+            VStack(spacing: 10) {
+                Button { model.startRoaming() } label: {
+                    Label("Chạy không có tuyến", systemImage: "speedometer").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(.regularMaterial, in: Capsule())
+                }
+                .foregroundStyle(Color.primary)
+                LayerBar()
+            }
+        case .place(let p): PlaceCard(place: p)
+        case .choosing(let trip): RouteCard(trip: trip)
+        case .driving, .roaming: DrivingBottom()
+        }
+    }
+    private var credit: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !model.isRiding, let camera = model.camera { CameraBadge(alert: camera) }
+            Link("© OpenStreetMap, OpenMapTiles", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                .font(.caption2).foregroundStyle(Color.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())
+        }
     }
 
     private var searchBar: some View {
@@ -93,13 +131,14 @@ struct RootView: View {
     }
 
     private var sideButtons: some View {
-        Button {
-            model.following = true
-        } label: {
-            Image(systemName: model.following ? "location.fill" : "location")
-                .font(.title3).frame(width: 50, height: 50).background(.regularMaterial, in: Circle())
+        VStack(spacing: 10) {
+            if !model.isRiding { roundButton("square.3.layers.3d", "Kiểu bản đồ") { sheet = .map } }
+            roundButton(model.following ? "location.fill" : "location", "Về vị trí của tôi") { model.following = true }
         }
-        .accessibilityLabel("Về vị trí của tôi")
+    }
+    private func roundButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.title3).frame(width: 50, height: 50).background(.regularMaterial, in: Circle()) }
+            .accessibilityLabel(label)
     }
 }
 

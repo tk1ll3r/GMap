@@ -43,6 +43,7 @@ struct SettingsView: View {
                     LabeledContent("Trạm và camera", value: model.places.date)
                     Link("© OpenStreetMap contributors (ODbL)", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                     Text("Bản đồ: OpenFreeMap, OpenMapTiles. Tìm đường: Valhalla (FOSSGIS). Tìm địa điểm: Photon (komoot). Phông chữ trên vòng: Barlow (SIL OFL 1.1).").font(.footnote).foregroundStyle(.secondary)
+                    Text("Bóng địa hình: Terrain Tiles của Mapzen. SRTM, GMTED2010 và 3DEP: courtesy of the U.S. Geological Survey. ETOPO1: U.S. National Oceanic and Atmospheric Administration.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     Button { log = Journal.export().map(LogFile.init) } label: { Label("Chia sẻ nhật ký", systemImage: "square.and.arrow.up") }

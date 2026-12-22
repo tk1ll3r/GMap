@@ -133,6 +133,35 @@ final class RuleTests: XCTestCase {
         XCTAssertEqual(Say.distance(4), "10 mét")
         XCTAssertEqual(Say.distance(1240), "1,2 ki lô mét")
     }
+    func testMapStylesSpeakVietnamese() throws {
+        for style in MapStyle.allCases {
+            let raw = try XCTUnwrap(style.bundled, style.rawValue)
+            for (buildings, terrain) in [(true, true), (false, false)] {
+                let text = try style.adapted(raw, buildings: buildings, terrain: terrain)
+                XCTAssertFalse(text.contains("name_en"), style.rawValue)
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+                let layers = try XCTUnwrap(json["layers"] as? [[String: Any]]), sources = try XCTUnwrap(json["sources"] as? [String: Any])
+                let ids = layers.compactMap { $0["id"] as? String }
+                XCTAssertEqual(Set(ids).count, layers.count, "a style with a name twice does not load")
+                for layer in layers { if let source = layer["source"] as? String { XCTAssertNotNil(sources[source], source) } }
+                XCTAssertEqual(layers.contains { $0["type"] as? String == "fill-extrusion" }, buildings)
+                XCTAssertEqual(layers.contains { $0["type"] as? String == "hillshade" }, terrain)
+                XCTAssertEqual(sources["terrain"] != nil, terrain)
+                XCTAssertTrue(ids.contains("vietnam-seas"))
+                // Labels of other countries' claims are kept off the islands.
+                for layer in layers where layer["source-layer"] as? String == "place" {
+                    let filter = String(decoding: try JSONSerialization.data(withJSONObject: layer["filter"] ?? []), as: UTF8.self)
+                    XCTAssertTrue(filter.contains("within"), layer["id"] as? String ?? "")
+                }
+                // Houses stand on the streets, names float above the houses.
+                if buildings, let house = ids.firstIndex(of: "buildings-3d") {
+                    XCTAssertFalse(layers[(house + 1)...].contains { ["fill", "line"].contains($0["type"] as? String) }, style.rawValue)
+                }
+            }
+        }
+        XCTAssertThrowsError(try MapStyle.dark.adapted(Data("[]".utf8), buildings: true, terrain: true))
+        XCTAssertThrowsError(try MapStyle.dark.adapted(Data("<html>".utf8), buildings: true, terrain: true))
+    }
     func testOneSpellingOfStreetNames() {
         XCTAssertEqual(StreetName.clean("Đường Ðiện Biên Phủ"), "Điện Biên Phủ")
         XCTAssertEqual(StreetName.clean("Đường Lê Lợi"), "Lê Lợi")

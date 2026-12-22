@@ -21,6 +21,9 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO > test.log 2>&1 || code=$?
           grep -E 'error:|Test Case|Executed|\*\* ' test.log | sort -u
           xcrun xcresulttool export attachments --path ride.xcresult --output-path shots || true
+          # Films of failed tests weigh a hundred times as much as the pictures.
+          find shots -name '*.mp4' -delete
+          sips -Z 1311 shots/*.png > /dev/null || true
           exit $code
       - uses: actions/upload-artifact@v7
         if: always()

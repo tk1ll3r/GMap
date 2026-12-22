@@ -4,22 +4,32 @@ import SwiftUI
 
 extension Coord { var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) } }
 
+/// What decides how the map is drawn.
+struct MapChoice: Equatable {
+    var style: MapStyle, buildings: Bool, terrain: Bool
+}
+
 struct MapView: UIViewRepresentable {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var settings: Settings
     @Environment(\.colorScheme) private var scheme
+    /// Room taken by the cards, so that the rider is not drawn behind them.
+    var covered = UIEdgeInsets.zero
 
-    private static let light = URL(string: "https://tiles.openfreemap.org/styles/liberty")!
-    private static let dark = URL(string: "https://tiles.openfreemap.org/styles/dark")!
+    private var choice: MapChoice {
+        MapChoice(style: settings.mapStyle ?? (scheme == .dark ? .dark : .liberty), buildings: settings.buildings, terrain: settings.terrain)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(model) }
 
     func makeUIView(context: Context) -> MLNMapView {
-        let map = MLNMapView(frame: .zero, styleURL: scheme == .dark ? Self.dark : Self.light)
+        let map = MLNMapView(frame: .zero, styleJSON: StyleStore.style(choice))
+        context.coordinator.choice = choice
         map.delegate = context.coordinator
         map.setCenter(CLLocationCoordinate2D(latitude: 16.05, longitude: 107.5), zoomLevel: 4.6, animated: false)
         map.logoView.isHidden = true
-        map.compassViewPosition = .topLeft
-        map.compassViewMargins = CGPoint(x: 12, y: 130)
+        map.compassViewPosition = .topRight
+        map.automaticallyAdjustsContentInset = false
         // The credit stands on the screen itself, where no card can hide it.
         map.attributionButton.isHidden = true
         map.maximumPitch = 60
@@ -34,10 +44,15 @@ struct MapView: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MLNMapView, context: Context) {
-        let url = scheme == .dark ? Self.dark : Self.light
-        if map.styleURL != url {
+        if context.coordinator.choice != choice {
+            context.coordinator.choice = choice
             context.coordinator.styleChanging()
-            map.styleURL = url
+            map.styleJSON = StyleStore.style(choice)
+        }
+        if map.contentInset != covered || context.coordinator.covered == nil {
+            context.coordinator.covered = covered
+            map.setContentInset(covered, animated: false, completionHandler: nil)
+            map.compassViewMargins = CGPoint(x: 12, y: covered.left > 0 ? 12 : 130)
         }
         context.coordinator.update(map)
     }
@@ -45,6 +60,9 @@ struct MapView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, MLNMapViewDelegate {
         private let model: AppModel
+        var choice: MapChoice?
+        /// nil until the map has been told.
+        var covered: UIEdgeInsets? { didSet { framed = []; lastSight = nil } }
         private var drawnRoutes: [Route]?
         private var drawnChoice = -1
         private var drawnLayers: Set<PlaceKind>?
@@ -90,8 +108,11 @@ struct MapView: UIViewRepresentable {
             l.lineWidth = NSExpression(forConstantValue: width)
             l.lineCap = NSExpression(forConstantValue: "round")
             l.lineJoin = NSExpression(forConstantValue: "round")
-            style.addLayer(l)
+            // Over streets and houses, under the names.
+            if let roof { style.insertLayer(l, above: roof) } else { style.addLayer(l) }
+            roof = l
         }
+        private var roof: MLNStyleLayer?
         private func icon(_ symbol: String, _ colour: UIColor, size: CGFloat = 26) -> UIImage {
             let box = CGSize(width: size, height: size)
             return UIGraphicsImageRenderer(size: box).image { _ in
@@ -112,6 +133,7 @@ struct MapView: UIViewRepresentable {
             style.addLayer(l)
         }
         private func build(_ style: MLNStyle) {
+            roof = style.layers.last { !($0 is MLNSymbolStyleLayer) && !$0.identifier.hasPrefix("vietnam-") }
             line("others", source("others", style), .systemGray, 6, style)
             let chosen = source("chosen", style)
             line("chosen-edge", chosen, UIColor(red: 0.03, green: 0.32, blue: 0.75, alpha: 1), 10, style)
@@ -220,7 +242,9 @@ struct MapView: UIViewRepresentable {
                 let bounds = MLNCoordinateBounds(
                     sw: CLLocationCoordinate2D(latitude: c.map(\.lat).min()!, longitude: c.map(\.lon).min()!),
                     ne: CLLocationCoordinate2D(latitude: c.map(\.lat).max()!, longitude: c.map(\.lon).max()!))
-                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 330, right: 40), animated: true, completionHandler: nil)
+                let wide = (covered?.left ?? 0) > 0
+                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 90, left: 40, bottom: wide ? 30 : 330, right: 40),
+                                               animated: true, completionHandler: nil)
                 return
             }
             framed = []

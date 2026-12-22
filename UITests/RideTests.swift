@@ -102,6 +102,10 @@ final class RideTests: XCTestCase {
         XCUIDevice.shared.appearance = .dark
         meters = ride(route, from: meters, seconds: 8)
         shot("07 đang đi, nền tối")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        meters = ride(route, from: meters, seconds: 4)
+        shot("07b nằm ngang")
+        XCUIDevice.shared.orientation = .portrait
 
         // In the background the ride goes on: Dynamic Island, then the lock screen.
         XCUIDevice.shared.press(.home)
@@ -162,6 +166,16 @@ final class RideTests: XCTestCase {
 
     func testOtherScreens() {
         launch()
+        tap(app.buttons["Kiểu bản đồ"], "map styles")
+        Thread.sleep(forTimeInterval: 1)
+        shot("18 kiểu bản đồ")
+        tap(app.buttons["Xanh đêm"], "night blue")
+        tap(app.buttons["Xong"], "done")
+        Thread.sleep(forTimeInterval: 4)
+        shot("19 xanh đêm")
+        tap(app.buttons["Kiểu bản đồ"], "map styles")
+        tap(app.buttons["Tự động"], "automatic")
+        tap(app.buttons["Xong"], "done")
         tap(app.buttons["Cài đặt"], "settings")
         Thread.sleep(forTimeInterval: 1)
         shot("20 cài đặt")
