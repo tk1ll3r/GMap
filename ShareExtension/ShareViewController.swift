@@ -73,13 +73,25 @@ final class ShareViewController: UIViewController {
         return String(parts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
     }
 
-    /// An extension has no call of its own for this; the application sits at the end of its responder chain.
+    /// An extension has no call of its own for this. The application sits at the end of its responder chain,
+    /// and its method, which extensions may not name, is found at run time.
     private func open(_ url: URL) async -> Bool {
+        typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, @escaping @convention(block) (Bool) -> Void) -> Void
+        let name = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
-        while let current = responder {
-            if let app = current as? UIApplication { return await app.open(url) }
-            responder = current.next
+        while let current = responder, !(current is UIApplication) { responder = current.next }
+        guard let app = responder, app.responds(to: name), let method = app.method(for: name) else { return false }
+        let call = unsafeBitCast(method, to: Open.self)
+        return await withCheckedContinuation { done in
+            var answered = false
+            func answer(_ opened: Bool) {
+                guard !answered else { return }
+                answered = true
+                done.resume(returning: opened)
+            }
+            call(app, name, url as NSURL, NSDictionary()) { opened in DispatchQueue.main.async { answer(opened) } }
+            // No answer at all must not leave this screen standing.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer(false) }
         }
-        return false
     }
 }

@@ -52,8 +52,8 @@ struct MapView: UIViewRepresentable {
         private var drawnTrip: Trip??
         private var framed: [Route] = []
         private var located = false
-        private struct View: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let driving: Bool }
-        private var lastView: View?
+        private struct Sight: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let driving: Bool }
+        private var lastSight: Sight?
 
         init(_ model: AppModel) { self.model = model }
 
@@ -188,7 +188,7 @@ struct MapView: UIViewRepresentable {
             }
             let trip: Trip?
             switch model.stage {
-            case .browse: trip = nil
+            case .browse, .roaming: trip = nil
             case .place(let p): trip = Trip(to: p)
             case .choosing(let t), .driving(let t): trip = t
             }
@@ -224,14 +224,14 @@ struct MapView: UIViewRepresentable {
                 return
             }
             framed = []
-            guard model.following, let position else { lastView = nil; return }
+            guard model.following, let position else { lastSight = nil; return }
             let driving = model.isRiding
             // Faster means further ahead: 350 m high in traffic, 900 m on a highway.
             let altitude = driving ? 350 + min(model.kph, 100) * 5.5 : 1800
             // The compass may turn the arrow many times a second; the map itself stays.
-            let view = View(coord: position, altitude: altitude, heading: driving ? heading : 0, driving: driving)
-            guard view != lastView else { return }
-            lastView = view
+            let sight = Sight(coord: position, altitude: altitude, heading: driving ? heading : 0, driving: driving)
+            guard sight != lastSight else { return }
+            lastSight = sight
             let camera = MLNMapCamera(lookingAtCenter: position.cl, altitude: altitude, pitch: driving ? 50 : 0, heading: driving ? heading : 0)
             // Riders look ahead, so the arrow sits in the lower third.
             let inset = UIEdgeInsets(top: driving ? map.bounds.height * 0.35 : 0, left: 0, bottom: 0, right: 0)

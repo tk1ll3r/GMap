@@ -99,8 +99,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app.Share
         SKIP_INSTALL: true
-        # It opens the app through UIApplication, which the extension-only API leaves out.
-        APPLICATION_EXTENSION_API_ONLY: false
+        APPLICATION_EXTENSION_API_ONLY: true
   DuongDiUITests:
     type: bundle.ui-testing
     platform: iOS
