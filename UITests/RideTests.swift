@@ -34,11 +34,17 @@ final class RideTests: XCTestCase {
     }
     private func launch() {
         app.launch()
-        // A cold simulator takes its time to ask. The other test may have been asked already.
         let allow = springboard.buttons["Allow While Using App"]
-        if allow.waitForExistence(timeout: asked ? 2 : 30) { allow.tap() }
-        asked = true
-        // The app does not trust a position that is older than ten seconds.
+        // A simulator that has just started may lose the question. The app asks again when it comes back.
+        for _ in 0..<4 where !asked {
+            if allow.waitForExistence(timeout: 12) {
+                allow.tap()
+                asked = true
+            } else {
+                XCUIDevice.shared.press(.home)
+                app.activate()
+            }
+        }
         stand(home)
     }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }

@@ -112,6 +112,13 @@ final class AppModel: ObservableObject {
         }.store(in: &links)
     }
 
+    /// The app is on screen again.
+    func returned() {
+        location.askAgain()
+        // The rider may have copied roads by cable in the meantime.
+        Task { await roads.scan() }
+    }
+
     // MARK: Choosing a destination
 
     /// A link opened from another app or pasted into the search field.
@@ -193,7 +200,10 @@ final class AppModel: ObservableObject {
         routes = []
         loading = true
         // Without a position yet, the first fix starts the request.
-        guard let here = fix?.coord ?? trip.start?.coord else { work = nil; return }
+        guard let here = fix?.coord ?? trip.start?.coord else {
+            work = nil
+            return location.askAgain()
+        }
         work = Task {
             do {
                 let found = try await Services.routes(trip.points(from: here), vehicle: settings.vehicle, options: settings.routeOptions, alternates: 2)

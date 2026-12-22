@@ -157,7 +157,10 @@ final class BandManager: ObservableObject {
 
     private func startTimer() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        // Also while a finger scrolls a list.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
     private func tick() {
         let now = Date()

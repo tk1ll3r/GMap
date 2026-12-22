@@ -207,13 +207,17 @@ final class OfflineMaps: ObservableObject {
         }
         throw ServiceError.busy
     }
-    private nonisolated static func piece(_ place: VectorTile.Place, _ address: String) async throws -> (bytes: Int, names: PlaceIndex) {
+    /// Bytes on disk.
+    private nonisolated static func piece(_ place: VectorTile.Place, _ address: String, names file: URL) async throws -> Int {
         guard let url = TileStore.url(place, address) else { throw ServiceError.busy }
         let data = try await get(url)
-        let bytes = try OfflineFiles.store(data, as: .tile(place))
-        var names = PlaceIndex()
-        if place.zoom == MapCell.tileZoom { names.add(Bytes(data), at: place) }
-        return (bytes, names)
+        if place.zoom == MapCell.tileZoom {
+            var names = PlaceIndex()
+            names.add(Bytes(data), at: place)
+            // Before the tile: when this is cut off the tile comes again, and names that are there twice count once.
+            await OfflineNames.shared.append(names, to: file)
+        }
+        return try OfflineFiles.store(data, as: .tile(place))
     }
 
     /// true when the area is complete.
@@ -230,17 +234,16 @@ final class OfflineMaps: ObservableObject {
         download = Download(area: area.id, done: done, total: all)
         let names = OfflineFiles.names(area.id)
         var queue = missing.prefix(OfflineArea.mostTiles).makeIterator()
-        try await withThrowingTaskGroup(of: (bytes: Int, names: PlaceIndex).self) { group in
-            for _ in 0..<OfflineArea.mostAtOnce { if let place = queue.next() { group.addTask { try await Self.piece(place, address) } } }
+        try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 0..<OfflineArea.mostAtOnce { if let place = queue.next() { group.addTask { try await Self.piece(place, address, names: names) } } }
             while let piece = try await group.next() {
-                bytes += piece.bytes
+                bytes += piece
                 done += 1
-                await OfflineNames.shared.append(piece.names, to: names)
                 if shown.timeIntervalSinceNow < -0.3 {
                     shown = Date()
                     download?.done = done
                 }
-                if bytes < OfflineArea.mostBytes, let place = queue.next() { group.addTask { try await Self.piece(place, address) } }
+                if bytes < OfflineArea.mostBytes, let place = queue.next() { group.addTask { try await Self.piece(place, address, names: names) } }
             }
         }
         Journal.add(.app, "Tải bản đồ: \(done)/\(all) ô, \(bytes / 1000) KB")

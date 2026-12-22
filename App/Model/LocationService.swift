@@ -6,6 +6,8 @@ import UIKit
 final class LocationService: NSObject, CLLocationManagerDelegate {
     /// No fix for this long means the GPS has gone quiet.
     static let silence = 10.0
+    /// The first place may be a few minutes old: good enough to show the map and look for routes until the GPS is warm.
+    private static let firstMayBe = 300.0
 
     private let manager = CLLocationManager()
     private var filter = FixFilter()
@@ -16,6 +18,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private var lastFix = Date()
     private var lastRestart = Date.distantPast
     private var dropped = 0
+    private var located = false
 
     var onFix: (Fix) -> Void = { _ in }
     var onDenied: () -> Void = {}
@@ -32,8 +35,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.headingFilter = 4
     }
     func start() {
-        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } else { begin() }
+        if manager.authorizationStatus == .notDetermined { askAgain() } else { begin() }
     }
+    /// iOS takes the question away when the phone is locked or a call comes in, and does not bring it back by itself.
+    func askAgain() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } }
 
     /// Keeps GPS running with the screen off, only during a ride. Has to be called while the app is on screen.
     func setDriving(_ on: Bool) {
@@ -82,10 +87,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         begin()
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        for l in locations where abs(l.timestamp.timeIntervalSinceNow) < 10 {
+        let oldest = located || driving ? 10 : Self.firstMayBe
+        for l in locations where abs(l.timestamp.timeIntervalSinceNow) < oldest {
             let fix = Fix(coord: Coord(l.coordinate.latitude, l.coordinate.longitude), accuracy: l.horizontalAccuracy,
                           speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 ? l.course : nil, time: l.timestamp)
             guard filter.accept(fix) else { dropped += 1; continue }
+            located = true
             lastFix = Date()
             if driving {
                 Journal.add(.gps, String(format: "%.6f,%.6f ±%.0f v=%.1f c=%.0f bỏ=%d", fix.coord.lat, fix.coord.lon, fix.accuracy,

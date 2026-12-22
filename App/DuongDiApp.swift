@@ -15,8 +15,7 @@ struct DuongDiApp: App {
                 .environmentObject(model.settings)
                 .environmentObject(model.offline)
                 .environmentObject(model.roads)
-                // The rider may have copied roads by cable in the meantime.
-                .onChange(of: phase) { if $0 == .active { Task { await model.roads.scan() } } }
+                .onChange(of: phase) { if $0 == .active { model.returned() } }
                 .tint(.green)
                 .onOpenURL { url in
                     // duongdi://share?text=… comes from the share button; geo: links are read as they are.
