@@ -36,8 +36,18 @@ public struct MapFeed: Sendable {
     private var angle = 0
     /// How pictures are packed; not every page and perhaps not every Band takes the quicker way.
     private var isWide = true
+    /// See `MapWindow.tilt`.
+    public var tilt = 0
 
     public init() {}
+
+    /// The page shows something else for a while. It keeps its pictures.
+    public mutating func hide() {
+        frame = nil
+        shown = []
+        told = [:]
+        waitingSince = nil
+    }
 
     /// True once the page shows a map.
     public var isShowing: Bool { frame != nil }
@@ -165,7 +175,8 @@ public struct MapFeed: Sendable {
             if let along = rider.along, let route = route?.route {
                 coord = route.position(at: along + meters).0
             } else if meters > 0 { coord = Geo.move(coord, bearing: rider.heading, meters: meters) }
-            let heading = MapPlanner.heading(rider, route, later: meters)
+            // Up on the glass, which is not where the ride goes when everything lies across the wrist.
+            let heading = Geo.normalize(MapPlanner.heading(rider, route, later: meters) - Double(tilt))
             // A road that runs between two steps must not make the map waver.
             if Geo.headingGap(heading, Double(angle)) > Double(Self.step) * 0.7 { angle = Int((heading / Double(Self.step)).rounded()) * Self.step % 360 }
             let p = frame.point(coord) - SIMD2(Double(origin.x), Double(origin.y)) * Double(MapCell.side)

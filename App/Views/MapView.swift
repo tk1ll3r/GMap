@@ -8,6 +8,10 @@ extension Coord { var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitu
 struct MapChoice: Equatable {
     var style: MapStyle, buildings: Bool, terrain: Bool
 }
+extension Settings {
+    /// By itself the map is dark grey at night, like the rest of the app, and full of colour by day.
+    func style(_ scheme: ColorScheme) -> MapStyle { mapStyle ?? (scheme == .dark ? .grey : .liberty) }
+}
 
 struct MapView: UIViewRepresentable {
     @EnvironmentObject var model: AppModel
@@ -19,7 +23,7 @@ struct MapView: UIViewRepresentable {
     var compass = 12.0
 
     private var choice: MapChoice {
-        MapChoice(style: settings.mapStyle ?? (scheme == .dark ? .dark : .liberty), buildings: settings.buildings, terrain: settings.terrain)
+        MapChoice(style: settings.style(scheme), buildings: settings.buildings, terrain: settings.terrain)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(model) }
@@ -52,11 +56,13 @@ struct MapView: UIViewRepresentable {
             map.styleJSON = StyleStore.style(choice)
         }
         if map.contentInset != covered || context.coordinator.covered == nil {
+            let isFirst = context.coordinator.covered == nil
             context.coordinator.covered = covered
-            map.setContentInset(covered, animated: false, completionHandler: nil)
+            map.setContentInset(covered, animated: !isFirst, completionHandler: nil)
         }
         let margins = CGPoint(x: 12, y: compass)
         if map.compassViewMargins != margins { map.compassViewMargins = margins }
+        context.coordinator.isTilted = model.isRiding ? settings.tiltedRide : settings.tiltedMap
         context.coordinator.update(map)
     }
 
@@ -66,6 +72,7 @@ struct MapView: UIViewRepresentable {
         var choice: MapChoice?
         /// nil until the map has been told.
         var covered: UIEdgeInsets? { didSet { framed = []; lastSight = nil } }
+        var isTilted = false
         private var drawnRoutes: [Route]?
         private var drawnChoice = -1
         private var drawnLayers: Set<PlaceKind>?
@@ -73,8 +80,10 @@ struct MapView: UIViewRepresentable {
         private var drawnTrip: Trip??
         private var framed: [Route] = []
         private var located = false
-        private struct Sight: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let driving: Bool }
+        private struct Sight: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let pitch: Double; let driving: Bool }
         private var lastSight: Sight?
+        private var lastTilt = false
+        private var pitch: CGFloat { isTilted ? 50 : 0 }
 
         init(_ model: AppModel) { self.model = model }
 
@@ -244,6 +253,7 @@ struct MapView: UIViewRepresentable {
                 map.setCenter(c.cl, zoomLevel: max(map.zoomLevel, 15), animated: true)
                 return
             }
+            defer { lastTilt = isTilted }
             if case .choosing = model.stage, !model.routes.isEmpty {
                 guard framed != model.routes else { return }
                 framed = model.routes
@@ -252,22 +262,32 @@ struct MapView: UIViewRepresentable {
                     sw: CLLocationCoordinate2D(latitude: c.map(\.lat).min()!, longitude: c.map(\.lon).min()!),
                     ne: CLLocationCoordinate2D(latitude: c.map(\.lat).max()!, longitude: c.map(\.lon).max()!))
                 let wide = (covered?.left ?? 0) > 0
-                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 90, left: 40, bottom: wide ? 30 : 370, right: 40),
+                // The panel's own height is known to the map already.
+                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 80, left: 40, bottom: 30, right: 40),
                                                animated: true, completionHandler: nil)
                 return
             }
             framed = []
-            guard model.following, let position else { lastSight = nil; return }
+            guard model.following, let position else {
+                lastSight = nil
+                if lastTilt != isTilted {
+                    let camera = map.camera
+                    camera.pitch = pitch
+                    map.setCamera(camera, animated: true)
+                }
+                return
+            }
             let driving = model.isRiding
             // Faster means further ahead: 350 m high in traffic, 900 m on a highway.
             let altitude = driving ? 350 + min(model.kph, 100) * 5.5 : 1800
             // The compass may turn the arrow many times a second; the map itself stays.
-            let sight = Sight(coord: position, altitude: altitude, heading: driving ? heading : 0, driving: driving)
+            let sight = Sight(coord: position, altitude: altitude, heading: driving ? heading : 0, pitch: pitch, driving: driving)
             guard sight != lastSight else { return }
             lastSight = sight
-            let camera = MLNMapCamera(lookingAtCenter: position.cl, altitude: altitude, pitch: driving ? 50 : 0, heading: driving ? heading : 0)
-            // Riders look ahead, so the arrow sits in the lower third.
-            let inset = UIEdgeInsets(top: driving ? map.bounds.height * 0.35 : 0, left: 0, bottom: 0, right: 0)
+            let camera = MLNMapCamera(lookingAtCenter: position.cl, altitude: altitude, pitch: pitch, heading: driving ? heading : 0)
+            // Riders look ahead, so the arrow stands just above the panel.
+            let above = max(map.bounds.height - (covered?.bottom ?? 0) - 150, 0)
+            let inset = UIEdgeInsets(top: driving ? above : 0, left: 0, bottom: 0, right: 0)
             if !located {
                 located = true
                 map.setCamera(camera, animated: false)

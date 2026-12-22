@@ -67,8 +67,8 @@ final class MapNames: @unchecked Sendable {
         var taken: [(from: SIMD2<Float>, to: SIMD2<Float>, reach: Float)] = []
         var same: [String: [SIMD2<Float>]] = [:]
         for street in tile.streets where street.rank <= 4 && !alleys.contains(where: { street.name.hasPrefix($0) }) {
-            // The Band has 326 pixels to the inch: capitals of these stand 1.3 mm tall.
-            let size: Float = street.rank <= 2 ? 26 : 23.5
+            // The Band has 326 pixels to the inch: capitals of these stand 1.2 mm tall.
+            let size: Float = street.rank <= 2 ? 23.5 : 21.5
             guard let text = letters.write(street.name) else { continue }
             let half = text.reduce(0) { $0 + $1.advance } * size / 2, reach = size * Self.reach
             for part in street.parts {

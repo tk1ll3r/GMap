@@ -4,6 +4,22 @@ import XCTest
 @testable import BandMap
 
 final class FaceTests: XCTestCase {
+    func testTheMapOnlyNearTurns() {
+        var look = BandLook(), watch = FaceWatch()
+        func see(_ meters: Double?) -> [Bool] { watch.update(toNext: meters); return [watch.wantsMap(look), watch.wantsPictures(look)] }
+        XCTAssertEqual(see(5000), [true, true], "always, unless the rider wants it otherwise")
+        look.nearTurns = true
+        XCTAssertEqual(see(5000), [false, false])
+        XCTAssertEqual(see(900), [false, false], "between the two limits it stays as it is")
+        XCTAssertEqual(see(690), [false, true])
+        XCTAssertEqual(see(499), [true, true])
+        XCTAssertEqual(see(40), [true, true])
+        XCTAssertEqual(see(800), [true, true])
+        XCTAssertEqual(see(1200), [false, false])
+        XCTAssertEqual(see(nil), [true, true], "off the route")
+        look.map = false
+        XCTAssertEqual(see(100), [false, false])
+    }
     private var utc: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
@@ -27,18 +43,25 @@ final class FaceTests: XCTestCase {
         face.length = route.length
         face.kph = 29
         face.limit = 50
-        let f = face.fields(now: Date(timeIntervalSince1970: 0), calendar: utc)
+        let f = face.fields(on: .text, now: Date(timeIntervalSince1970: 0), calendar: utc)
         XCTAssertEqual(f["turn"], .text(p.next.turn.rawValue))
         XCTAssertEqual(f["dist"], .text(Say.short(p.toNext)))
         XCTAssertEqual(f["kph"], 29)
         XCTAssertEqual(f["limit"], 50)
-        XCTAssertEqual(f["note"], "")
-        XCTAssertEqual(f["foot"], .text("\(BandFace.clock(Date(timeIntervalSince1970: p.secondsLeft), utc)) · \(Say.short(p.left))"))
-        XCTAssertEqual(f["act"], .text(p.next.street.isEmpty ? p.next.turn.label : ""))
+        XCTAssertEqual(f["warn"], 0)
+        XCTAssertEqual(f["clock"], "00:00")
+        XCTAssertEqual(f["trip"], .text("\(Say.short(p.left)) · \(BandFace.clock(Date(timeIntervalSince1970: p.secondsLeft), utc))"))
+        XCTAssertEqual(f["street"], .text(p.next.street.isEmpty ? p.next.turn.label : p.next.street))
         // Standing still changes nothing, so nothing is sent.
         var wire = RideWire()
         XCTAssertNotNil(wire.update(f))
-        XCTAssertNil(wire.update(face.fields(now: Date(timeIntervalSince1970: 1), calendar: utc)))
+        XCTAssertNil(wire.update(face.fields(on: .text, now: Date(timeIntervalSince1970: 1), calendar: utc)))
+        // A step further on: a few words, not the places of everything.
+        face.kph = 31
+        let news = try XCTUnwrap(wire.update(face.fields(on: .text, now: Date(timeIntervalSince1970: 1), calendar: utc)))
+        XCTAssertLessThan(news.count, 80, String(decoding: news, as: UTF8.self))
+        let map = try XCTUnwrap(wire.update(face.fields(on: .map, now: Date(timeIntervalSince1970: 1), calendar: utc)))
+        XCTAssertLessThan(map.count, 900, "the change to the other face")
     }
     func testTheRiderChoosesWhatIsShown() throws {
         let route = try route()
@@ -51,35 +74,51 @@ final class FaceTests: XCTestCase {
         face.camera = 300
         face.limit = 50
         var look = BandLook()
-        look.shown = []
-        let bare = face.fields(look, calendar: utc)
+        look.onText = []
+        let bare = face.fields(look, on: .text, calendar: utc)
         XCTAssertEqual(bare["kph"], -1)
         XCTAssertEqual(bare["limit"], 0)
-        XCTAssertEqual(bare["cam"], "")
-        XCTAssertEqual(bare["street"], "")
-        XCTAssertEqual(bare["foot"], "")
-        XCTAssertEqual(bare["done"], -1)
-        XCTAssertEqual(bare["then"], "")
-        XCTAssertNotEqual(bare["act"], "", "without a street name the page says what the arrow means")
+        for key in ["cam", "street", "act", "trip", "then", "clock"] { XCTAssertEqual(bare[key], "", key) }
+        XCTAssertEqual(bare["fill"], .list([]))
         XCTAssertNotEqual(bare["dist"], "")
-        look.shown = Set(BandLook.Item.allCases)
-        // Four things at the foot of the page: two at a time.
-        let feet = [0.0, 5, 10].map { face.fields(look, now: Date(timeIntervalSince1970: $0), calendar: utc)["foot"] }
-        XCTAssertNotEqual(feet[0], feet[1])
-        XCTAssertEqual(feet[0], .text("00:00 · đến \(BandFace.clock(Date(timeIntervalSince1970: p.secondsLeft), utc))"))
-        XCTAssertEqual(feet[1], .text("\(Say.brief(p.secondsLeft)) · \(Say.short(p.left))"))
-        XCTAssertEqual(face.fields(look)["then"], .text(p.then?.turn.rawValue ?? ""))
+        // The other face keeps its own choice.
+        XCTAssertEqual(face.fields(look, on: .map, calendar: utc)["limit"], 50)
+        look.onText = [.action]
+        XCTAssertNotEqual(face.words(look, on: .text).street, "", "without a street name the page says what the arrow means")
+        look.onText = Set(BandLook.Item.allCases)
+        // Three things about the trip: two at a time.
+        let trips = [0.0, 5, 10].map { face.words(look, on: .text, now: Date(timeIntervalSince1970: $0), calendar: utc).trip }
+        XCTAssertEqual(trips[0], "\(Say.short(p.left)) · \(Say.brief(p.secondsLeft))")
+        XCTAssertEqual(trips[1], "\(Say.brief(p.secondsLeft)) · \(BandFace.clock(Date(timeIntervalSince1970: 5 + p.secondsLeft), utc))")
+        XCTAssertEqual(trips[2], trips[0])
+        XCTAssertEqual(face.words(look, on: .text).then, p.then?.turn.rawValue ?? "")
     }
     func testRidingWithoutARoute() {
         var face = BandFace()
         face.road = "Lê Lợi"
         face.kph = 31
-        XCTAssertEqual(face.fields()["street"], "Lê Lợi")
-        XCTAssertNil(face.fields()["turn"])
+        for side in BandLook.Face.allCases {
+            XCTAssertEqual(face.fields(on: side)["street"], "Lê Lợi")
+            XCTAssertEqual(face.fields(on: side)["turn"], "")
+        }
+        face.road = ""
+        XCTAssertEqual(face.words(BandLook(), on: .map).street, "Đang đi")
+    }
+    func testTheSpeedMayFollowTheSpeedometer() {
+        var look = BandLook(), face = BandFace()
+        look.trim = 3
+        XCTAssertEqual([0, 2, 3, 50].map(look.shown), [0, 0, 6, 53])
+        look.trim = -5
+        XCTAssertEqual([4, 50].map(look.shown), [0, 45])
+        face.kph = 50
+        XCTAssertEqual(face.words(look, on: .map).kph, 45)
     }
     func testOptionsSurviveNewVersions() throws {
         var look = BandLook()
-        look.shown = [.clock, .steps]
+        look.onText = [.clock, .steps]
+        look.onMap = []
+        look.wrist = .left
+        look.tune(.speed, on: .map, to: BandLook.Tune(x: 12, y: -40, size: 130))
         look.sharpness = .economy
         look.brightness = 60
         look.saving = .dim
@@ -91,6 +130,11 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(read.mark, .arrow)
         XCTAssertEqual(read.margin, 3)
         XCTAssertEqual(read.brightness, nil)
+        // Up to 1.0.4 there was one list for both faces. Who had not touched it gets the new ones.
+        let old = try JSONDecoder().decode(BandLook.self, from: Data(#"{"shown":["speed","clock"]}"#.utf8))
+        XCTAssertEqual([old.onText, old.onMap], [[.speed, .clock], [.speed, .clock]])
+        let untouched = try JSONDecoder().decode(BandLook.self, from: Data(#"{"shown":["bar","far","eta","camera","limit","speed","street"]}"#.utf8))
+        XCTAssertEqual(untouched, BandLook())
     }
 
     private func progress(_ route: Route, _ meters: Double) -> RideProgress? {
@@ -133,8 +177,10 @@ final class FaceTests: XCTestCase {
     func testWithoutAPosition() {
         var face = BandFace()
         face.problem = "Mất tín hiệu GPS"
-        XCTAssertEqual(face.fields()["note"], "Mất tín hiệu GPS")
-        XCTAssertNil(face.fields()["turn"])
+        for side in BandLook.Face.allCases {
+            XCTAssertEqual(face.fields(on: side)["street"], "Mất tín hiệu GPS")
+            XCTAssertEqual(face.fields(on: side)["warn"], 1)
+        }
     }
     func testBuzzes() {
         var look = BandLook()

@@ -3,15 +3,17 @@ import Foundation
 /// The looks of the iPhone's map. OpenFreeMap draws them; `adapted` gives them Vietnamese names, the islands of
 /// Hoàng Sa and Trường Sa, and what the rider has switched on.
 public enum MapStyle: String, CaseIterable, Codable, Sendable {
-    case liberty, bright, positron, dark, fiord
+    case liberty, bright, positron, grey, dark, fiord
 
     public enum Problem: Error { case notAStyle }
 
-    public var isDark: Bool { self == .dark || self == .fiord }
-    public var url: URL { URL(string: "https://tiles.openfreemap.org/styles/\(rawValue)")! }
+    public var isDark: Bool { [.grey, .dark, .fiord].contains(self) }
+    /// The style of OpenFreeMap it is made from. The grey one is Liberty in other colours.
+    public var base: String { self == .grey ? "liberty" : rawValue }
+    public var url: URL { URL(string: "https://tiles.openfreemap.org/styles/\(base)")! }
     /// The copy that comes with the app, for a first start without a network.
     public var bundled: Data? {
-        Bundle.module.url(forResource: rawValue, withExtension: "json", subdirectory: "styles").flatMap { try? Data(contentsOf: $0) }
+        Bundle.module.url(forResource: base, withExtension: "json", subdirectory: "styles").flatMap { try? Data(contentsOf: $0) }
     }
 
     /// `json`: the style as OpenFreeMap serves it.
@@ -25,7 +27,10 @@ public enum MapStyle: String, CaseIterable, Codable, Sendable {
             // Borders at sea are drawn as rings around the islands.
             if layers[i]["source-layer"] as? String == "boundary" { Self.narrow(&layers[i], ["!=", ["get", "maritime"], 1]) }
             if self == .dark { Self.lightUp(&layers[i]) }
+            if self == .grey { Self.fade(&layers[i]) }
         }
+        // Coloured relief for the view from high above.
+        if self == .grey { layers.removeAll { $0["type"] as? String == "raster" } }
 
         layers.removeAll { $0["type"] as? String == "fill-extrusion" }
         if buildings {
@@ -36,7 +41,7 @@ public enum MapStyle: String, CaseIterable, Codable, Sendable {
                     // Towers at their real height would hide the streets behind them.
                     "fill-extrusion-base": ["min", ["get", "render_min_height"], 30] as [Any],
                     "fill-extrusion-height": ["min", ["get", "render_height"], 30] as [Any],
-                    "fill-extrusion-color": isDark ? (self == .fiord ? "#4a5a78" : "#2a2f36") : "#ddd8d0", "fill-extrusion-opacity": 0.6,
+                    "fill-extrusion-color": houses, "fill-extrusion-opacity": self == .grey ? 0.85 : 0.6,
                 ] as [String: Any],
             ], at: Self.roof(layers))
         }
@@ -62,6 +67,45 @@ public enum MapStyle: String, CaseIterable, Codable, Sendable {
         style["layers"] = layers
         style["sources"] = sources
         return String(decoding: try JSONSerialization.data(withJSONObject: style, options: [.sortedKeys]), as: UTF8.self)
+    }
+
+    private var houses: String {
+        switch self {
+        case .grey: return "#8c8c8c"
+        case .dark: return "#2a2f36"
+        case .fiord: return "#4a5a78"
+        default: return "#ddd8d0"
+        }
+    }
+    /// Shades of grey that rest the eyes: pale houses, white names, streets with black edges.
+    private static func fade(_ layer: inout [String: Any]) {
+        guard let id = layer["id"] as? String, let type = layer["type"] as? String else { return }
+        let content = layer["source-layer"] as? String ?? ""
+        var paint = layer["paint"] as? [String: Any] ?? [:]
+        switch type {
+        case "background": paint["background-color"] = "#2e2e2e"
+        case "fill":
+            paint["fill-pattern"] = nil
+            paint["fill-outline-color"] = content == "building" ? "#5a5a5a" : nil
+            paint["fill-color"] = ["water": "#1c2833", "building": "#8c8c8c", "park": "#2c342e", "landcover": "#2c342e", "transportation": "#4c4c4c"][content] ?? "#343434"
+        case "line":
+            paint["line-color"] = content == "transportation" ? street(id) : ["waterway": "#1c2833", "boundary": "#777777"][content] ?? "#3d3d3d"
+        // The letters on road signs belong to the pictures under them.
+        case "symbol" where paint["text-color"] != nil && !id.contains("shield"):
+            paint["text-color"] = "#ffffff"
+            paint["text-halo-color"] = "#1a1a1a"
+            paint["text-halo-width"] = 1.5
+            paint["text-halo-blur"] = nil
+        default: break
+        }
+        layer["paint"] = paint
+    }
+    private static func street(_ id: String) -> String {
+        if id.hasSuffix("casing") { return "#0a0a0a" }
+        if id.contains("rail") { return "#474747" }
+        if id.contains("path") { return "#4d4d4d" }
+        if id.contains("motorway") || id.contains("trunk") { return "#858585" }
+        return id.contains("secondary") ? "#737373" : "#5f5f5f"
     }
 
     /// Above everything that is drawn as a surface or a line, below the first of the labels on top.

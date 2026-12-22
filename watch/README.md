@@ -4,7 +4,7 @@
 
 `watch/sign` chứa chứng chỉ ký, không nằm trong git. Band chỉ nhận bản cập nhật ký bằng đúng chứng chỉ cũ, nên hãy sao lưu thư mục này.
 
-`scripts/make_band_icons.py` vẽ lại mũi tên. Phông Barlow Semi Condensed theo giấy phép OFL (`src/common/OFL.txt`), đã cắt còn chữ Latin và chữ Việt.
+`scripts/make_band_icons.py` vẽ lại mũi tên. Phông Roboto theo giấy phép OFL (`src/common/OFL.txt`); `scripts/make_fonts.py` cắt còn chữ Latin và chữ Việt.
 
 `scripts/band-emu.sh` tải Band ảo của Xiaomi (khoảng 420 MB) và chạy nó trong container `band10`. File nằm ở `~/.cache/duongdi-emu`, chiếm khoảng 2,5 GB; xoá thư mục đó và container là sạch.
 

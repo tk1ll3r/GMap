@@ -16,7 +16,7 @@ struct DuongDiApp: App {
                 .environmentObject(model.offline)
                 .environmentObject(model.roads)
                 .onChange(of: phase) { if $0 == .active { model.returned() } }
-                .tint(.green)
+                .tint(.blue)
                 .onOpenURL { url in
                     // duongdi://share?text=… comes from the share button; geo: links are read as they are.
                     let shared = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "text" }?.value

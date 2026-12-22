@@ -4,6 +4,8 @@ import XCTest
 
 /// Uses the app like a rider would, in the simulator, and photographs every screen.
 /// Needs the network: map, search and routes are the real ones.
+///
+/// Letters are as large as on the phone this app is made for; `testByDay` looks at the usual size, on white.
 final class RideTests: XCTestCase {
     private static var wasAsked = false
     private var asked: Bool { get { Self.wasAsked } set { Self.wasAsked = newValue } }
@@ -17,7 +19,8 @@ final class RideTests: XCTestCase {
         stand(home)
     }
 
-    private func shot(_ name: String) {
+    private func shot(_ name: String, after seconds: TimeInterval = 0) {
+        if seconds > 0 { Thread.sleep(forTimeInterval: seconds) }
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways
@@ -32,7 +35,16 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: wait), "\(what) is missing")
         if element.exists { element.tap() }
     }
-    private func launch() {
+    /// A line or card, whose words go on with how things stand.
+    private func line(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    private func tab(_ name: String) { tap(app.tabBars.buttons[name], "tab \(name)") }
+    private func back() { app.navigationBars.buttons.firstMatch.tap() }
+    /// Down the page until the element can be touched.
+    private func scroll(to element: XCUIElement) { for _ in 0..<5 where !(element.exists && element.isHittable) { app.swipeUp() } }
+
+    private func launch(_ more: [String] = [], size: String = "XXXL", look: String = "dark") {
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-appearance", look] + more
         app.launch()
         let allow = springboard.buttons["Allow While Using App"]
         // A simulator that has just started may lose the question. The app asks again when it comes back.
@@ -47,7 +59,6 @@ final class RideTests: XCTestCase {
         }
         stand(home)
     }
-    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
 
     /// The road the app is most likely to take: the same question to the same server.
     private func road(to end: Coord) throws -> Route {
@@ -71,15 +82,16 @@ final class RideTests: XCTestCase {
         return meters
     }
 
+    private var search: XCUIElement { app.buttons["Tìm địa điểm hoặc địa chỉ"] }
     /// Opens the search, types and takes the first result that fits.
     private func find(_ words: String, _ part: String, pictures: Bool = false) {
-        tap(app.buttons["Bạn muốn đi đâu?"], "search bar")
+        tap(search, "search bar")
         choose(words, part, pictures: pictures)
     }
     private func choose(_ words: String, _ part: String, pictures: Bool = false) {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        if pictures { shot("02 tìm kiếm") }
+        if pictures { shot("02 tìm kiếm", after: 1) }
         field.typeText(words)
         // Until the answer comes, the list holds places of earlier rides, which may have the same name.
         Thread.sleep(forTimeInterval: 3)
@@ -94,31 +106,27 @@ final class RideTests: XCTestCase {
 
     func testARide() throws {
         launch()
-        Thread.sleep(forTimeInterval: 6)
-        shot("01 mở app")
+        shot("01 mở app", after: 6)
 
         find("Dinh Độc Lập", "Dinh Độc Lập", pictures: true)
         XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 3)
-        shot("04 địa điểm")
+        shot("04 địa điểm", after: 3)
         app.buttons["Chỉ đường"].tap()
         XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route")
-        Thread.sleep(forTimeInterval: 3)
-        shot("05 chọn tuyến")
+        shot("05 chọn tuyến", after: 3)
         app.buttons["Bắt đầu"].tap()
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride does not start")
 
         let route = try road(to: Coord(10.7770, 106.6953))
         var meters = ride(route, from: 0, seconds: 12)
         shot("06 đang đi")
-        // iOS closes the app in the middle of the ride: it has to offer to go on. Also a look at the dark side.
+        // iOS closes the app in the middle of the ride: it has to offer to go on.
         app.terminate()
-        app.launchArguments = ["-appearance", "dark"]
         app.launch()
         tap(app.buttons["Đi tiếp"], "offer to go on")
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 30), "the ride does not go on")
         meters = ride(route, from: meters, seconds: 8)
-        shot("07 đi tiếp, nền tối")
+        shot("07 đi tiếp")
         XCUIDevice.shared.orientation = .landscapeLeft
         meters = ride(route, from: meters, seconds: 4)
         shot("07b nằm ngang")
@@ -146,6 +154,8 @@ final class RideTests: XCTestCase {
         shot("10 lệch đường")
 
         end(picture: "11 hỏi kết thúc")
+        tap(app.buttons["Nơi đã lưu và gần đây"], "open the panel")
+        shot("11b khung mở", after: 1)
     }
     /// The question comes with a button of the same name as the one that asked it.
     private func end(picture: String? = nil) {
@@ -158,7 +168,7 @@ final class RideTests: XCTestCase {
         let answer = app.buttons.matching(identifier: "Kết thúc").allElementsBoundByIndex.first { abs($0.frame.midY - place.midY) > 20 }
         XCTAssertNotNil(answer, "no question")
         answer?.tap()
-        XCTAssertTrue(app.buttons["Bạn muốn đi đâu?"].waitForExistence(timeout: 10), "the ride does not end")
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the ride does not end")
     }
 
     func testATripWithAStop() {
@@ -169,12 +179,10 @@ final class RideTests: XCTestCase {
         tap(app.buttons["Thêm điểm dừng"], "add a stop")
         choose("Chợ Bến Thành", "Chợ Bến Thành")
         XCTAssertTrue(app.buttons["Tìm đường"].waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1)
-        shot("12 điểm dừng")
+        shot("12 điểm dừng", after: 1)
         app.buttons["Tìm đường"].tap()
         XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route through the stop")
-        Thread.sleep(forTimeInterval: 3)
-        shot("13 tuyến qua điểm dừng")
+        shot("13 tuyến qua điểm dừng", after: 3)
     }
 
     /// Stores the map along a route. Then, without a network, map, search and routes have to come from the phone.
@@ -182,13 +190,11 @@ final class RideTests: XCTestCase {
         // Every step needs the one before.
         continueAfterFailure = false
         let roads = try XCTUnwrap(Bundle(for: RideTests.self).path(forResource: "saigon", ofType: "tar"))
-        app.launchArguments = ["-roads", roads]
-        launch()
+        launch(["-roads", roads])
         find("Dinh Độc Lập", "Dinh Độc Lập")
         tap(app.buttons["Chỉ đường"], "directions")
         tap(app.buttons["Tải bản đồ dọc tuyến"], "download of the map", wait: 30)
-        Thread.sleep(forTimeInterval: 3)
-        shot("30 đang tải")
+        shot("30 đang tải", after: 3)
         XCTAssertTrue(text("Bản đồ dọc tuyến đã có trên máy").waitForExistence(timeout: 90), "the download does not end")
         shot("31 đã tải")
 
@@ -196,15 +202,13 @@ final class RideTests: XCTestCase {
         app.launchArguments += ["-pretendOffline", "YES"]
         app.launch()
         stand(home)
-        Thread.sleep(forTimeInterval: 5)
-        shot("32 mất mạng")
+        shot("32 mất mạng", after: 5)
         find("dinh doc lap", "Dinh Độc Lập")
         XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 5), "no place without a network")
         shot("33 tìm được nơi đến")
         tap(app.buttons["Chỉ đường"], "directions")
         XCTAssertTrue(text("Tìm trên máy").waitForExistence(timeout: 20), "no route without a network")
-        Thread.sleep(forTimeInterval: 2)
-        shot("34 tìm đường trên máy")
+        shot("34 tìm đường trên máy", after: 2)
         tap(app.buttons["Bắt đầu"], "start")
         let route = try road(to: Coord(10.7770, 106.6953))
         let meters = ride(route, from: 0, seconds: 10)
@@ -217,14 +221,11 @@ final class RideTests: XCTestCase {
         shot("36 tìm lại đường, không mạng")
         end()
 
-        tap(app.buttons["Cài đặt"], "settings")
-        app.swipeUp()
-        tap(app.buttons["Khi mất mạng"], "offline page")
-        Thread.sleep(forTimeInterval: 2)
-        shot("37 trang khi mất mạng")
+        tab("Cài đặt")
+        tap(line("Bản đồ offline"), "offline page")
+        shot("37 bản đồ offline", after: 2)
         tap(app.buttons["Thêm vùng"], "add an area")
-        Thread.sleep(forTimeInterval: 3)
-        shot("38 thêm vùng")
+        shot("38 thêm vùng", after: 3)
     }
 
     /// At 30 km/h without moving: along the chosen route, then along the one that comes with the app.
@@ -232,23 +233,26 @@ final class RideTests: XCTestCase {
         launch()
         find("Dinh Độc Lập", "Dinh Độc Lập")
         tap(app.buttons["Chỉ đường"], "directions")
-        tap(app.buttons["Chạy thử 30 km/h, không cần di chuyển"], "trial", wait: 30)
+        tap(app.buttons["Chạy thử 30 km/h"], "trial", wait: 30)
         XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the trial does not start")
-        Thread.sleep(forTimeInterval: 14)
-        shot("15 chạy thử")
+        shot("15 chạy thử", after: 14)
         end()
-        tap(app.buttons["Kết nối vòng tay"], "band")
-        app.swipeUp()
-        tap(app.buttons["Chạy thử 30 km/h"], "sample trial")
+        tab("Đồng hồ")
+        let trial = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Chạy thử 30 km/h'")).firstMatch
+        scroll(to: trial)
+        tap(trial, "sample trial")
         XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the sample trial does not start")
-        Thread.sleep(forTimeInterval: 10)
-        shot("16 chạy thử tuyến mẫu")
+        shot("16 chạy thử tuyến mẫu", after: 10)
         end()
     }
 
     func testRoaming() throws {
         launch()
-        tap(app.buttons["Chạy không có tuyến"], "roaming")
+        let roam = app.buttons["Chạy không có tuyến"]
+        XCTAssertTrue(roam.waitForExistence(timeout: 10), "roaming is missing")
+        // At the end of a row that goes sideways.
+        for _ in 0..<4 where !roam.isHittable { app.buttons["Trạm sạc"].swipeLeft() }
+        roam.tap()
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 5))
         let meters = ride(try road(to: Coord(10.7770, 106.6953)), from: 60, seconds: 14)
         XCTAssertGreaterThan(meters, 100)
@@ -256,40 +260,115 @@ final class RideTests: XCTestCase {
         end()
     }
 
+    /// The tab of the Band: with one that is there, then the first set-up as far as it goes without Bluetooth.
+    func testTheBand() {
+        launch(["-sampleBand", "4"])
+        tab("Đồng hồ")
+        shot("22 đồng hồ", after: 2)
+        app.swipeUp()
+        shot("22b đồng hồ, cuối trang", after: 1)
+        app.swipeDown()
+        app.swipeDown()
+
+        let look = app.buttons["Tuỳ chỉnh giao diện"]
+        scroll(to: look)
+        tap(look, "look of the Band")
+        shot("23 mặt vòng, bản đồ", after: 2)
+        for (i, name) in ["Bản đồ", "Cỡ & vị trí", "Thông tin", "Tốc độ", "Độ sáng", "Rung", "Tay đeo", "Tiết kiệm pin"].enumerated() {
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label != %@", name, name)).firstMatch
+            scroll(to: card)
+            tap(card, name)
+            if name == "Cỡ & vị trí" {
+                // The sign of the limit goes to the right, and stays chosen.
+                let glass = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Hình mặt vòng'")).firstMatch
+                XCTAssertTrue(glass.waitForExistence(timeout: 5), "no picture of the Band")
+                glass.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.16)).press(forDuration: 0.1, thenDragTo: glass.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3)))
+            }
+            shot("24\(Character(UnicodeScalar(97 + i)!)) \(name)", after: 1)
+            back()
+        }
+        app.swipeDown()
+        tap(app.buttons["Chữ"].firstMatch, "face without a map")
+        shot("25 mặt vòng, chữ", after: 1)
+        back()
+        for name in ["Ứng dụng", "Phần mềm"] {
+            scroll(to: line(name))
+            tap(line(name), name)
+            shot("26 \(name)", after: 1)
+            back()
+        }
+
+        app.terminate()
+        launch()
+        tab("Đồng hồ")
+        shot("27 chưa có vòng", after: 1)
+        tap(app.buttons["Nối vòng tay"], "set-up")
+        shot("27b ghép vòng", after: 1)
+        tap(app.buttons["Vòng đã ghép xong"], "paired")
+        shot("27c chọn thư mục", after: 1)
+        tap(app.buttons["Tôi đã có sẵn khoá"], "own key")
+        let field = app.secureTextFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no field for the key")
+        field.tap()
+        field.typeText(String(repeating: "0f", count: 16))
+        app.buttons["Lưu khoá"].tap()
+        shot("27d đóng Mi Fitness", after: 1)
+        tap(app.buttons["Đã đóng, nối vòng"], "connect")
+        shot("27e nối vòng", after: 4)
+        tap(app.buttons["Đóng"], "close")
+        shot("27f vòng chưa nối được", after: 1)
+        tap(app.buttons["Việc khác"], "more")
+        shot("27g việc khác", after: 1)
+        tap(app.buttons["Quên vòng này"], "forget")
+        tap(app.buttons["Quên vòng"], "forget, yes")
+        XCTAssertTrue(app.buttons["Nối vòng tay"].waitForExistence(timeout: 5), "the Band is not forgotten")
+    }
+
     func testOtherScreens() {
         launch()
+        tap(app.buttons["Trạm xăng"], "fuel")
+        shot("17 trạm xăng", after: 4)
+        tap(app.buttons["Thu gọn"], "close the panel")
         tap(app.buttons["Kiểu bản đồ"], "map styles")
-        Thread.sleep(forTimeInterval: 1)
-        shot("18 kiểu bản đồ")
+        shot("18 kiểu bản đồ", after: 1)
         tap(app.buttons["Xanh đêm"], "night blue")
         tap(app.buttons["Xong"], "done")
-        Thread.sleep(forTimeInterval: 4)
-        shot("19 xanh đêm")
+        shot("19 xanh đêm", after: 4)
         tap(app.buttons["Kiểu bản đồ"], "map styles")
         tap(app.buttons["Tự động"], "automatic")
         tap(app.buttons["Xong"], "done")
-        tap(app.buttons["Cài đặt"], "settings")
-        Thread.sleep(forTimeInterval: 1)
-        shot("20 cài đặt")
+        tap(app.buttons["Nhìn nghiêng"], "3D")
+        shot("19b nhìn nghiêng", after: 3)
+        tap(app.buttons["Nhìn nghiêng"], "flat")
+
+        tab("Cài đặt")
+        shot("20 cài đặt", after: 1)
         app.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
-        shot("21 cài đặt, cuối trang")
-        tap(app.buttons["Nguồn dữ liệu và giấy phép"], "credits")
-        Thread.sleep(forTimeInterval: 1)
-        shot("21b nguồn dữ liệu")
-        app.navigationBars.buttons.firstMatch.tap()
-        tap(app.buttons["Xong"], "done")
-        tap(app.buttons["Kết nối vòng tay"], "band")
-        Thread.sleep(forTimeInterval: 1)
-        shot("22 vòng tay")
-        app.swipeUp()
-        tap(app.buttons["Mặt vòng và rung"], "band options")
-        Thread.sleep(forTimeInterval: 3)
-        shot("23 mặt vòng")
-        for (i, what) in ["bản đồ", "rung", "pin"].enumerated() {
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 1)
-            shot("\(24 + i) mặt vòng, \(what)")
+        shot("20b cài đặt, cuối trang", after: 1)
+        app.swipeDown()
+        for (i, name) in ["Tuyến đường", "Giọng đọc", "Cảnh báo", "Camera của tôi", "Bản đồ và giao diện", "Thông báo", "Quyền truy cập", "Nguồn dữ liệu", "Nhật ký"].enumerated() {
+            scroll(to: line(name))
+            tap(line(name), name)
+            shot("21\(Character(UnicodeScalar(97 + i)!)) \(name)", after: 1)
+            back()
         }
+    }
+
+    /// White ground, letters of the usual size.
+    func testByDay() {
+        launch(["-sampleBand", "5"], size: "L", look: "light")
+        shot("40 dẫn đường, sáng", after: 6)
+        tab("Đồng hồ")
+        shot("41 đồng hồ, sáng", after: 1)
+        tap(app.buttons["Tuỳ chỉnh giao diện"], "look of the Band")
+        shot("42 mặt vòng, sáng", after: 1)
+        tab("Cài đặt")
+        shot("43 cài đặt, sáng", after: 1)
+        tab("Dẫn đường")
+        find("Dinh Độc Lập", "Dinh Độc Lập")
+        tap(app.buttons["Chỉ đường"], "directions")
+        tap(app.buttons["Chạy thử 30 km/h"], "trial", wait: 30)
+        shot("45 đang đi, sáng", after: 8)
+        end()
     }
 }

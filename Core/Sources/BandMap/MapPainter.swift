@@ -62,7 +62,7 @@ public struct MapPainter: Sendable {
         return String(hash, radix: 36)
     }
     /// Goes up when the drawing changes, so that the Band does not keep old pictures.
-    private static let version = 4
+    private static let version = 5
 
     /// Line width in pixels at zoom 16.6, nil for areas.
     private static func width(_ kind: VectorTile.Kind) -> Float? {

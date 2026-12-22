@@ -38,23 +38,29 @@ final class MapTests: XCTestCase {
     func testTheOutlineCoversTheGlassHoweverItIsTurned() {
         let frame = MapFrame(zoom: 166)
         var most = 0
-        for heading in stride(from: 0.0, to: 360, by: 5) {
-            for shift in [SIMD2(0.0, 0), SIMD2(70, 190), SIMD2(130, 30), SIMD2(200, 255)] {
-                let at = frame.point(center) + shift
-                let cells = Outline(at, heading: heading).cells(frame, turn: 0)
-                most = max(most, cells.count)
-                let h = heading * .pi / 180
-                for x in stride(from: 0.0, through: 212, by: 21.2) {
-                    for y in stride(from: 0.0, through: 520, by: 26) {
-                        // From the glass back to the map.
-                        let d = SIMD2(x, y) - MapPlanner.rider
-                        let p = (at + SIMD2(d.x * cos(h) - d.y * sin(h), d.x * sin(h) + d.y * cos(h))) / 256
-                        XCTAssertTrue(cells.contains(MapCell(frame: frame, column: Int(p.x.rounded(.down)), row: Int(p.y.rounded(.down)))), "\(heading) \(x) \(y)")
+        for wrist in BandLook.Wrist.allCases {
+            var look = BandLook()
+            look.wrist = wrist
+            let window = BandLayout.window(look, isRoute: true)
+            for heading in stride(from: 0.0, to: 360, by: 5) {
+                for shift in [SIMD2(0.0, 0), SIMD2(70, 190), SIMD2(130, 30), SIMD2(200, 255)] {
+                    let at = frame.point(center) + shift
+                    let cells = Set(Outline(at, heading: heading, window: window).cells(frame, turn: 0))
+                    most = max(most, cells.count)
+                    let h = heading * .pi / 180
+                    for x in stride(from: 0.0, through: 1, by: 0.1) {
+                        for y in stride(from: 0.0, through: 1, by: 0.05) {
+                            // From the glass back to the map.
+                            let d = window.origin + window.size * SIMD2(x, y) - window.rider
+                            let p = (at + SIMD2(d.x * cos(h) - d.y * sin(h), d.x * sin(h) + d.y * cos(h))) / 256
+                            XCTAssertTrue(cells.contains(MapCell(frame: frame, column: Int(p.x.rounded(.down)), row: Int(p.y.rounded(.down)))), "\(wrist) \(heading) \(x) \(y)")
+                        }
                     }
                 }
             }
         }
-        XCTAssertLessThanOrEqual(most, 9)
+        // The page keeps every visible picture unpacked, 260 KB each.
+        XCTAssertLessThanOrEqual(most, 8)
         // Not more than needed: straight up, the glass touches at most two columns and four rows.
         XCTAssertLessThanOrEqual(Outline(frame.point(center), heading: 0).cells(frame, turn: 0).count, 8)
     }
@@ -245,9 +251,9 @@ final class MapTests: XCTestCase {
                     for (s, e) in zip(line, line.dropFirst()) { off = min(off, far(p, s, e)) }
                 }
             }
-            // Letters of 23.5 pixels reach 14 to each side, the route 8.5.
-            XCTAssertGreaterThan(apart, 28.2, "\(frame)")
-            XCTAssertGreaterThan(off, 22.6, "\(frame)")
+            // Letters of 21.5 pixels reach 13 to each side, the route 8.5.
+            XCTAssertGreaterThan(apart, 25.8, "\(frame)")
+            XCTAssertGreaterThan(off, 21.4, "\(frame)")
         }
         // Nothing to write on: no names, and no trouble.
         XCTAssertTrue(MapNames.place(try XCTUnwrap(VectorTile([])), place, MapFrame(zoom: 166), nil).isEmpty)

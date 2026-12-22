@@ -60,8 +60,6 @@ public struct MapPlan: Equatable, Sendable {
 
 /// Looks ahead along the ride and lists the pictures it will need.
 public struct MapPlanner: Sendable {
-    /// The Band's glass, and where on it the rider sits.
-    public static let glass = SIMD2(212.0, 520.0), rider = SIMD2(106.0, 371.0)
     /// Pictures of one plan. The page keeps more than these on file.
     static let most = 24
     /// Pixels between two looks along the way, and how far to look.
@@ -77,7 +75,11 @@ public struct MapPlanner: Sendable {
 
     private var zoom: MapZoom
     private var turn: Int?
-    public init(_ look: BandLook = BandLook()) { zoom = MapZoom(look.zoom, isAutomatic: look.autoZoom) }
+    private let window: MapWindow
+    public init(_ look: BandLook = BandLook(), window: MapWindow = .standard) {
+        zoom = MapZoom(look.zoom, isAutomatic: look.autoZoom)
+        self.window = window
+    }
 
     /// `looking`: where the rider has pulled the map to with a finger.
     public mutating func plan(_ rider: MapRider, route: MapRoute?, looking: MapSpot? = nil) -> MapPlan {
@@ -88,8 +90,11 @@ public struct MapPlanner: Sendable {
         let turn = Self.turn(self.turn, rider, route, here)
         self.turn = turn
 
-        let glass = Outline(here.at, heading: here.heading).cells(frame, turn: turn)
-        let now = looking.map { Outline(frame.point($0.flat), heading: $0.heading, room: Self.grasp).cells(frame, turn: turn) } ?? glass
+        let window = window, tilt = Double(window.tilt)
+        func outline(_ at: SIMD2<Double>, _ heading: Double, room: Double = 0) -> Outline { Outline(at, heading: heading - tilt, window: window, room: room) }
+        let glass = outline(here.at, here.heading).cells(frame, turn: turn)
+        // The page speaks of the glass itself, turned or not.
+        let now = looking.map { Outline(frame.point($0.flat), heading: $0.heading, window: window, room: Self.grasp).cells(frame, turn: turn) } ?? glass
         var soon: [MapCell] = [], seen = Set(now), places = Set(now.map(\.place))
         /// The same places with their names the other way round. They can wait a little.
         var renamed: [MapCell] = []
@@ -100,7 +105,7 @@ public struct MapPlanner: Sendable {
         }
         add(glass)
         // On a route the map follows the road; without one it follows the compass and the GPS, which waver.
-        if rider.along == nil { for sway in [-Self.sway, Self.sway] { add(Outline(here.at, heading: here.heading + sway).cells(frame, turn: turn)) } }
+        if rider.along == nil { for sway in [-Self.sway, Self.sway] { add(outline(here.at, here.heading + sway).cells(frame, turn: turn)) } }
         let first = max(rider.speed * Self.ahead / pixel, Self.margin)
         var last = (look: here, turn: turn), isNear = true
         for look in looks.dropFirst() where now.count + soon.count < Self.most {
@@ -109,14 +114,14 @@ public struct MapPlanner: Sendable {
                 soon += renamed
                 renamed = []
                 // A stop may be long. What lies around it is worth more than what lies far ahead.
-                if rider.speed < 1 { add(Outline(here.at, heading: here.heading, room: Self.margin).cells(frame, turn: turn)) }
+                if rider.speed < 1 { add(outline(here.at, here.heading, room: Self.margin).cells(frame, turn: turn)) }
             }
             // Through a bend the glass sweeps over pictures that are neither on it before nor after.
             let bend = Geo.normalize(look.heading - last.look.heading + 180) - 180, parts = max(Int((abs(bend) / 12).rounded(.up)), 1)
             let turn = Self.turn(last.turn, rider, route, look)
             for part in 1...parts {
                 let f = Double(part) / Double(parts)
-                add(Outline(last.look.at + (look.at - last.look.at) * f, heading: last.look.heading + bend * f).cells(frame, turn: turn))
+                add(outline(last.look.at + (look.at - last.look.at) * f, last.look.heading + bend * f).cells(frame, turn: turn))
             }
             last = (look, turn)
         }

@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, QUICK, RIDER, SLOW, assign, hang, latest, mark, plain, spin, stale, surplus, swing, turned, wide } from '../src/common/map.js'
+import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, QUICK, SLOW, assign, hang, latest, mark, plain, spin, stale, surplus, swing, turned, wide } from '../src/common/map.js'
 
 // Where a point of a turned picture lands: the Band turns it around its top left corner.
 const land = (style, x, y) => {
   const a = -parseInt(JSON.parse(style.transform).rotate), p = turned(x, y, a)
   return { x: parseInt(style.left) + p.x, y: parseInt(style.top) + p.y }
 }
+const RIDER = { x: 106, y: 329, tilt: 0 }
 const near = (a, b, by = 1) => assert.ok(Math.abs(a.x - b.x) <= by && Math.abs(a.y - b.y) <= by, `${JSON.stringify(a)} is not ${JSON.stringify(b)}`)
 
 const sample = (size) => Uint8Array.from({ length: size }, (_, i) => (i * i * 37 + (i >> 3)) & 255)
@@ -100,11 +101,15 @@ test('hangs the pictures anew after a turn and before the edge of the sheet', ()
 })
 test('the mark stays under the rider and turns around its middle', () => {
   const ride = { x: 500, y: 500, a: 90 }
-  assert.deepEqual(mark(ride, ride), spin(RIDER.x - MARK, RIDER.y - MARK, 0))
+  assert.deepEqual(mark(ride, ride, RIDER), spin(RIDER.x - MARK, RIDER.y - MARK, 0))
   // The map pulled away: 100 to the north of the rider, who rides east and is now 100 below.
-  const style = mark(ride, { x: 500, y: 400, a: 0 })
+  const style = mark(ride, { x: 500, y: 400, a: 0 }, RIDER)
   assert.equal(JSON.parse(style.transform).rotate, '90deg')
   near(land(style, MARK, MARK), { x: RIDER.x, y: RIDER.y + 100 })
+  // Across the wrist the map is turned already; the mark has to follow.
+  const across = mark(ride, ride, { x: 62, y: 338, tilt: 90 })
+  assert.equal(JSON.parse(across.transform).rotate, '90deg')
+  near(land(across, MARK, MARK), { x: 62, y: 338 })
 })
 test('a finger pulls the map, and it comes back', () => {
   const f = new Finger(), ride = { x: 100, y: 200, a: 90 }
@@ -138,12 +143,12 @@ test('moves as often as the Band can draw, slower and quicker', () => {
   pace.clear()
   assert.ok(!pace.beat(1e6))
   for (let i = 0; i < 5; i++) pace.drew(200)
-  assert.equal(pace.wait, 260)
+  assert.equal(pace.wait, 200)
   // One slow drawing changes nothing, a quicker Band does.
   assert.ok(!pace.drew(900))
-  assert.equal(pace.wait, 260)
-  for (let i = 0; i < 5; i++) pace.drew(70)
-  assert.equal(pace.wait, 91)
+  assert.equal(pace.wait, 200)
+  for (let i = 0; i < 5; i++) pace.drew(95)
+  assert.equal(pace.wait, 95)
   for (let i = 0; i < 5; i++) pace.drew(10)
   assert.equal(pace.wait, QUICK)
   for (let i = 0; i < 5; i++) pace.drew(2000)

@@ -22,12 +22,15 @@ final class Settings: ObservableObject {
     @Published var mapStyle: MapStyle? { didSet { store.set(mapStyle?.rawValue, forKey: "mapStyle") } }
     @Published var buildings: Bool { didSet { store.set(buildings, forKey: "buildings") } }
     @Published var terrain: Bool { didSet { store.set(terrain, forKey: "terrain") } }
+    /// The map seen at a slant: while riding, and at other times.
+    @Published var tiltedRide: Bool { didSet { store.set(tiltedRide, forKey: "tiltedRide") } }
+    @Published var tiltedMap: Bool { didSet { store.set(tiltedMap, forKey: "tiltedMap") } }
     /// Routes from the roads on this phone even when there is a network.
     @Published var ownRoads: Bool { didSet { store.set(ownRoads, forKey: "ownRoads") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true])
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
         speedWarning = store.bool(forKey: "speedWarning")
@@ -37,10 +40,12 @@ final class Settings: ObservableObject {
         avoidFerries = store.bool(forKey: "avoidFerries")
         calmRoads = store.bool(forKey: "calmRoads")
         phoneNotices = store.bool(forKey: "phoneNotices")
-        appearance = store.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        appearance = store.string(forKey: "appearance").flatMap(Appearance.init) ?? .dark
         mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
         buildings = store.bool(forKey: "buildings")
         terrain = store.bool(forKey: "terrain")
+        tiltedRide = store.bool(forKey: "tiltedRide")
+        tiltedMap = store.bool(forKey: "tiltedMap")
         ownRoads = store.bool(forKey: "ownRoads")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }

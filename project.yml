@@ -21,6 +21,7 @@ targets:
       - path: Shared
       # The preview of the Band's face uses the Band app's own pictures and letters.
       - { path: watch/src/common/turn, type: folder, buildPhase: resources }
+      - { path: watch/src/common/large, type: folder, buildPhase: resources }
       - { path: watch/src/common/mark, type: folder, buildPhase: resources }
       - { path: watch/src/common/bold.ttf, buildPhase: resources }
       - { path: watch/src/common/text.ttf, buildPhase: resources }
@@ -127,8 +128,8 @@ targets:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.4"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "6"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 schemes:

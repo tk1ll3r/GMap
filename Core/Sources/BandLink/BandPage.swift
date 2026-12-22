@@ -11,6 +11,11 @@ public struct BandPage: Equatable, Sendable {
     private var registered = false
     private var registering = false
     private var leftByRider = false
+    private var leftAt = Date.distantPast
+    /// Moves in a row at riding speed since the rider left.
+    private var moves = 0
+    /// Seconds the rider gets for something else on the Band.
+    private static let pause = 8.0
     private var launchedAt = Date.distantPast
     private var heardAt = Date.distantPast
     private var asked = 0
@@ -60,7 +65,17 @@ public struct BandPage: Equatable, Sendable {
     /// The rider closed the page or the glass went dark. It comes back for the next turn.
     public mutating func left(_ now: Date) {
         isOpen = false
-        if isClosing { againAt = now.addingTimeInterval(Self.rest) } else { leftByRider = true }
+        if isClosing { againAt = now.addingTimeInterval(Self.rest) } else {
+            leftByRider = true
+            leftAt = now
+            moves = 0
+        }
+    }
+    /// The ride goes on after the rider has looked at something else, at a red light say: the page comes back. `speed`: metres per second.
+    public mutating func rides(_ now: Date, speed: Double) -> Step? {
+        moves = speed >= 1.5 ? moves + 1 : 0
+        guard moves >= 2, now.timeIntervalSince(leftAt) >= Self.pause else { return nil }
+        return needed(now)
     }
     /// A turn is coming up: worth opening the page again.
     public mutating func needed(_ now: Date) -> Step? {

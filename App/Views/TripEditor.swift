@@ -26,7 +26,7 @@ struct TripEditor: View {
                 Section("Điểm đi") { row(trip.start?.name ?? "Vị trí của tôi", trip.start?.address ?? "", "location.fill", .blue) { choosing = .start } }
                 Section {
                     ForEach(trip.stops) { stop in
-                        label(stop.name, stop.address, "mappin.circle.fill", .orange)
+                        label(stop.name, stop.address, "mappin", .orange)
                     }
                     .onMove { trip.stops.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { trip.stops.remove(atOffsets: $0) }
@@ -36,7 +36,7 @@ struct TripEditor: View {
                 } header: { Text("Điểm dừng") } footer: {
                     Text(trip.stops.isEmpty ? "Tối đa \(Trip.maxStops) điểm. Tuyến đi qua từng điểm theo thứ tự." : "Kéo để đổi thứ tự.")
                 }
-                Section("Nơi đến") { row(trip.destination.name, trip.destination.address, "flag.checkered", .green) { choosing = .destination } }
+                Section("Nơi đến") { row(trip.destination.name, trip.destination.address, "flag.checkered", .red) { choosing = .destination } }
             }
             .environment(\.editMode, .constant(trip.stops.isEmpty ? .inactive : .active))
             .navigationTitle("Sửa chuyến đi").navigationBarTitleDisplayMode(.inline)
@@ -61,7 +61,7 @@ struct TripEditor: View {
     }
     private func label(_ name: String, _ address: String, _ symbol: String, _ colour: Color) -> some View {
         HStack {
-            Image(systemName: symbol).foregroundStyle(colour).frame(width: 28)
+            Badge(symbol: symbol, colour: colour, size: 34)
             VStack(alignment: .leading) {
                 Text(name).foregroundStyle(Color.primary).lineLimit(1)
                 if !address.isEmpty { Text(address).font(.footnote).foregroundStyle(Color.secondary).lineLimit(1) }

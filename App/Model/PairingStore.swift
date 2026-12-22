@@ -6,62 +6,78 @@ import SQLite3
 /// The pairing keys: read afresh from the Mi Fitness folder at every connection, with the last one
 /// that worked kept in the Keychain.
 enum PairingStore {
-    private static let bookmarkKey = "miFitnessFolder"
+    private static let bookmarkKey = "miFitnessFolder", chosenKey = "bandChosen"
 
     static var hasKey: Bool { Keychain.load() != nil || isLinked }
     static var isLinked: Bool { UserDefaults.standard.data(forKey: bookmarkKey) != nil }
 
-    /// Every key that may fit, the one that worked last time first. Touches files: call it off the main queue.
+    /// The watch the user has chosen among those of Mi Fitness, by `PairedWatch.id`.
+    static var chosen: String? {
+        get { UserDefaults.standard.string(forKey: chosenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: chosenKey) }
+    }
+
+    /// Every key that may fit: of the chosen watch, then the one that worked last time, then the others.
+    /// Touches files: call it off the main queue.
     static func keys() -> [Bytes] {
-        var found = Keychain.load().map { [Bytes($0)] } ?? []
-        for key in linkedKeys() where !found.contains(key) { found.append(key) }
+        let linked = linked()
+        var found: [Bytes] = []
+        func add(_ key: Bytes?) { if let key, !found.contains(key) { found.append(key) } }
+        add(linked.watches.first { $0.id == chosen }?.key)
+        add(Keychain.load().map { Bytes($0) })
+        linked.keys.forEach(add)
         return found
     }
+    /// The watches Mi Fitness knows. Touches files.
+    static func watches() -> [PairedWatch] { linked().watches }
     static func remember(_ key: Bytes) { if Keychain.load() != Data(key) { _ = Keychain.save(Data(key)) } }
     static func save(text: String) -> Bool { PairingKey.parse(text).map { Keychain.save(Data($0)) } ?? false }
     static func forget() {
         Keychain.delete()
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        chosen = nil
     }
 
     /// Remembers the folder when it holds a key.
     static func link(_ folder: URL) -> Bool {
         let open = folder.startAccessingSecurityScopedResource()
         defer { if open { folder.stopAccessingSecurityScopedResource() } }
-        guard !MiFitness.keys(in: folder).isEmpty, let bookmark = try? folder.bookmarkData() else { return false }
+        guard !MiFitness.keys(MiFitness.records(in: folder)).isEmpty, let bookmark = try? folder.bookmarkData() else { return false }
         UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
         // Pairing again makes a new key, so the old one must not come first any more.
         Keychain.delete()
         return true
     }
-    private static func linkedKeys() -> [Bytes] {
-        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return [] }
+    private static func linked() -> (keys: [Bytes], watches: [PairedWatch]) {
+        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return ([], []) }
         var stale = false
         guard let folder = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
             Journal.add(.band, "Thư mục Mi Fitness không mở được nữa")
-            return []
+            return ([], [])
         }
         let open = folder.startAccessingSecurityScopedResource()
         defer { if open { folder.stopAccessingSecurityScopedResource() } }
         if stale, let fresh = try? folder.bookmarkData() { UserDefaults.standard.set(fresh, forKey: bookmarkKey) }
-        let keys = MiFitness.keys(in: folder)
-        Journal.add(.band, "Đọc thư mục Mi Fitness: \(keys.count) khoá")
-        return keys
+        let records = MiFitness.records(in: folder), keys = MiFitness.keys(records), watches = MiFitness.watches(records)
+        Journal.add(.band, "Đọc thư mục Mi Fitness: \(keys.count) khoá, \(watches.count) đồng hồ")
+        return (keys, watches)
     }
 }
 
 /// Mi Fitness keeps the devices of each account in a small cache database that shows in the Files app.
 /// Read only, and on a copy: the app may be writing to it.
 enum MiFitness {
-    static func keys(in folder: URL) -> [Bytes] {
+    static func records(in folder: URL) -> [Data] { stores(in: folder).flatMap(records(of:)) }
+    static func keys(_ records: [Data]) -> [Bytes] {
         var found: [Bytes] = []
-        for store in stores(in: folder) {
-            for record in records(in: store) {
-                for text in PairingKey.candidates(in: record) {
-                    if let key = PairingKey.parse(text), !found.contains(key) { found.append(key) }
-                }
-            }
+        for text in records.flatMap(PairingKey.candidates(in:)) {
+            if let key = PairingKey.parse(text), !found.contains(key) { found.append(key) }
         }
+        return found
+    }
+    static func watches(_ records: [Data]) -> [PairedWatch] {
+        var found: [PairedWatch] = []
+        for watch in records.flatMap(PairedWatch.list(in:)) where !found.contains(where: { $0.id == watch.id }) { found.append(watch) }
         return found
     }
 
@@ -78,7 +94,7 @@ enum MiFitness {
         return []
     }
 
-    private static func records(in store: URL) -> [Data] {
+    private static func records(of store: URL) -> [Data] {
         let files = FileManager.default
         let copy = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: copy) }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DIM, Light } from '../src/common/light.js'
-import { apply, blank, choices, heights, open, pulses } from '../src/common/ride.js'
+import { apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
 
 const say = (t, p) => apply(open(JSON.stringify(p ? { t, n: 1, p } : { t, n: 1 })))
 
@@ -25,23 +25,45 @@ test('a ride starts clean and takes only the fields that changed', () => {
 test('the same ride goes on where it was, another one starts clean', () => {
   const again = apply(open({ t: 'SESSION_STARTED', p: { id: '7' } }), '7').set
   assert.deepEqual(again, { phase: 'ride', ride: '7' })
-  assert.equal(apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7').set.mapped, false)
+  const other = apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7')
+  assert.deepEqual(other.set.b, {})
+  assert.equal(other.spot, null)
 })
 test('choices outlast the ride', () => {
   const state = Object.assign(blank(), choices())
-  Object.assign(state, say('SETTINGS_UPDATE', { mark: 'bike', scroll: 0, light: 60, rest: 1 }).set)
+  const settled = say('SETTINGS_UPDATE', { mark: 'bike', light: 60, rest: 1 })
+  assert.equal(settled.answer, 'SETTINGS_ACK')
+  Object.assign(state, settled.set)
   Object.assign(state, say('SESSION_STARTED', { id: '9' }).set)
   assert.equal(state.mark, 'bike')
   assert.equal(state.light, 60)
 })
-test('what is left out takes no room', () => {
-  const full = { turn: 'left', street: 'Lê Lợi', act: 'Rẽ trái', then: 'right', kph: 30, limit: 50, foot: '14:32', done: 40 }
-  const most = heights(full)
-  assert.ok(most.above + most.below < 330, 'some map must remain')
-  assert.ok(520 - most.below >= 395, 'the rider stays free')
-  assert.equal(heights({ ...full, then: '', act: '' }).above, 136)
-  assert.equal(heights({ ...full, foot: '', kph: -1, limit: 0, done: 40 }).below, 0)
-  assert.ok(heights({ ...full, kph: -1, limit: 0 }).below < 70)
+test('turns the numbers of the phone into styles', () => {
+  assert.deepEqual(place([12, 47, 60, 60, 0, 30, 7]), {
+    left: '12px', top: '47px', width: '60px', height: '60px', transform: '{"rotate":"0deg"}', borderRadius: '30px', borderWidth: '7px'
+  })
+  const word = place([188, 86, 128, 44, 37, 0, 0, 90])
+  assert.equal(word.fontSize, '37px')
+  assert.equal(word.lineHeight, '44px')
+  assert.equal(word.transform, '{"rotate":"90deg"}')
+  assert.equal(place([0, 0, 164, 46, 20], true).lineHeight, '23px')
+})
+test('each face comes with its words and places at once', () => {
+  const box = { clock: [52, 1, 108, 31, 26], street: [24, 432, 164, 46, 20], win: [0, 0, 212, 413], at: [106, 329], two: 1 }
+  const { set, spot } = say('NAVIGATION_UPDATE', { clock: '00:39', box, fill: [61, 496, 36, 4, 0, 2] })
+  assert.equal(set.clock, '00:39')
+  assert.equal(set.box, undefined)
+  assert.deepEqual(Object.keys(set.b), ['clock', 'street', 'win'])
+  assert.equal(set.b.street.lineHeight, '23px')
+  assert.equal(set.b.clock.lineHeight, '31px')
+  assert.equal(set.fill.width, '36px')
+  assert.deepEqual(spot, { x: 106, y: 329, left: 0, top: 0, tilt: 0 })
+  const text = say('NAVIGATION_UPDATE', { box: { distance: [6, 180, 200, 58, 54] }, fill: [] })
+  assert.equal(text.spot, null)
+  assert.equal(text.set.fill, null)
+  // A message without places leaves everything where it is.
+  assert.ok(!('spot' in say('NAVIGATION_UPDATE', { kph: 31 })))
+  assert.deepEqual(places({ win: [0, 174, 212, 346], at: [62, 338], tilt: 90 }).spot, { x: 62, y: 338, left: 0, top: 174, tilt: 90 })
 })
 test('the light goes back to what it was', () => {
   const band = { mode: 1, value: 180, awake: null }
@@ -75,7 +97,7 @@ test('alerts buzz, and show text only when there is some', () => {
   const turn = say('ALERT', { buzz: 'long', times: 2 })
   assert.deepEqual(turn.buzz, { long: true, times: 2 })
   assert.equal(turn.flash, undefined)
-  assert.deepEqual(say('ALERT', { title: 'Camera', text: 'Còn 200 m', buzz: 'short', times: 1 }).flash, { title: 'Camera', text: 'Còn 200 m' })
+  assert.deepEqual(say('ALERT', { title: 'Camera', text: 'Còn 200 m', buzz: 'short', times: 1 }).flash, { title: 'Camera', text: 'Còn 200 m', calm: 0 })
 })
 test('pulses do not run into each other', () => {
   assert.deepEqual(pulses({ long: false, times: 3 }), [[0, 'short'], [260, 'short'], [520, 'short']])

@@ -9,6 +9,8 @@ final class BandMapper {
     /// `urgent` messages overtake pictures that are still waiting.
     var send: (_ payload: [String: WireValue], _ urgent: Bool) -> Void = { _, _ in }
     var hasRoom: () -> Bool = { false }
+    /// The map has just come onto the glass or left it: time for the words of the other face.
+    var onFace: () -> Void = {}
 
     private let store = TileStore.shared
     private var look = BandLook()
@@ -16,6 +18,7 @@ final class BandMapper {
     private let queue = DispatchQueue(label: "vn.duongdi.map", qos: .userInitiated)
     private var planner = MapPlanner()
     private var feed = MapFeed()
+    private var watch = FaceWatch()
     private var route: MapRoute?
     private var rider: MapRider?
     /// Where a finger on the Band has pulled the map to.
@@ -37,12 +40,17 @@ final class BandMapper {
     /// Tiles are on disk up to here, in metres along the route.
     private var fetchedTo = 0.0
 
+    var isShowing: Bool { isOpen && feed.isShowing }
+    private var window: MapWindow { BandLayout.window(look, isRoute: route != nil) }
+
     /// `route` nil: riding without one.
     func start(_ route: Route?) {
         stop()
-        planner = MapPlanner(look)
         feed = MapFeed()
+        feed.tilt = look.wrist.tilt
+        watch = FaceWatch()
         if let route { self.route(route) }
+        planner = MapPlanner(look, window: window)
     }
     /// Other colours, sizes or zoom: the pictures get new names and are drawn again.
     func change(_ new: BandLook) {
@@ -50,7 +58,8 @@ final class BandMapper {
         let mapIsNew = new.map && !look.map
         look = new
         painter = MapPainter(new)
-        planner = MapPlanner(new)
+        planner = MapPlanner(new, window: window)
+        feed.tilt = new.wrist.tilt
         names = [:]
         if mapIsNew { fetch(from: rider?.along ?? 0) }
         replan()
@@ -133,6 +142,8 @@ final class BandMapper {
 
     private func replan() {
         guard isOpen, let rider else { return }
+        watch.update(toNext: rider.toNext)
+        guard watch.wantsPictures(look) else { return hide() }
         // The page lets go by itself after 13 s and says so; that word may get lost.
         if let looking, looking.at.timeIntervalSinceNow < -15 { self.looking = nil }
         let plan = planner.plan(rider, route: route, looking: looking?.spot)
@@ -140,8 +151,15 @@ final class BandMapper {
         if tiles.count > 16 { tiles = tiles.filter { places.contains($0.key) } }
         places.forEach(load)
         feed.update(plan) { name($0) }
-        show()
+        if watch.wantsMap(look) { show() } else { hide() }
         pump()
+    }
+    /// Large letters take over. They go first, so that the glass is never empty.
+    private func hide() {
+        guard feed.isShowing else { return }
+        feed.hide()
+        onFace()
+        send(["k": "off"], true)
     }
     /// Working out a name walks the whole route, so remember it.
     private func name(_ cell: MapCell) -> String {
@@ -153,16 +171,18 @@ final class BandMapper {
         return name
     }
     private func show() {
-        guard isOpen, let rider else { return }
+        guard let rider else { return }
+        let wasShowing = feed.isShowing
         if let set = feed.show(rider, route: route, now: Date()) {
             if set["new"] == .int(1) { Journal.add(.band, "Vòng hiện bản đồ mới") }
             send(set, true)
+            if !wasShowing { onFace() }
         } else if let pos = feed.pos(rider, route: route) { send(pos, true) }
     }
 
     /// Draws ahead, and sends as much as the link takes.
     func pump() {
-        guard isOpen else { return }
+        guard isOpen, watch.wantsPictures(look) else { return }
         paint()
         while hasRoom(), let piece = feed.next(Date()) { send(piece, false) }
     }

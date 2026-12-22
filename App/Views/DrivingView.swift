@@ -20,36 +20,51 @@ extension Turn {
     }
 }
 
+/// Solid and dark by day too: it has to be read at a glance, in the sun.
+private struct Board: ViewModifier {
+    func body(content: Content) -> some View {
+        content.foregroundStyle(.white).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color(white: 0.24), lineWidth: 1))
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// What is wrong, or that this ride is only a trial.
+private struct Notes: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if let problem = model.problem, !model.rerouting { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+    }
+}
+
 struct DrivingTop: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 if model.rerouting {
                     ProgressView().tint(.white)
                     Text("Đang tìm lại đường…").font(.title3.bold())
                 } else if let p = model.progress {
-                    Image(systemName: p.next.turn.symbol).font(.system(size: 44, weight: .bold)).frame(width: 60)
+                    Image(systemName: p.next.turn.symbol).font(.system(size: 44, weight: .bold)).frame(width: 58)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Say.short(p.toNext)).font(.system(size: 36, weight: .heavy)).monospacedDigit()
-                        Text(p.next.text).font(.headline).lineLimit(2)
+                        Text(Say.short(p.toNext)).font(.system(size: 38, weight: .heavy)).monospacedDigit()
+                        Text(p.next.text).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
                     }
                 } else {
                     Text("Đang định vị…").font(.title3.bold())
                 }
                 Spacer(minLength: 0)
             }
-            if let then = model.progress?.then, let p = model.progress, then.at - p.next.at < 300 {
-                Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1).opacity(0.85)
+            if let p = model.progress, let then = p.then, then.at - p.next.at < 300 {
+                Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1)
+                    .foregroundStyle(Color(white: 0.8))
             }
-            if let problem = model.problem, !model.rerouting { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
-            if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+            Notes()
         }
-        .foregroundStyle(.white)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 0.02, green: 0.36, blue: 0.24), in: RoundedRectangle(cornerRadius: 20))
-        .accessibilityElement(children: .combine)
+        .modifier(Board())
     }
 }
 
@@ -57,14 +72,11 @@ struct DrivingTop: View {
 struct RoamingTop: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        VStack(spacing: 4) {
-            Text(model.street ?? "Đang tìm tên đường…").font(.title3.bold()).lineLimit(2).multilineTextAlignment(.center)
-            if let problem = model.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(model.street ?? "Đang tìm tên đường…").font(.title3.bold()).lineLimit(2)
+            Notes()
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 18).padding(.vertical, 12)
-        .background(Color(red: 0.02, green: 0.36, blue: 0.24), in: RoundedRectangle(cornerRadius: 18))
-        .accessibilityElement(children: .combine)
+        .modifier(Board())
     }
 }
 
@@ -77,29 +89,32 @@ struct CameraBadge: View {
             if let limit = Int(alert.camera.detail) { Text("tối đa \(limit)") }
         }
         .font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 10)
-        .background(.red, in: Capsule())
+        .background(Color(red: 0.8, green: 0.13, blue: 0.1), in: Capsule())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Camera sau \(Say.distance(alert.meters))")
     }
 }
 
+/// Speed and limit as on the Band: a blue disc that turns red, and the sign beside it.
 struct SpeedDial: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         let kph = Int(model.kph.rounded())
         let over = model.limit.map { kph > $0.limit } ?? false
         HStack(spacing: 8) {
-            VStack(spacing: 0) {
-                Text("\(kph)").font(.system(size: 30, weight: .heavy)).monospacedDigit()
-                Text("km/h").font(.caption2)
+            VStack(spacing: -2) {
+                Text("\(kph)").font(.system(size: 25, weight: .heavy)).monospacedDigit()
+                Text("km/h").font(.system(size: 11, weight: .bold))
             }
-            .foregroundStyle(over ? .red : .primary)
+            .foregroundStyle(.white).frame(width: 58, height: 58)
+            .background(over ? Color(red: 0.8, green: 0.13, blue: 0.1) : .action, in: Circle())
             if let limit = model.limit {
                 VStack(spacing: 1) {
-                    Text("\(limit.limit)").font(.system(size: 19, weight: .heavy)).foregroundStyle(.black)
-                        .frame(width: 42, height: 42).background(.white, in: Circle())
-                        .overlay(Circle().strokeBorder(.red.opacity(limit.posted ? 1 : 0.45), lineWidth: 5))
+                    Text("\(limit.limit)").font(.system(size: limit.posted ? 23 : 18, weight: .heavy)).foregroundStyle(.black)
+                        .frame(width: limit.posted ? 58 : 46, height: limit.posted ? 58 : 46).background(.white, in: Circle())
+                        .overlay(Circle().strokeBorder(.red.opacity(limit.posted ? 1 : 0.5), lineWidth: 6))
                     // Worked out from the kind of road, not from a sign.
-                    if !limit.posted { Text("ước tính").font(.system(size: 9)) }
+                    if !limit.posted { Text("ước tính").font(.system(size: 10)).foregroundStyle(.secondary) }
                 }
             }
         }
@@ -110,32 +125,27 @@ struct SpeedDial: View {
 
 struct DrivingBottom: View {
     @EnvironmentObject var model: AppModel
-    @EnvironmentObject var settings: Settings
     @State private var marking = false
     @State private var stopping = false
     @State private var adding = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            if let camera = model.camera { HStack { CameraBadge(alert: camera); Spacer() } }
-            Card {
-                HStack {
-                    SpeedDial()
-                    Spacer()
-                    if let p = model.progress {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(Date().addingTimeInterval(p.secondsLeft), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
-                            Text("\(Say.duration(p.secondsLeft)) · \(Say.short(p.left))").font(.subheadline).foregroundStyle(.secondary)
-                        }
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                SpeedDial()
+                Spacer(minLength: 0)
+                if let p = model.progress {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(Date().addingTimeInterval(p.secondsLeft), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
+                        Text("\(Say.duration(p.secondsLeft)) · \(Say.short(p.left))").font(.subheadline).foregroundStyle(.secondary)
                     }
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                HStack(spacing: 12) {
-                    button(settings.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", settings.voice ? "Tắt tiếng" : "Bật tiếng") { settings.voice.toggle() }
-                    if !model.isTrial { button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true } }
-                    if model.isDriving { button("plus.circle.fill", "Thêm điểm dừng") { adding = true } }
-                    Button(role: .destructive) { stopping = true } label: { Text("Kết thúc").bold().frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .buttonStyle(.borderedProminent).tint(.red)
-                }
+            }
+            HStack(spacing: 10) {
+                if !model.isTrial { button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true } }
+                if model.isDriving { button("plus", "Thêm điểm dừng") { adding = true } }
+                Button("Kết thúc") { stopping = true }.buttonStyle(MainButton(colour: Color(red: 0.8, green: 0.13, blue: 0.1)))
             }
         }
         .sheet(isPresented: $adding) {
@@ -150,7 +160,9 @@ struct DrivingBottom: View {
         }
     }
     private func button(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.title3).frame(width: 52, height: 44).background(.quaternary, in: RoundedRectangle(cornerRadius: 12)) }
-            .accessibilityLabel(label)
+        Button(action: action) {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(Color.primary).frame(width: 58, height: 48).background(Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(Pressable()).accessibilityLabel(label)
     }
 }

@@ -1,0 +1,402 @@
+import BandLink
+import Foundation
+
+/// What one face of the Band has to say at this moment. Empty words take no room.
+public struct BandWords: Equatable, Sendable {
+    public var turn = "", distance = "", action = "", street = "", then = "", gap = "", clock = "", trip = "", camera = ""
+    /// The street line holds a warning instead of a name.
+    public var isNote = false
+    public var cameraLimit = 0
+    public var kph: Int?, limit: Int?
+    public var over = false
+    /// Percent of the way; nil without a bar.
+    public var done: Int?
+    public init() {}
+}
+
+/// The part of the glass that shows the map, and the rider's place on the glass.
+public struct MapWindow: Equatable, Sendable {
+    public var origin: SIMD2<Double>, size: SIMD2<Double>, rider: SIMD2<Double>
+    /// Degrees by which everything is turned for a reader whose hand is on the handlebar.
+    public var tilt = 0
+    public static let standard = BandLayout.window(BandLook(), isRoute: true)
+}
+
+/// Where everything on the Band's face goes. The phone works it out from the rider's choices and from what there is to show;
+/// the page on the Band and its picture in the app only draw it.
+///
+/// Boxes are in pixels of the glass as its reader sees it: 212 × 520, or 520 × 212 across the wrist.
+public struct BandLayout: Equatable, Sendable {
+    public static let glass = SIMD2(212.0, 520.0)
+
+    /// From the back to the front.
+    public enum Piece: String, CaseIterable, Sendable {
+        case panel, tab, clock, ring, limit, disc, speed, unit, pill, sign, number, camera
+        case arrow, distance, action, street, trip, track, chip, then, gap, flash
+        /// Letters and pictures are turned with the reader. Plain shapes only change places.
+        var turns: Bool { ![.panel, .tab, .ring, .disc, .pill, .sign, .track, .chip].contains(self) }
+    }
+    /// What the rider can move and resize.
+    public enum Part: String, CaseIterable, Sendable { case arrow, distance, action, street, speed, limit, camera, clock, trip, bar, then }
+
+    public struct Box: Equatable, Sendable {
+        public var x: Double, y: Double, width: Double, height: Double
+        /// Size of the letters, of round corners, and of an edge.
+        public var font = 0.0, radius = 0.0, border = 0.0
+        init(_ x: Double, _ y: Double, _ width: Double, _ height: Double, font: Double = 0, radius: Double = 0, border: Double = 0) {
+            self.x = x; self.y = y; self.width = width; self.height = height
+            self.font = font; self.radius = radius; self.border = border
+        }
+    }
+
+    public private(set) var boxes: [Piece: Box] = [:]
+    public private(set) var parts: [Part: [Piece]] = [:]
+    /// How far the rider's own places really are from the usual ones: nothing leaves the glass.
+    public private(set) var moved: [Part: SIMD2<Double>] = [:]
+    /// The map behind it all; nil on the face without one.
+    public private(set) var window: MapWindow?
+    public let tilt: Int
+    /// The street's name is too long and runs through its line, or takes two lines.
+    public private(set) var runs = false, isDouble = false
+    private let look: BandLook, face: BandLook.Face
+    /// The glass as the reader sees it.
+    public var size: SIMD2<Double> { tilt == 0 ? Self.glass : SIMD2(Self.glass.y, Self.glass.x) }
+
+    public init(_ words: BandWords, _ look: BandLook = BandLook(), on face: BandLook.Face) {
+        self.look = look
+        self.face = face
+        tilt = look.wrist.tilt
+        let isRoute = !words.turn.isEmpty
+        if face == .map { window = Self.window(look, isRoute: isRoute) }
+        switch (face, tilt == 0) {
+        case (.map, true): map(words, isRoute)
+        case (.map, false): wideMap(words, isRoute)
+        case (.text, true): if isRoute { text(words) } else { roam(words) }
+        case (.text, false): if isRoute { wideText(words) } else { wideRoam(words) }
+        }
+    }
+
+    // MARK: The map with a panel
+
+    /// Top of the panel below the map. Only the rider's choices move it: the map must not jump when a street has no name.
+    private static func top(_ look: BandLook, isRoute: Bool) -> Double {
+        guard isRoute else { return 424 }
+        let shown = look.onMap
+        var top = 391.0
+        if !shown.isDisjoint(with: BandLook.tripItems) { top -= 14 }
+        if shown.isDisjoint(with: [.street, .action]) { return top + 18 }
+        return look.scroll ? top : top - 14
+    }
+    /// The same for every moment of a ride, so that the pictures can be planned.
+    public static func window(_ look: BandLook, isRoute: Bool) -> MapWindow {
+        let camera = look.onMap.contains(.camera)
+        guard look.wrist.tilt != 0 else {
+            let top = top(look, isRoute: isRoute)
+            // Under the round corners of the panel the map has to go on.
+            return MapWindow(origin: SIMD2(0, 0), size: SIMD2(glass.x, top + 22), rider: SIMD2(106, top - (camera ? 62 : 34)))
+        }
+        let rider = SIMD2(338, camera ? 150.0 : 170), left = 174.0, wide = glass.y - left
+        return look.wrist.tilt > 0
+            ? MapWindow(origin: SIMD2(0, left), size: SIMD2(glass.x, wide), rider: SIMD2(glass.x - rider.y, rider.x), tilt: 90)
+            : MapWindow(origin: SIMD2(0, 0), size: SIMD2(glass.x, wide), rider: SIMD2(rider.y, glass.y - rider.x), tilt: -90)
+    }
+
+    private mutating func map(_ w: BandWords, _ isRoute: Bool) {
+        let top = Self.top(look, isRoute: isRoute)
+        boxes[.panel] = Box(0, top, 212, 520 - top + 22, radius: 22)
+        if !w.clock.isEmpty {
+            put(.clock, [(.tab, Box(52, -18, 108, 56, radius: 18)), (.clock, Box(52, 1, 108, 31, font: 26))])
+        }
+        limit(w, SIMD2(42, 77), 60)
+        if w.kph ?? 0 > 0 { speed(w, SIMD2(42, 144), 56) }
+        camera(w, Box(61, top - 30, 142, 26))
+        if !w.then.isEmpty { then(w, Box(9, top - 33, 44, 32), withGap: false) }
+
+        let hasLine = !w.street.isEmpty, hasTrip = !w.trip.isEmpty || w.done != nil && !look.onMap.isDisjoint(with: BandLook.tripItems)
+        guard isRoute else { return line(w, look.scroll ? Box(20, 436, 172, 38) : Box(22, 432, 168, 46)) }
+        // A warning needs a line even when the rider wants none for the street.
+        if w.isNote, look.onMap.isDisjoint(with: [.street, .action]) { return line(w, Box(14, top + 9, 184, 38)) }
+        let isSmall = !w.action.isEmpty && hasLine
+        put(.arrow, [(.arrow, Box(19, top + 5, 50, 50))])
+        put(.distance, [(.distance, Box(74, top + (isSmall ? 3 : 15), 128, isSmall ? 36 : 44, font: fit(w.distance, .distance, 126, isSmall ? 33 : 37.5, 20)))])
+        if isSmall { put(.action, [(.action, Box(74, top + 38, 128, 20, font: fit(w.action, .action, 126, 16, 11)))]) }
+        if hasLine { line(w, look.scroll ? Box(22, top + 57, 168, 38) : Box(24, top + 55, 164, 46)) }
+        if !w.trip.isEmpty { put(.trip, [(.trip, Box(30, 474, 152, 24, font: fit(w.trip, .trip, 150, 18, 13)))]) }
+        if w.done != nil { put(.bar, [(.track, hasTrip ? Box(71, 501, 70, 4, radius: 2) : Box(61, 496, 90, 4, radius: 2))]) }
+    }
+
+    private mutating func wideMap(_ w: BandWords, _ isRoute: Bool) {
+        boxes[.panel] = Box(-22, 0, 218, 212, radius: 22)
+        if !w.clock.isEmpty {
+            put(.clock, [(.tab, Box(284, -18, 108, 54, radius: 18)), (.clock, Box(284, 1, 108, 30, font: 25))])
+        }
+        limit(w, SIMD2(460, 68), 58)
+        if w.kph ?? 0 > 0 { speed(w, SIMD2(460, 136), 56) }
+        camera(w, Box(267, 180, 142, 26))
+        if !w.then.isEmpty { then(w, Box(206, 8, 44, 32), withGap: false) }
+        guard isRoute else { return line(w, Box(24, 87, 164, 38)) }
+        let isSmall = !w.action.isEmpty && !w.street.isEmpty, hasTrip = !w.trip.isEmpty || w.done != nil, top = hasTrip ? 34.0 : 46
+        put(.arrow, [(.arrow, Box(32, top, 50, 50))])
+        put(.distance, [(.distance, Box(84, top + (isSmall ? -3 : 4), 106, isSmall ? 36 : 44, font: fit(w.distance, .distance, 104, isSmall ? 31 : 35, 20)))])
+        if isSmall { put(.action, [(.action, Box(84, top + 32, 106, 20, font: fit(w.action, .action, 104, 15, 10)))]) }
+        if !w.street.isEmpty { line(w, Box(22, top + 58, 168, look.scroll ? 36 : 46)) }
+        if !w.trip.isEmpty { put(.trip, [(.trip, Box(36, 142, 150, 24, font: fit(w.trip, .trip, 148, 17, 12)))]) }
+        if w.done != nil { put(.bar, [(.track, Box(66, 172, 100, 4, radius: 2))]) }
+    }
+
+    // MARK: Large letters
+
+    /// Rows one below the other, spread over the glass.
+    private mutating func text(_ w: BandWords) {
+        let top = w.clock.isEmpty ? 30.0 : 58, room = 520 - top - 40
+        let hasSpeed = w.kph != nil || look.onText.contains(.limit)
+        var rows: [(height: Double, place: (inout BandLayout, Double) -> Void)] = []
+        func add(_ height: Double, _ place: @escaping (inout BandLayout, Double) -> Void) { rows.append((height, place)) }
+        add(58) { me, y in me.put(.distance, [(.distance, Box(6, y, 200, 58, font: me.fit(w.distance, .distance, 198, 54, 30)))]) }
+        if !w.action.isEmpty { add(27) { me, y in me.put(.action, [(.action, Box(11, y, 190, 27, font: me.fit(w.action, .action, 188, 22, 14)))]) } }
+        if !w.street.isEmpty {
+            let height = look.scroll ? 36.0 : 52
+            add(height) { me, y in me.line(w, Box(10, y, 192, height)) }
+        }
+        if hasSpeed {
+            add(62) { me, y in
+                let both = me.look.onText.contains(.limit) && w.kph != nil
+                me.limit(w, SIMD2(both ? 67 : 106, y + 31), 62)
+                if w.kph != nil { me.speed(w, SIMD2(both ? 145 : 106, y + 31), 62) }
+            }
+        }
+        if !w.then.isEmpty { add(30) { me, y in me.then(w, Box(36, y, 140, 30), withGap: true) } }
+        // A camera comes and goes. It takes the line about the trip for that time, so that nothing else has to move.
+        if look.onText.contains(.camera) || !w.trip.isEmpty {
+            add(30) { me, y in
+                guard w.camera.isEmpty else { return me.camera(w, Box(28, y, 156, 30)) }
+                if !w.trip.isEmpty { me.put(.trip, [(.trip, Box(20, y + 2, 172, 26, font: me.fit(w.trip, .trip, 170, 20, 14)))]) }
+            }
+        }
+        if w.done != nil { add(5) { me, y in me.put(.bar, [(.track, Box(46, y, 120, 5, radius: 2.5))]) } }
+
+        let others = rows.reduce(0) { $0 + $1.height }, arrow = min(max(room - others - 3 * Double(rows.count), 60), 112)
+        rows.insert((arrow, { me, y in me.put(.arrow, [(.arrow, Box((212 - arrow) / 2, y, arrow, arrow))]) }), at: 0)
+        let gap = min(max((room - others - arrow) / Double(rows.count - 1), 1), 10)
+        var y = top + max(room - others - arrow - gap * Double(rows.count - 1), 0) / 2
+        for row in rows {
+            row.place(&self, y)
+            y += row.height + gap
+        }
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(56, 18, 100, 32, font: 26))]) }
+    }
+    /// Without a route: the street and the speed.
+    private mutating func roam(_ w: BandWords) {
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(56, 18, 100, 32, font: 26))]) }
+        line(w, Box(10, 74, 192, look.scroll ? 38 : 54))
+        if let kph = w.kph {
+            let size = fit("\(kph)", .speed, 196, 124, 60)
+            put(.speed, [(.speed, Box(6, 130, 200, 122, font: size)), (.unit, Box(56, 246, 100, 28, font: 21))])
+        }
+        limit(w, SIMD2(106, 338), 92)
+        camera(w, Box(28, 404, 156, 32))
+    }
+    private mutating func wideText(_ w: BandWords) {
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(46, 14, 100, 30, font: 24))]) }
+        put(.arrow, [(.arrow, Box(42, 50, 108, 108))])
+        if !w.then.isEmpty { then(w, Box(52, 164, 110, 28), withGap: true) }
+        let hasLine = !w.street.isEmpty, hasAction = !w.action.isEmpty, hasTrip = !w.trip.isEmpty
+        let high = 58.0 + (hasLine ? 40 : 0) + (hasAction ? 28 : 0) + (hasTrip ? 25 : 0) + (w.done != nil ? 9 : 0)
+        var y = max((212 - high) / 2, 4)
+        put(.distance, [(.distance, Box(160, y, 232, 58, font: fit(w.distance, .distance, 230, 54, 30)))])
+        y += 58
+        if hasLine { line(w, Box(160, y, 232, 40)); y += 40 }
+        if hasAction { put(.action, [(.action, Box(160, y, 232, 28, font: fit(w.action, .action, 230, 21, 14)))]); y += 28 }
+        if hasTrip { put(.trip, [(.trip, Box(160, y, 232, 25, font: fit(w.trip, .trip, 230, 19, 13)))]); y += 25 }
+        if w.done != nil { put(.bar, [(.track, Box(196, y + 3, 160, 5, radius: 2.5))]) }
+        let both = w.limit != nil && w.kph != nil
+        limit(w, SIMD2(446, both ? 70 : 106), 62)
+        if w.kph != nil { speed(w, SIMD2(446, both ? 142 : 106), 62) }
+        camera(w, Box(205, 3, 142, 26))
+    }
+    private mutating func wideRoam(_ w: BandWords) {
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(210, 4, 100, 30, font: 24))]) }
+        line(w, Box(60, 38, 400, 38))
+        if let kph = w.kph {
+            put(.speed, [(.speed, Box(110, 70, 180, 100, font: fit("\(kph)", .speed, 178, 98, 50))), (.unit, Box(150, 158, 100, 24, font: 19))])
+        }
+        limit(w, SIMD2(364, 128), 84)
+        camera(w, Box(189, 185, 142, 25))
+    }
+
+    // MARK: Pieces that look the same everywhere
+
+    private mutating func line(_ w: BandWords, _ box: Box) {
+        guard !w.street.isEmpty else { return }
+        var box = box
+        let scale = self.scale(.street), width = min(box.width * scale, size.x - 8) / scale - 2, isTall = box.height > 40
+        let most = min(box.height * 0.78, 29), least = 22.0
+        if let size = Self.fit(w.street, width, isTall ? 29 : most, w.isNote ? 15 : least) { box.font = size } else if look.scroll, !w.isNote {
+            box.font = min(most, 27)
+            runs = true
+        } else {
+            box.font = 20.5
+            isDouble = true
+        }
+        put(.street, [(.street, box)])
+    }
+    private mutating func limit(_ w: BandWords, _ at: SIMD2<Double>, _ size: Double) {
+        guard let limit = w.limit else { return }
+        put(.limit, [(.ring, Self.round(at, size, border: (size * 0.117).rounded())),
+                     (.limit, Box(at.x - size / 2, at.y - size / 2, size, size, font: size * (limit > 99 ? 0.33 : 0.4)))])
+    }
+    private mutating func speed(_ w: BandWords, _ at: SIMD2<Double>, _ size: Double) {
+        let x = at.x - size / 2, y = at.y - size / 2
+        put(.speed, [(.disc, Self.round(at, size)),
+                     (.speed, Box(x, y + size * 0.13, size, size * 0.5, font: size * (w.kph ?? 0 > 99 ? 0.4 : 0.45))),
+                     (.unit, Box(x, y + size * 0.57, size, size * 0.27, font: size * 0.22))])
+    }
+    private static func round(_ at: SIMD2<Double>, _ size: Double, border: Double = 0) -> Box {
+        Box(at.x - size / 2, at.y - size / 2, size, size, radius: size / 2, border: border)
+    }
+    /// A pill with the way to the camera, and the limit it watches over when that is known.
+    private mutating func camera(_ w: BandWords, _ box: Box) {
+        guard !w.camera.isEmpty else { return }
+        let font = box.height * 0.62, high = box.height, sign = high - 6
+        var pieces: [(Piece, Box)] = [(.pill, Box(box.x, box.y, box.width, high, radius: high / 2, border: 2))]
+        let wide = Letters.width(w.camera) * font
+        if w.cameraLimit > 0 {
+            let x = box.x + (box.width - sign - 7 - wide) / 2
+            pieces.append((.sign, Self.round(SIMD2(x + sign / 2, box.y + high / 2), sign, border: 3)))
+            pieces.append((.number, Box(x, box.y + 3, sign, sign, font: sign * (w.cameraLimit > 99 ? 0.36 : 0.46))))
+            pieces.append((.camera, Box(x + sign + 7, box.y, wide + 6, high, font: font)))
+        } else { pieces.append((.camera, Box(box.x, box.y, box.width, high, font: font))) }
+        put(.camera, pieces)
+    }
+    /// The turn after the next one.
+    private mutating func then(_ w: BandWords, _ box: Box, withGap: Bool) {
+        let icon = box.height - 8
+        guard withGap else {
+            return put(.then, [(.chip, Box(box.x, box.y, box.width, box.height, radius: box.height / 2)),
+                               (.then, Box(box.x + (box.width - icon) / 2, box.y + 4, icon, icon))])
+        }
+        let font = 20.0, wide = Letters.width(w.gap) * font + 4, x = box.x + (box.width - icon - 6 - wide) / 2
+        put(.then, [(.then, Box(x, box.y + 4, icon, icon)), (.gap, Box(x + icon + 6, box.y, wide, box.height, font: font))])
+    }
+
+    /// Of a warning: over the speed on the map, and never over the turn.
+    private var card: Box {
+        switch (face, tilt == 0) {
+        case (.map, true): return Box(8, 42, 196, 134, radius: 30)
+        case (.map, false): return Box(204, 6, 226, 116, radius: 28)
+        case (.text, true): return Box(8, 336, 196, 134, radius: 30)
+        case (.text, false): return Box(156, 88, 240, 116, radius: 28)
+        }
+    }
+
+    // MARK: The rider's own sizes and places
+
+    private func scale(_ part: Part) -> Double { Double(look.tune(part, on: face).size) / 100 }
+    private func fit(_ text: String, _ part: Part, _ width: Double, _ most: Double, _ least: Double) -> Double {
+        let scale = scale(part)
+        return Self.fit(text, min(width * scale, size.x - 8) / scale, most, least) ?? least
+    }
+    /// The largest letters between `most` and `least` that let a text into `width`; nil when it does not fit at all.
+    private static func fit(_ text: String, _ width: Double, _ most: Double, _ least: Double) -> Double? {
+        let wide = Letters.width(text)
+        guard wide > 0 else { return most }
+        let size = min(most, (width / wide * 2).rounded(.down) / 2)
+        return size >= least ? size : nil
+    }
+    private mutating func put(_ part: Part, _ pieces: [(Piece, Box)]) {
+        parts[part, default: []] += pieces.map(\.0)
+        let tune = look.tune(part, on: face), scale = Double(tune.size) / 100
+        guard tune != BandLook.Tune() else { return pieces.forEach { boxes[$0.0] = $0.1 } }
+        let all = Self.around(pieces.map(\.1)), middle = SIMD2(all.x + all.width / 2, all.y + all.height / 2)
+        // Whatever the finger does, the piece stays on the glass.
+        var to = middle + SIMD2(Double(tune.x), Double(tune.y))
+        let half = SIMD2(min(all.width * scale, size.x) / 2, min(all.height * scale, size.y) / 2)
+        to.x = min(max(to.x, half.x), size.x - half.x)
+        to.y = min(max(to.y, half.y), size.y - half.y)
+        moved[part] = to - middle
+        for (piece, box) in pieces {
+            var b = box
+            b.width *= scale; b.height *= scale; b.font *= scale; b.radius *= scale; b.border *= scale
+            b.x = to.x + (box.x - middle.x) * scale
+            b.y = to.y + (box.y - middle.y) * scale
+            if b.width > size.x { b.x = 0; b.width = size.x }
+            boxes[piece] = b
+        }
+    }
+    static func around(_ boxes: [Box]) -> Box {
+        let x = boxes.map(\.x).min() ?? 0, y = boxes.map(\.y).min() ?? 0
+        return Box(x, y, (boxes.map { $0.x + $0.width }.max() ?? 0) - x, (boxes.map { $0.y + $0.height }.max() ?? 0) - y)
+    }
+
+    // MARK: On the glass itself
+
+    /// A box in the glass's own pixels, and the degrees by which it is turned around its top left corner.
+    public func onGlass(_ box: Box, turns: Bool) -> (box: Box, angle: Int) {
+        guard tilt != 0 else { return (box, 0) }
+        var b = box
+        if turns {
+            (b.x, b.y) = tilt > 0 ? (Self.glass.x - box.y, box.x) : (box.y, Self.glass.y - box.x)
+            return (b, tilt)
+        }
+        (b.x, b.y) = tilt > 0 ? (Self.glass.x - box.y - box.height, box.x) : (box.y, Self.glass.y - box.x - box.width)
+        (b.width, b.height) = (box.height, box.width)
+        return (b, 0)
+    }
+    public func onGlass(_ piece: Piece) -> (box: Box, angle: Int)? { boxes[piece].map { onGlass($0, turns: piece.turns) } }
+    /// What a finger on the glass can take hold of, the last drawn first.
+    public func area(of part: Part) -> Box? {
+        guard let pieces = parts[part], !pieces.isEmpty else { return nil }
+        return onGlass(Self.around(pieces.compactMap { boxes[$0] }), turns: false).box
+    }
+    /// The part under a finger, which is broader than most of them.
+    public func part(at spot: SIMD2<Double>, reach: Double = 10) -> Part? {
+        Part.allCases.compactMap { part -> (part: Part, far: Double)? in
+            guard let box = area(of: part) else { return nil }
+            let d = spot - SIMD2(box.x + box.width / 2, box.y + box.height / 2)
+            guard abs(d.x) <= box.width / 2 + reach, abs(d.y) <= box.height / 2 + reach else { return nil }
+            return (part, (d * d).sum())
+        }.min { $0.far < $1.far }?.part
+    }
+    /// A finger's way on the glass, as its reader sees it.
+    public func reading(_ way: SIMD2<Double>) -> SIMD2<Double> {
+        tilt == 0 ? way : tilt > 0 ? SIMD2(way.y, -way.x) : SIMD2(-way.y, way.x)
+    }
+    /// The part of the bar that is behind the rider.
+    public func fill(_ done: Int) -> Box? {
+        guard var box = boxes[.track] else { return nil }
+        box.width *= Double(min(max(done, 0), 100)) / 100
+        return onGlass(box, turns: false).box
+    }
+
+    /// For the page: left, top, width, height, letters, corners, edge and angle, as far as they are not zero.
+    var fields: [String: WireValue] {
+        var out: [String: WireValue] = [:]
+        for piece in boxes.keys { if let (box, angle) = onGlass(piece) { out[piece.rawValue] = Self.numbers(box, angle) } }
+        let (card, angle) = onGlass(card, turns: true)
+        out[Piece.flash.rawValue] = Self.numbers(card, angle)
+        if let window {
+            out["win"] = .list([window.origin.x, window.origin.y, window.size.x, window.size.y].map(Self.whole))
+            out["at"] = .list([window.rider.x, window.rider.y].map(Self.whole))
+        }
+        if tilt != 0 { out["tilt"] = .int(tilt) }
+        if isDouble { out["two"] = 1 }
+        return out
+    }
+    private static func whole(_ d: Double) -> WireValue { .int(Int(d.rounded())) }
+    static func numbers(_ b: Box, _ angle: Int = 0) -> WireValue {
+        var all = [b.x, b.y, b.width, b.height, b.font, b.radius, b.border, Double(angle)].map { Int($0.rounded()) }
+        while all.count > 4, all.last == 0 { all.removeLast() }
+        return .list(all.map { .int($0) })
+    }
+}
+
+extension BandWords {
+    /// For the page, with the places of everything.
+    func fields(_ layout: BandLayout) -> [String: WireValue] {
+        ["turn": .text(turn), "dist": .text(distance), "act": .text(action), "street": .text(street), "then": .text(then), "gap": .text(gap),
+         "clock": .text(clock), "trip": .text(trip), "cam": .text(camera), "sign": .int(cameraLimit), "warn": .int(isNote ? 1 : 0),
+         "kph": .int(kph ?? -1), "limit": .int(limit ?? 0), "over": .int(over ? 1 : 0),
+         "run": .int(layout.runs ? 1 : 0),
+         "fill": done.flatMap(layout.fill).map { BandLayout.numbers($0) } ?? .list([]), "box": .table(layout.fields)]
+    }
+}

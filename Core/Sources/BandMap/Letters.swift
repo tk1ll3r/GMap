@@ -11,7 +11,7 @@ struct Letters: Sendable {
     static let shared: Letters? = Bundle.module.url(forResource: "letters", withExtension: "bin")
         .flatMap { try? Data(contentsOf: $0) }.flatMap { Letters(Bytes($0)) }
     /// Height of a capital letter.
-    static let capital: Float = 0.7
+    static let capital: Float = 0.711
 
     private let letters: [UInt16: Letter]
 
@@ -51,5 +51,10 @@ struct Letters: Sendable {
             out.append(letter)
         }
         return out.isEmpty ? nil : out
+    }
+
+    /// Of a line written with the Band's bold letters at size 1.
+    static func width(_ text: String) -> Double {
+        text.precomposedStringWithCanonicalMapping.utf16.reduce(0) { $0 + Double(shared?.letters[$1]?.advance ?? 0.56) }
     }
 }

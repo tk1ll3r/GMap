@@ -27,18 +27,18 @@ struct SearchView: View {
                     Button { openLink() } label: { Label("Mở địa điểm này", systemImage: "mappin") }
                 } else if text.isEmpty {
                     if purpose?.here == true {
-                        Button { purpose?.done(nil); dismiss() } label: { Label("Vị trí của tôi", systemImage: "location.fill") }
+                        Button { purpose?.done(nil); dismiss() } label: { PlaceRow(symbol: "location.fill", colour: .blue, name: "Vị trí của tôi", note: "") }
                     }
                     ForEach(Library.Spot.allCases, id: \.self) { spotRow($0) }
-                    nearby(.fuel, "Trạm xăng gần đây", "fuelpump.fill")
-                    nearby(.charging, "Trạm sạc gần đây", "bolt.fill")
-                    section("Đã lưu", model.library.favourites, "star.fill")
-                    section("Gần đây", model.library.recents, "clock")
+                    nearby(.fuel, "Trạm xăng gần đây", "fuelpump.fill", .orange)
+                    nearby(.charging, "Trạm sạc gần đây", "bolt.car.fill", .green)
+                    section("Đã lưu", model.library.favourites, "star.fill", .yellow)
+                    section("Gần đây", model.library.recents, "clock.fill", .gray)
                     if !model.library.recents.isEmpty { Button("Xoá lịch sử", role: .destructive) { model.library.clearRecents() } }
                 } else {
                     if searching { HStack { ProgressView(); Text("Đang tìm…") } }
                     if let problem { Text(problem).foregroundStyle(.secondary) }
-                    ForEach(results) { row($0, "mappin.circle.fill") }
+                    ForEach(results) { row($0, "mappin", .red) }
                 }
             }
             .listStyle(.plain)
@@ -50,15 +50,11 @@ struct SearchView: View {
                         Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondary) }.accessibilityLabel("Xoá")
                     }
                 }
-                .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal).padding(.vertical, 6).background(.bar)
+                .padding(.horizontal, 14).frame(minHeight: 50).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
             .navigationTitle(purpose?.title ?? "Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $setting) { spot in
-                SearchView(purpose: Purpose(title: "Đặt \(spot.title)", here: true) { place in
-                    let here = model.fix.map { SavedPlace(name: spot.title, address: "", coord: $0.coord) }
-                    if let place = place ?? here { model.library.set(spot, place) }
-                })
-            }
+            .sheet(item: $setting) { SpotPicker(spot: $0) }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
             .onAppear {
                 // A shared link that only has a name lands here with its words filled in.
@@ -113,17 +109,9 @@ struct SearchView: View {
         }
     }
     private func spotRow(_ spot: Library.Spot) -> some View {
-        let place = model.library.spots[spot]
-        return Button { if let place { choose(SavedPlace(name: spot.title, address: place.address.isEmpty ? place.name : place.address, coord: place.coord)) } else { setting = spot } } label: {
-            HStack {
-                Image(systemName: spot.symbol).foregroundStyle(.green).frame(width: 28)
-                VStack(alignment: .leading) {
-                    Text(spot.title).foregroundStyle(.primary)
-                    Text(place.map { $0.name == spot.title ? "Đã lưu" : $0.name } ?? "Chưa đặt").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                if let fix = model.fix, let place { Text(Say.short(Geo.distance(fix.coord, place.coord))).font(.footnote).foregroundStyle(.secondary) }
-            }
+        let place = model.library.place(spot)
+        return Button { if let place { choose(place) } else { setting = spot } } label: {
+            PlaceRow(symbol: spot.symbol, colour: .blue, name: spot.title, note: model.library.note(spot), coord: place?.coord)
         }
         .swipeActions {
             if place != nil {
@@ -132,26 +120,16 @@ struct SearchView: View {
             }
         }
     }
-    @ViewBuilder private func section(_ title: String, _ places: [SavedPlace], _ symbol: String) -> some View {
-        if !places.isEmpty { Section(title) { ForEach(places) { row($0, symbol) } } }
+    @ViewBuilder private func section(_ title: String, _ places: [SavedPlace], _ symbol: String, _ colour: Color) -> some View {
+        if !places.isEmpty { Section(title) { ForEach(places) { row($0, symbol, colour) } } }
     }
-    private func row(_ p: SavedPlace, _ symbol: String) -> some View {
-        Button { choose(p) } label: {
-            HStack {
-                Image(systemName: symbol).foregroundStyle(.green).frame(width: 28)
-                VStack(alignment: .leading) {
-                    Text(p.name).foregroundStyle(.primary)
-                    if !p.address.isEmpty { Text(p.address).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
-                }
-                Spacer()
-                if let fix = model.fix { Text(Say.short(Geo.distance(fix.coord, p.coord))).font(.footnote).foregroundStyle(.secondary) }
-            }
-        }
+    private func row(_ p: SavedPlace, _ symbol: String, _ colour: Color) -> some View {
+        Button { choose(p) } label: { PlaceRow(symbol: symbol, colour: colour, name: p.name, note: p.address, coord: p.coord) }
     }
-    private func nearby(_ kind: PlaceKind, _ title: String, _ symbol: String) -> some View {
+    private func nearby(_ kind: PlaceKind, _ title: String, _ symbol: String, _ colour: Color) -> some View {
         NavigationLink {
-            NearbyView(kind: kind, title: title, symbol: symbol) { choose($0) }
-        } label: { Label(title, systemImage: symbol) }
+            NearbyView(kind: kind, title: title, symbol: symbol, colour: colour) { choose($0) }
+        } label: { PlaceRow(symbol: symbol, colour: colour, name: title, note: "") }
     }
 }
 
@@ -160,23 +138,18 @@ struct NearbyView: View {
     let kind: PlaceKind
     let title: String
     let symbol: String
+    let colour: Color
     let choose: (SavedPlace) -> Void
     var body: some View {
         let found = model.fix.map { Array(model.places.near($0.coord, meters: 20_000, kinds: [kind]).prefix(50)) } ?? []
         List {
             ForEach(found, id: \.place.id) { item in
                 let p = SavedPlace(item.place)
-                Button { choose(p) } label: {
-                    HStack {
-                        Image(systemName: symbol).foregroundStyle(.green).frame(width: 28)
-                        VStack(alignment: .leading) { Text(p.name).foregroundStyle(.primary); Text(p.address).font(.footnote).foregroundStyle(.secondary) }
-                        Spacer()
-                        Text(Say.short(item.meters)).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
+                Button { choose(p) } label: { PlaceRow(symbol: symbol, colour: colour, name: p.name, note: p.address, coord: p.coord) }
             }
             if found.isEmpty { Text(model.fix == nil ? "Đang chờ GPS…" : "Không có điểm nào trong 20 km.").foregroundStyle(.secondary) }
         }
+        .listStyle(.plain)
         .navigationTitle(title)
     }
 }

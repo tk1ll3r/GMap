@@ -48,6 +48,24 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(page.needed(t0 + 101), .launch)
         XCTAssertNil(page.needed(t0 + 102))
     }
+    func testClosedPageComesBackWhenTheRideGoesOn() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        // As long as the page is there, riding means nothing to it.
+        for i in 2..<20 { XCTAssertNil(page.rides(t0 + Double(i), speed: 9)) }
+        page.left(t0 + 20)
+        // Waiting at the lights, creeping forward once.
+        for i in 21..<40 { XCTAssertNil(page.rides(t0 + Double(i), speed: i == 30 ? 1.6 : 0.3)) }
+        XCTAssertNil(page.rides(t0 + 40, speed: 2))
+        XCTAssertEqual(page.rides(t0 + 41, speed: 4), .launch)
+        XCTAssertNil(page.rides(t0 + 42, speed: 5), "once is enough")
+        // Swiped away at full speed: a few seconds for whatever the rider wanted to see.
+        page.heard(t0 + 43)
+        page.left(t0 + 50)
+        for i in 51..<58 { XCTAssertNil(page.rides(t0 + Double(i), speed: 9)) }
+        XCTAssertEqual(page.rides(t0 + 58, speed: 9), .launch)
+    }
     func testPageOpenedByTheRiderIsNotOpenedAgain() {
         var page = BandPage()
         page.heard(t0)

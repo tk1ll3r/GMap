@@ -32,7 +32,8 @@ let link = number(7, 15000)
 var tiles: [VectorTile.Place: VectorTile] = [:], missing: Set<VectorTile.Place> = []
 let look = arguments.count > 8 ? try JSONDecoder().decode(BandLook.self, from: Data(arguments[8].utf8)) : BandLook()
 let painter = MapPainter(look)
-var planner = MapPlanner(look), feed = MapFeed(), guide = Guide(route), wire = RideWire()
+let window = BandLayout.window(look, isRoute: true)
+var planner = MapPlanner(look, window: window), feed = MapFeed(), guide = Guide(route), wire = RideWire()
 var have: [String] = [], hung: Set<String> = []
 var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
@@ -42,6 +43,7 @@ var places: Set<[Int]> = [], wanted: Set<String> = []
 /// The longest time it took to find out the names of the pictures of one plan.
 var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
+feed.tilt = window.tilt
 
 func note(_ at: Double, _ message: Bytes) {
     if let m = try? JSONSerialization.jsonObject(with: Data(message)) { script.append([Int(at * 1000), m]) }
@@ -108,7 +110,7 @@ while meters <= to {
         }
     }
     var shown: [String: WireValue]?
-    if let set = feed.show(rider, route: mapRoute, now: now) {
+    if look.map, let set = feed.show(rider, route: mapRoute, now: now) {
         note(second, wire.message(.map, set))
         if case .table(let pos)? = set["pos"] { shown = set.merging(pos) { $1 } }
         if case .list(let cells)? = set["cells"] {
@@ -123,7 +125,9 @@ while meters <= to {
     face.kph = Int(speed * 3.6)
     face.limit = 50
     face.length = route.length
-    if let update = wire.update(face.fields(look, now: now)) { note(second, update) }
+    // A camera somewhere on the way.
+    if (150...400).contains(meters - from) { (face.camera, face.cameraLimit) = (400 - (meters - from), 40) }
+    if let update = wire.update(face.fields(look, on: feed.isShowing ? .map : .text, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom
     frame["meters"] = meters

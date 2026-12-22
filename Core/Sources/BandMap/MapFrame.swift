@@ -52,19 +52,19 @@ public struct MapCell: Hashable, Sendable {
     }
 }
 
-/// The Band's glass laid on the map, turned the way the ride goes.
+/// The window in the Band's glass laid on the map, turned the way the ride goes.
 struct Outline {
     private let middle: SIMD2<Double>, half: SIMD2<Double>
     /// Along the glass's top edge, and down its side.
     private let right: SIMD2<Double>, down: SIMD2<Double>
 
-    /// `at`: the point under the rider's mark. `room`: pixels more on every side.
-    init(_ at: SIMD2<Double>, heading: Double, room: Double = 0) {
+    /// `at`: the point under the rider's mark. `heading`: the direction that points up the glass. `room`: pixels more on every side.
+    init(_ at: SIMD2<Double>, heading: Double, window: MapWindow = .standard, room: Double = 0) {
         let h = heading * .pi / 180
         right = SIMD2(cos(h), sin(h))
         down = SIMD2(-sin(h), cos(h))
-        half = MapPlanner.glass / 2 + room
-        let off = MapPlanner.glass / 2 - MapPlanner.rider
+        half = window.size / 2 + room
+        let off = window.origin + window.size / 2 - window.rider
         middle = at + right * off.x + down * off.y
     }
     /// How far it reaches along x and y.

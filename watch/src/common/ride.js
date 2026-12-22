@@ -1,25 +1,41 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 4
+export const VERSION = 5
 
 export function blank() {
   return {
-    phase: 'wait', turn: '', dist: '', act: '', street: '', then: '', gap: '', foot: '', note: '', cam: '',
-    kph: 0, limit: 0, over: 0, done: -1, dark: 0, title: '', text: '', idle: 0, ride: '', mapped: false
+    phase: 'wait', turn: '', dist: '', act: '', street: '', then: '', gap: '', clock: '', trip: '', cam: '', sign: 0,
+    kph: 0, limit: 0, over: 0, warn: 0, run: 0, dark: 0, title: '', text: '', idle: 0, ride: '', b: {}, fill: null
   }
 }
 
 // What the rider has chosen on the phone. Lasts from one ride to the next.
-export const choices = () => ({ mark: 'arrow', scroll: 1, light: 0, rest: 0 })
+export const choices = () => ({ mark: 'arrow', light: 0, rest: 0 })
 
-// The heights of the two cards over the map: what the rider has left out takes no room.
-export function heights(s) {
-  const above = 28 + (s.turn ? 62 : 0) + 36 + (s.turn && s.act && s.street ? 26 : 0) + (s.then ? 34 : 0) + 10
-  const pace = s.kph >= 0 || s.limit > 0
-  const below = (s.done >= 0 ? 6 : 0) + (s.foot || s.lost ? 32 : 0) + (pace ? 60 : 0)
-  // Near the bottom the glass is narrow: words need more distance from it than the speed does.
-  return { above, below: below > 6 ? below + (pace ? 14 : 26) : 0 }
+// The phone says where every piece goes: left, top, width, height, letters, corners, edge and angle. Zeros at the end are left out.
+// Two lines of letters share the height of their box.
+export function place(n, isDouble) {
+  const s = { left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px', transform: JSON.stringify({ rotate: (n[7] || 0) + 'deg' }) }
+  if (n[4]) {
+    s.fontSize = n[4] + 'px'
+    s.lineHeight = (isDouble ? n[3] >> 1 : n[3]) + 'px'
+  }
+  if (n[5]) s.borderRadius = n[5] + 'px'
+  if (n[6]) s.borderWidth = n[6] + 'px'
+  return s
+}
+const PLAIN = ['win', 'at', 'tilt', 'two']
+// Where a warning stands without a ride.
+export const CARD = place([8, 336, 196, 134, 0, 30])
+// The styles of all pieces, and the map's window with the rider's place in the glass: null on the face without a map.
+export function places(box) {
+  const b = {}
+  for (const key in box) if (!PLAIN.includes(key)) b[key] = place(box[key], box.two && key === 'street')
+  if (!box.win) return { b, spot: null }
+  const [left, top] = box.win, [x, y] = box.at
+  b.win = place(box.win)
+  return { b, spot: { x, y, left, top, tilt: box.tilt || 0 } }
 }
 
 // The phone sends JSON; some systems hand it over as text, others already opened.
@@ -33,7 +49,8 @@ export function open(raw) {
 }
 
 // Returns only what follows from one message:
-// set: fields to change, buzz: {long, times}, answer: a message type for the phone, quit: ms until the app closes.
+// set: fields to change, spot: where the map goes, when that has changed, buzz: {long, times}, answer: a message type for the phone,
+// quit: ms until the app closes.
 // `ride`: the ride the page is showing.
 export function apply(message, ride) {
   const p = message.body
@@ -45,15 +62,24 @@ export function apply(message, ride) {
       return { answer: 'PONG' }
     case 'SESSION_STARTED':
       // The same ride goes on after the glass was dark: keep what is there.
-      return { set: Object.assign(p.id && p.id === ride ? {} : blank(), { phase: 'ride', ride: p.id || '' }) }
+      return p.id && p.id === ride ? { set: { phase: 'ride', ride } } : { set: Object.assign(blank(), { phase: 'ride', ride: p.id || '' }), spot: null }
     case 'SETTINGS_UPDATE':
-      return { set: p }
-    case 'NAVIGATION_UPDATE':
-      return { set: Object.assign({ phase: 'ride' }, p) }
+      return { set: p, answer: 'SETTINGS_ACK' }
+    case 'NAVIGATION_UPDATE': {
+      const set = Object.assign({ phase: 'ride' }, p), out = { set }
+      if (p.fill) set.fill = p.fill.length ? place(p.fill) : null
+      if (p.box) {
+        delete set.box
+        const { b, spot } = places(p.box)
+        set.b = b
+        out.spot = spot
+      }
+      return out
+    }
     case 'ALERT':
       return {
         buzz: p.times ? { long: p.buzz === 'long', times: Math.min(p.times, 6) } : undefined,
-        flash: p.title ? { title: p.title, text: p.text || '' } : undefined
+        flash: p.title ? { title: p.title, text: p.text || '', calm: p.calm || 0 } : undefined
       }
     case 'ARRIVED':
       return { set: { phase: 'end', title: 'Đã đến nơi', text: p.text || '' }, buzz: { long: true, times: 2 }, quit: 8000 }

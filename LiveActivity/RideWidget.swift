@@ -7,19 +7,20 @@ struct RideWidgets: WidgetBundle {
     var body: some Widget { RideWidget() }
 }
 
-private let green = Color(red: 0.25, green: 0.85, blue: 0.55)
+/// The blue of the route on the map, light enough for a black ground.
+private let accent = Color(red: 0.30, green: 0.66, blue: 1)
 
 struct RideWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideAttributes.self) { context in
             LockScreen(destination: context.attributes.destination, state: context.state, stale: context.isStale)
-                .activityBackgroundTint(Color(red: 0.02, green: 0.20, blue: 0.14))
+                .activityBackgroundTint(Color(white: 0.09))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(green).padding(.leading, 6)
+                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(accent).padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -32,19 +33,19 @@ struct RideWidget: Widget {
                     VStack(alignment: .leading, spacing: 4) {
                         if !s.distance.isEmpty { Text(s.distance).font(.title2.bold()).monospacedDigit() }
                         Text(line(s, stale: context.isStale)).font(.subheadline).lineLimit(2)
-                        if !s.left.isEmpty { ProgressView(value: s.done).tint(green) }
+                        if !s.left.isEmpty { ProgressView(value: s.done).tint(accent) }
                     }
                     .padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(accent).fontWeight(.bold)
             } compactTrailing: {
                 // Without a route or a camera ahead there is still the limit.
                 Text(s.distance.isEmpty ? s.limit.map(String.init) ?? "" : s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
             } minimal: {
-                Image(systemName: s.symbol).foregroundStyle(green).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(accent).fontWeight(.bold)
             }
-            .keylineTint(green)
+            .keylineTint(accent)
         }
     }
 }
@@ -63,7 +64,7 @@ private struct LockScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(green).frame(width: 52)
+                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(accent).frame(width: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     if !state.distance.isEmpty { Text(state.distance).font(.system(size: 30, weight: .heavy)).monospacedDigit() }
                     Text(state.instruction).font(.headline).lineLimit(2)
@@ -78,7 +79,7 @@ private struct LockScreen: View {
                         .accessibilityLabel("Giới hạn \(limit)")
                 }
             }
-            if !state.left.isEmpty { ProgressView(value: state.done).tint(green) }
+            if !state.left.isEmpty { ProgressView(value: state.done).tint(accent) }
             HStack {
                 Text(destination).lineLimit(1)
                 Spacer()

@@ -27,20 +27,48 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    enum Need: Hashable { case ride, screen, options, install }
+    enum Need: Hashable { case ride, screen, install }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 4
+    static let watchVersion = 5
+
+    /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
+    struct Facts: Codable, Equatable {
+        struct App: Codable, Equatable, Identifiable {
+            var package: String, name: String, version: Int
+            var id: String { package }
+        }
+        /// As Mi Fitness calls it, or its model.
+        var name: String?
+        var firmware: String?
+        /// Bytes.
+        var used: Int?, total: Int?
+        var apps: [App]?
+    }
 
     @Published private(set) var state = State.off
+    /// Percent, as long as the Band is there.
     @Published private(set) var battery: Int?
-    @Published private(set) var model: String?
-    /// Version of our app on the Band; nil when it is not installed.
-    @Published private(set) var installedVersion: Int?
+    @Published private(set) var isCharging = false
+    @Published private(set) var facts = Facts.load() { didSet { if facts != oldValue { facts.save() } } }
+    /// The watches Mi Fitness knows, and the one this app talks to.
+    @Published private(set) var watches: [PairedWatch] = []
+    @Published private(set) var chosen = PairingStore.chosen
     @Published private(set) var installing: Double?
+    /// Why the last installation did not work.
+    @Published private(set) var installTrouble: String?
+    /// The app that is being deleted from the Band.
+    @Published private(set) var removing: String?
     @Published var notice: String?
     @Published private(set) var isSetUp = PairingStore.hasKey
+    /// Whether our page on the Band answers. Asked at the end of the set-up.
+    enum Check { case never, asking, works, silent }
+    @Published private(set) var check = Check.never
+
+    /// Version of our app on the Band; nil when it is not installed.
+    var installedVersion: Int? { facts.apps?.first { $0.package == Self.package }?.version }
+    var name: String { facts.name ?? "Xiaomi Smart Band" }
 
     /// The rider pressed stop on the Band.
     var onStop: () -> Void = {}
@@ -58,11 +86,18 @@ final class BandManager: ObservableObject {
     private var readyAt = Date.distantPast
     private var reclaims = 0
     private var installStarted = Date()
+    /// The Band has listed its apps on this link. Before that none of them can be opened.
+    @Published private(set) var isListed = false
+    private var checkSince = Date.distantPast
 
     private var pageWasOpen = false
     /// Since when the page is there without having been told about the ride; nil once it has been.
     private var greetingSince: Date?
     private var begunAt = Date.distantPast
+    /// When the rider's choices were sent, until the page confirms them.
+    private var settling: (since: Date, tries: Int)?
+    /// The last word of a ride, while the Band is out of reach.
+    private var farewell: (kind: RideWire.Kind, payload: [String: WireValue], until: Date)?
 
     /// What the rider has chosen; takes effect at once, also during a ride.
     var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
@@ -100,7 +135,7 @@ final class BandManager: ObservableObject {
     }
     var packageURL: URL? { Bundle.main.url(forResource: "DuongDi", withExtension: "rpk") }
     var needsInstall: Bool { packageURL != nil && (installedVersion ?? 0) < Self.watchVersion }
-    private var isActive: Bool { state == .searching || state == .connecting || state == .ready }
+    var isActive: Bool { state == .searching || state == .connecting || state == .ready }
 
     init() {
         radio.onEvent = { [weak self] in self?.handle($0) }
@@ -109,19 +144,59 @@ final class BandManager: ObservableObject {
             guard let self else { return }
             self.session?.message(Self.package, self.wire.message(.map, payload), urgent: urgent)
         }
+        mapper.onFace = { [weak self] in self?.sendFace(Date(), atOnce: true) }
+        #if targetEnvironment(simulator)
+        pretend(UserDefaults.standard.integer(forKey: "sampleBand"))
+        #endif
     }
+    #if targetEnvironment(simulator)
+    /// A simulator has no Bluetooth. Launched with -sampleBand 5 it shows a made-up Band with version 5 of our app, for pictures.
+    private func pretend(_ version: Int) {
+        guard version > 0 else { return }
+        let key = String(repeating: "0f", count: 16)
+        let record = #"[{"name":"Xiaomi Smart Band 10","mac":"00:00:00:00:1A:2B","encryptKey":"\#(key)"},{"name":"Xiaomi Watch S4","mac":"00:00:00:00:3C:4D","encryptKey":"\#(key)"}]"#
+        watches = PairedWatch.list(in: Data(record.utf8))
+        chosen = watches.first?.id
+        facts = Facts(name: watches.first?.title, firmware: "3.2.8", used: 20 << 20, total: 127 << 20,
+                      apps: [.init(package: Self.package, name: "GNavi", version: version), .init(package: "com.example.notes", name: "Ghi chú", version: 12)])
+        battery = 78
+        isSetUp = true
+        isListed = true
+        state = .ready
+    }
+    #endif
 
     // MARK: Set-up
 
     /// The Mi Fitness folder the user picked. Reads files, so it answers later.
     func link(_ folder: URL, done: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = PairingStore.link(folder)
+            let found = PairingStore.link(folder), watches = found ? PairingStore.watches() : []
             DispatchQueue.main.async { [weak self] in
+                if found { self?.watches = watches }
                 self?.setUpChanged()
                 done(found)
             }
         }
+    }
+    /// Asks Mi Fitness's folder which watches there are.
+    func findWatches() {
+        guard isSetUp else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let watches = PairingStore.watches()
+            DispatchQueue.main.async { [weak self] in if !watches.isEmpty { self?.watches = watches; self?.nameWatch() } }
+        }
+    }
+    /// The one in use: chosen, or the only one there is.
+    var watch: PairedWatch? { watches.first { $0.id == chosen } ?? (watches.count == 1 ? watches[0] : nil) }
+    private func nameWatch() { if let watch { facts.name = watch.title } }
+    func choose(_ watch: PairedWatch) {
+        guard watch.id != self.watch?.id, !riding else { return }
+        PairingStore.chosen = watch.id
+        chosen = watch.id
+        facts = Facts()
+        nameWatch()
+        setUpChanged()
     }
     func save(key text: String) -> Bool {
         guard PairingStore.save(text: text) else { return false }
@@ -133,9 +208,14 @@ final class BandManager: ObservableObject {
         PairingStore.forget()
         knownID = nil
         isSetUp = false
+        watches = []
+        chosen = nil
+        facts = Facts()
+        check = .never
     }
     private func setUpChanged() {
         isSetUp = PairingStore.hasKey
+        nameWatch()
         knownID = nil
         tries = 0
         if !needs.isEmpty { connect() }
@@ -153,6 +233,11 @@ final class BandManager: ObservableObject {
     func release(_ need: Need) {
         needs.remove(need)
         if needs.isEmpty { idleSince = Date() }
+    }
+    /// The user wants Mi Fitness to have the Band.
+    func letGo() {
+        release(.screen)
+        if needs.isEmpty { disconnect() }
     }
     func retryNow() {
         tries = 0
@@ -181,6 +266,8 @@ final class BandManager: ObservableObject {
                     Journal.add(.band, "App trên vòng mở nhưng chưa chào, vẫn bắt đầu")
                     beginOnPage()
                 }
+                if let sent = settling, now.timeIntervalSince(sent.since) >= 4 { settle(tries: sent.tries + 1) }
+                if check == .asking, now.timeIntervalSince(checkSince) > 45 { checked(.silent) }
                 sendFace(now)
                 renewPage(now)
             }
@@ -205,9 +292,13 @@ final class BandManager: ObservableObject {
                 guard let self, self.attempt == mine, self.state == .searching else { return }
                 guard !keys.isEmpty else { return self.failed(.noKey) }
                 self.keys = keys
-                self.radio.open(known: self.knownID, patient: self.riding)
+                self.radio.open(known: self.knownID, suffix: self.watch?.suffix ?? self.nameEnd, patient: self.riding)
             }
         }
+    }
+    /// The four digits at the end of the kept name, when there are any.
+    private var nameEnd: String? {
+        facts.name?.split(separator: " ").last.flatMap { $0.count == 4 && $0.allSatisfy(\.isHexDigit) ? String($0) : nil }
     }
     private func disconnect() {
         retry?.cancel()
@@ -239,6 +330,12 @@ final class BandManager: ObservableObject {
         mapper.closed()
         greetingSince = nil
         begunAt = .distantPast
+        settling = nil
+        isListed = false
+        battery = nil
+        isCharging = false
+        removing = nil
+        if check == .asking { check = .silent }
     }
 
     private func failed(_ trouble: Trouble) {
@@ -284,11 +381,22 @@ final class BandManager: ObservableObject {
             if let key = session?.key { DispatchQueue.global(qos: .utility).async { PairingStore.remember(key) } }
             Journal.add(.band, "Đăng nhập xong")
         case .battery(let level): battery = level
-        case .model(let name): model = name
+        case .charging(let on): isCharging = on
+        case .model(let name): if facts.name == nil { facts.name = name }
+        case .firmware(let version): facts.firmware = version
+        case .storage(let used, let total):
+            facts.used = used
+            facts.total = total
         case .apps(let apps):
-            installedVersion = apps.first { $0.package == Self.package }?.version
+            facts.apps = apps.map { Facts.App(package: $0.package, name: $0.name, version: $0.version) }
+            isListed = true
             Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
+            sayFarewell()
             openPage()
+        case .removed(let package, let gone):
+            Journal.add(.band, "Xoá \(package): \(gone ? "xong" : "không được")")
+            removing = nil
+            if !gone { notice = "Chưa xoá được app này. Thử lại." }
         case .appOpened(let package):
             guard package == Self.package else { break }
             page.heard(Date())
@@ -305,16 +413,15 @@ final class BandManager: ObservableObject {
         case .installed:
             let seconds = Date().timeIntervalSince(installStarted)
             Journal.add(.band, "Cài xong sau \(Int(seconds)) s, đã gửi \(radio.sent) byte")
+            // Its own list follows; until then nobody must think that the old one is still there.
+            facts.apps = (facts.apps ?? []).filter { $0.package != Self.package } + [Facts.App(package: Self.package, name: "GNavi", version: Self.watchVersion)]
             installing = nil
-            notice = "Đã cài GNavi lên vòng."
             release(.install)
         case .installFailed(let reason):
             Journal.add(.band, "Cài hỏng: \(reason)")
             installing = nil
+            installTrouble = reason.installAdvice
             release(.install)
-            if case .installRejected(let code) = reason {
-                notice = "Vòng từ chối cài (mã \(code)). Có thể vòng đã hết chỗ."
-            } else { notice = "Gói cài cho vòng bị hỏng." }
         case .failed(.keyRejected): failed(.keyRejected)
         case .failed(.noAnswer): failed(.noAnswer)
         case .failed(.busy): failed(.radio(.busy))
@@ -345,11 +452,13 @@ final class BandManager: ObservableObject {
         isDark = false
         wakeAsked = nil
         cannotWake = false
+        farewell = nil
+        check = .never
         hold(.ride)
         openPage()
     }
     private func openPage() {
-        guard riding, !page.isActive, state == .ready, installedVersion != nil else { return }
+        guard riding, !page.isActive, state == .ready, isListed, installedVersion != nil else { return }
         // After a lost link the page is still there but believes that the phone is gone.
         if pageWasOpen { session?.tellPresence(Self.package, here: true) }
         pageWasOpen = false
@@ -362,11 +471,19 @@ final class BandManager: ObservableObject {
         greetingSince = nil
         begunAt = Date()
         wire.forget()
-        send(.settings, lookInUse.fields)
+        settle(tries: 1)
         send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
-        if look.map { mapper.opened(pageMap.have, version: pageVersion) }
+        mapper.opened(pageMap.have, version: pageVersion)
+    }
+    /// Tells the page what the rider has chosen, again if need be: pages from version 5 on confirm it.
+    private func settle(tries: Int) {
+        settling = nil
+        guard riding, page.isOpen, session?.isHeld == false else { return }
+        send(.settings, lookInUse.fields)
+        guard pageVersion >= 5 else { return }
+        if tries < 3 { settling = (Date(), tries) } else { Journal.add(.band, "Vòng chưa xác nhận lựa chọn hiển thị") }
     }
     /// Pictures fill up the page's memory: close it in good time, before the Band does, and open it again.
     private func renewPage(_ now: Date) {
@@ -382,19 +499,20 @@ final class BandManager: ObservableObject {
     private func lookChanged(_ old: BandLook) {
         mapper.change(look)
         guard riding, page.isOpen else { return }
-        if look.fields != old.fields { send(.settings, lookInUse.fields) }
-        if look.map != old.map {
-            if look.map { mapper.opened(pageMap.have, version: pageVersion) } else {
-                mapper.closed()
-                send(.map, ["k": "off"])
-            }
-        }
+        if look.fields != old.fields { settle(tries: 1) }
         faceSentAt = .distantPast
         sendFace(Date())
     }
     /// After looking for the way again.
     func newRoute(_ route: Route) { mapper.route(route) }
-    func move(_ rider: MapRider) { mapper.move(rider) }
+    func move(_ rider: MapRider) {
+        mapper.move(rider)
+        // Not while the glass is dark on purpose; it comes back for the turn.
+        if state == .ready, !isDark, let step = page.rides(Date(), speed: rider.speed) {
+            Journal.add(.band, "Xe đi tiếp, mở lại app trên vòng")
+            perform(step)
+        }
+    }
     private func perform(_ step: BandPage.Step?) {
         guard let step else { return }
         switch step {
@@ -425,6 +543,7 @@ final class BandManager: ObservableObject {
             pageMap = map
             pageVersion = version
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
+            if check == .asking { return checked(.works) }
             if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
@@ -432,6 +551,7 @@ final class BandManager: ObservableObject {
         case .receipt(let receipt):
             pageMap = receipt
             mapper.receipt(receipt)
+        case .settled: settling = nil
         case .command, .pong, .bye: break
         }
     }
@@ -441,6 +561,7 @@ final class BandManager: ObservableObject {
         self.face = face
         let camera = camera.flatMap { $0.meters <= Double(look.cameraMeters) ? $0 : nil }
         self.face.camera = camera?.meters
+        self.face.cameraLimit = camera.flatMap { Int($0.camera.detail) }
         self.face.speeding = face.limit.map { face.kph > $0 + look.margin } ?? false
         let now = Date()
         warn(camera, now)
@@ -480,10 +601,14 @@ final class BandManager: ObservableObject {
         }
     }
     /// At most once a second, and only after the last one has arrived: a slow link must not pile up old news.
-    private func sendFace(_ now: Date) {
+    /// `atOnce`: the other face is due.
+    private func sendFace(_ now: Date, atOnce: Bool = false) {
         // Before the greeting the page would take the numbers for the whole story and never ask for the map.
-        guard riding, page.isOpen, greetingSince == nil, let session, !session.isHeld, session.urgentBacklog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
-              let message = wire.update(face.fields(look, now: now).merging(["dark": .int(isDark ? 1 : 0)]) { $1 }) else { return }
+        guard riding, page.isOpen, greetingSince == nil, let session, !session.isHeld else { return }
+        guard atOnce || session.urgentBacklog == 0 && now.timeIntervalSince(faceSentAt) >= 0.9 else { return }
+        var fields = face.fields(look, on: mapper.isShowing ? .map : .text, now: now)
+        fields["dark"] = .int(isDark ? 1 : 0)
+        guard let message = wire.update(fields) else { return }
         faceSentAt = now
         session.message(Self.package, message)
     }
@@ -496,20 +621,38 @@ final class BandManager: ObservableObject {
         perform(page.needed(Date()))
     }
     func arrive(_ name: String) {
-        if page.isOpen { send(.arrived, ["text": .text(name)]) } else { notify("Đã đến nơi", name) }
-        finishRide()
+        if !page.isOpen { notify("Đã đến nơi", name) }
+        finishRide(.arrived, ["text": .text(name)])
     }
-    func endRide() {
-        guard riding else { return }
-        if page.isOpen { send(.ended) }
-        finishRide()
-    }
-    private func finishRide() {
+    func endRide() { if riding { finishRide(.ended) } }
+    private func finishRide(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) {
+        if page.isOpen, state == .ready, session?.isHeld == false { send(kind, payload) } else if page.isOpen || pageWasOpen {
+            // The page still shows the ride: tell it as soon as the Band is back.
+            farewell = (kind, payload, Date().addingTimeInterval(60))
+        }
         destination = nil
         page.stop()
         mapper.stop()
+        settling = nil
         // The last message still has to get there.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.riding == false { self?.release(.ride) } }
+        letGoOfRide(after: farewell == nil ? 5 : 60)
+    }
+    private func letGoOfRide(after seconds: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, !self.riding else { return }
+            if let farewell = self.farewell, farewell.until.timeIntervalSinceNow > 1 { return }
+            self.farewell = nil
+            self.release(.ride)
+        }
+    }
+    private func sayFarewell() {
+        guard let last = farewell, session?.isHeld == false else { return }
+        farewell = nil
+        pageWasOpen = false
+        session?.tellPresence(Self.package, here: true)
+        send(last.kind, last.payload)
+        Journal.add(.band, "Đã gửi lại tin kết thúc chuyến")
+        letGoOfRide(after: 5)
     }
     private func send(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) {
         session?.message(Self.package, wire.message(kind, payload))
@@ -555,11 +698,39 @@ final class BandManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in self?.nextTrial() }
     }
 
+    /// Opens our page to see whether it answers. Some Bands first have to learn which apps this phone has; that takes a while.
+    func checkPage() {
+        guard !riding, state == .ready, isListed, installedVersion != nil, check != .asking else { return }
+        check = .asking
+        checkSince = Date()
+        if let step = page.start(Date()) { perform(step) } else { checked(.works) }
+    }
+    private func checked(_ result: Check) {
+        check = result
+        page.stop()
+        Journal.add(.band, result == .works ? "App trên vòng trả lời" : "App trên vòng không trả lời")
+    }
+
+    func remove(_ package: String) {
+        guard state == .ready, removing == nil, installing == nil, !riding else { return }
+        removing = package
+        session?.remove(package)
+    }
+
     func install() {
         guard state == .ready, installing == nil, !riding, let url = packageURL, let data = try? Data(contentsOf: url) else { return }
         hold(.install)
+        installTrouble = nil
         installing = 0
         installStarted = Date()
         session?.install(package: Self.package, version: Self.watchVersion, bytes: Bytes(data))
     }
+}
+
+extension BandManager.Facts {
+    private static let key = "bandFacts"
+    static func load() -> Self {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
+    }
+    func save() { if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) } }
 }

@@ -7,18 +7,45 @@ public enum BandFailure: Error, Equatable, Sendable {
     /// Another app holds on to the link.
     case busy
     case installRejected(Int), badPackage
+
+    /// What went wrong with an installation, and what helps.
+    public var installAdvice: String {
+        switch self {
+        case .installRejected(1): return "Vòng đang bận. Đợi một lát rồi thử lại."
+        case .installRejected(2): return "Bản này đã có trên vòng."
+        // Too many apps, or no room for this one.
+        case .installRejected(3), .installRejected(7): return "Vòng đã hết chỗ. Xoá bớt app trên vòng rồi thử lại."
+        case .installRejected(4): return "Pin vòng yếu. Sạc vòng rồi thử lại."
+        case .installRejected(5): return "Trên vòng đang có bản mới hơn."
+        case .installRejected(6): return "Vòng này không nhận app cài từ ngoài."
+        case .installRejected(let code): return "Vòng từ chối cài (mã \(code)). Khởi động lại vòng rồi thử lại."
+        case .badPackage: return "Gói cài cho vòng bị hỏng. Hãy cài lại GNavi trên iPhone."
+        default: return "Vòng không trả lời. Kết nối lại vòng rồi thử lại."
+        }
+    }
 }
 
-public struct BandApp: Equatable, Sendable {
+public struct BandApp: Equatable, Sendable, Identifiable {
     public let package: String
     public let fingerprint: Bytes
     public let version: Int
+    /// As the Band shows it; its package when the Band does not say.
+    public let name: String
+    public var id: String { package }
+    public init(package: String, fingerprint: Bytes, version: Int, name: String = "") {
+        self.package = package; self.fingerprint = fingerprint; self.version = version
+        self.name = name.isEmpty ? package : name
+    }
 }
 
 public enum BandEvent: Equatable, Sendable {
     case ready
     case battery(Int)
+    case charging(Bool)
     case model(String)
+    case firmware(String)
+    /// Bytes.
+    case storage(used: Int, total: Int)
     case apps([BandApp])
     /// The app on the Band asks for its phone app; it has been told we are here.
     case appOpened(String)
@@ -30,6 +57,8 @@ public enum BandEvent: Equatable, Sendable {
     case installProgress(Double)
     case installed
     case installFailed(BandFailure)
+    /// An app is gone from the Band, or still there although it was told to go.
+    case removed(String, Bool)
     case failed(BandFailure)
 }
 
@@ -58,7 +87,9 @@ public final class BandSession {
     private static let loginLimit = 3.0
     private static let loginTries = 5
     private enum Phase { case idle, opening, open, closed }
-    private struct Upload { let bytes: Bytes; var parts = 0 }
+    private struct Upload { let bytes: Bytes; var parts = 0; var movedAt: Date }
+    /// Seconds without any sign of life from an installation.
+    private static let installLimit = 30.0
 
     private let write: (Data) -> Void
     private let event: (BandEvent) -> Void
@@ -86,6 +117,9 @@ public final class BandSession {
 
     private var fingerprints: [String: Bytes] = [:]
     private var upload: Upload?
+    /// The app that has been told to go, since when, and when to look for it next.
+    private var removing: (package: String, since: Date, lookAt: Date)?
+    private static let removeLimit = 6.0
 
     public private(set) var isReady = false
     /// The pairing key this Band accepted.
@@ -151,6 +185,7 @@ public final class BandSession {
             guard phase == .open else { return }
             guard let result = pipe.tick(now, radioBusy: radioBusy()) else { return fail(.lost) }
             carry(result)
+            tickApps()
         }
     }
 
@@ -173,7 +208,10 @@ public final class BandSession {
             send(Frame(kind: .data, sequence: sequence, payload: [packet.channel.rawValue, packet.encrypted ? 2 : 1] + body))
         }
         for packet in r.arrived {
-            if let part = packet.part, let upload, upload.parts > 0 { event(.installProgress(Double(part) / Double(upload.parts))) }
+            if let part = packet.part, let parts = upload?.parts, parts > 0 {
+                upload?.movedAt = now
+                event(.installProgress(Double(part) / Double(parts)))
+            }
         }
     }
 
@@ -236,14 +274,25 @@ public final class BandSession {
         }
         switch (type, subtype) {
         case (2, 1):
-            if let level = message.message(4)?.message(2)?.message(1)?.int(1) { event(.battery(level)) }
+            guard let battery = message.message(4)?.message(2)?.message(1) else { return }
+            if let level = battery.int(1) { event(.battery(level)) }
+            if let state = battery.int(2) { event(.charging(state == 1)) }
+        // On and off the charger, unasked.
+        case (2, 79):
+            if let state = message.message(4)?.message(49)?.int(1) { event(.charging(state == 1)) }
+            if isReady { command(2, 1) }
         case (2, 2):
-            if let model = message.message(4)?.message(3)?.text(4) { event(.model(model)) }
+            guard let device = message.message(4)?.message(3) else { return }
+            if let model = device.text(4) { event(.model(model)) }
+            if let firmware = device.text(2) { event(.firmware(firmware)) }
+        case (2, 62):
+            if let s = message.message(4)?.message(44), let used = s.int(1), let total = s.int(2), total > 0, used <= total { event(.storage(used: used, total: total)) }
         case (20, 0): listApps(message)
         case (20, 1): installAnswer(message.message(22)?.message(3)?.int(1) ?? 0)
         case (20, 2):
             if upload != nil { upload = nil; event(.installed) }
             refreshApps()
+            refreshStatus()
         case (20, 6):
             guard let app = message.message(22)?.message(5), let package = app.text(1) else { return }
             remember(package, app.data(2))
@@ -371,9 +420,9 @@ public final class BandSession {
             case .first:
                 isReady = true
                 event(.ready)
-                command(2, 1)
                 command(2, 2)
                 refreshApps()
+                refreshStatus()
             case .register: event(.registered(true))
             case .reclaim: event(.reclaimed)
             }
@@ -409,14 +458,45 @@ public final class BandSession {
     }
 
     public func refreshApps() { if isReady { command(20, 0) } }
+    /// Battery and storage.
+    public func refreshStatus() {
+        guard isReady else { return }
+        command(2, 1)
+        command(2, 62)
+    }
+    /// Deletes an app from the Band. `removed` tells how it went.
+    public func remove(_ package: String) {
+        guard removing == nil, let app = reference(package) else { return event(.removed(package, false)) }
+        removing = (package, now, now.addingTimeInterval(1))
+        command(20, 3) { $0.message(22) { $0.message(5, app) } }
+    }
+    private func tickApps() {
+        if let r = removing, now >= r.lookAt {
+            // The list says whether it is really gone.
+            removing?.lookAt = now.addingTimeInterval(2)
+            if now.timeIntervalSince(r.since) < Self.removeLimit { refreshApps() } else {
+                removing = nil
+                event(.removed(r.package, false))
+            }
+        }
+        if let u = upload, now.timeIntervalSince(u.movedAt) > Self.installLimit {
+            upload = nil
+            event(.installFailed(.noAnswer))
+        }
+    }
 
     private func listApps(_ message: ProtoReader) {
         let apps = (message.message(22)?.message(1)?.messages(1) ?? []).compactMap { a -> BandApp? in
             guard let package = a.text(1) else { return nil }
-            return BandApp(package: package, fingerprint: a.data(2) ?? [], version: a.int(3) ?? 0)
+            return BandApp(package: package, fingerprint: a.data(2) ?? [], version: a.int(3) ?? 0, name: a.text(5) ?? "")
         }
         fingerprints = Dictionary(apps.map { ($0.package, $0.fingerprint) }, uniquingKeysWith: { $1 })
         event(.apps(apps))
+        if let r = removing, fingerprints[r.package] == nil {
+            removing = nil
+            event(.removed(r.package, true))
+            refreshStatus()
+        }
     }
     private func remember(_ package: String, _ fingerprint: Bytes?) {
         if let fingerprint, !fingerprint.isEmpty { fingerprints[package] = fingerprint }
@@ -449,7 +529,7 @@ public final class BandSession {
         guard isReady, upload == nil else { return }
         // Quick apps are zip archives.
         guard bytes.starts(with: [0x50, 0x4b]), bytes.count < 2_000_000 else { return event(.installFailed(.badPackage)) }
-        upload = Upload(bytes: bytes)
+        upload = Upload(bytes: bytes, movedAt: now)
         command(20, 1) { $0.message(22) { $0.message(2) {
             $0.text(1, package)
             $0.int(2, version)
@@ -483,6 +563,7 @@ public final class BandSession {
         let size = max(min(answer.int(5) ?? 2048, maxPacket - 16), 64) - 4
         let parts = (body.count + size - 1) / size
         upload?.parts = parts
+        upload?.movedAt = now
         for part in 1...parts {
             let slice = body[((part - 1) * size)..<min(part * size, body.count)]
             carry(pipe.add(BandPipe.Packet(channel: .bulk, body: little(parts, 2) + little(part, 2) + Bytes(slice), part: part), now))

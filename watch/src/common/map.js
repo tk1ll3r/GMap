@@ -3,8 +3,6 @@
 //
 // The pictures have north up. The page turns them so that the ride points up the glass.
 
-// The rider's place on the glass.
-export const RIDER = { x: 106, y: 371 }
 // Pictures on the glass at once, and files kept in store.
 export const SLOTS = 12
 export const FILES = 36
@@ -104,10 +102,11 @@ export function hang(cell, at) {
 export const stale = (at, view) => !at || Math.abs(swing(at.a, view.a)) >= 2 || Math.max(Math.abs(at.x - view.x), Math.abs(at.y - view.y)) > 500
 
 // The rider's mark, a picture of 52 pixels, when the glass looks at `view` instead of the rider.
+// `spot`: the rider's place on the glass, and by how much the whole face is turned across the wrist.
 export const MARK = 26
-export function mark(ride, view) {
-  const p = turned(ride.x - view.x, ride.y - view.y, view.a), a = Math.round(swing(view.a, ride.a)), c = turned(-MARK, -MARK, -a)
-  return spin(RIDER.x + p.x + c.x, RIDER.y + p.y + c.y, a)
+export function mark(ride, view, spot) {
+  const p = turned(ride.x - view.x, ride.y - view.y, view.a), a = Math.round(swing(view.a, ride.a)) + spot.tilt, c = turned(-MARK, -MARK, -a)
+  return spin(spot.x + p.x + c.x, spot.y + p.y + c.y, a)
 }
 
 // Hands the cells of a set to picture slots. A cell that stays keeps its slot, so nothing flickers.
@@ -182,9 +181,9 @@ export class Finger {
   late(now) { return !!this.view && now > this.until }
 }
 
-// How often the Band moves the map: as often as it can draw it, with a little time left for messages and fingers.
+// How often the Band moves the map: as often as it can draw it. Messages and fingers are heard between two drawings.
 export const QUICK = 80
-export const SLOW = 400
+export const SLOW = 260
 export class Pace {
   constructor() { this.wait = 120; this.mean = 0; this.most = 0; this.draw = 0; this.drawn = []; this.clear() }
   clear() { this.last = 0; this.count = 0; this.sum = 0 }
@@ -207,7 +206,7 @@ export class Pace {
   drew(ms) {
     this.drawn = this.drawn.concat(ms).slice(-5)
     this.draw = this.drawn.slice().sort((a, b) => a - b)[this.drawn.length >> 1]
-    const wait = Math.min(Math.max(Math.round(this.draw * 1.3), QUICK), SLOW)
+    const wait = Math.min(Math.max(this.draw, QUICK), SLOW)
     if (Math.abs(wait - this.wait) < this.wait / 10) return false
     this.wait = wait
     return true

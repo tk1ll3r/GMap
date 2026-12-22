@@ -3,79 +3,55 @@
     <div class="wait" if="{{phase === 'wait'}}">
       <image class="logo" src="/common/logo.png"></image>
       <text class="head">GNavi</text>
-      <text class="soft">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở GNavi trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="hint">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở GNavi trên iPhone' : 'Đang chờ iPhone'}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 
-    <!-- With the map: turn on top, speed below, the rider in between. -->
-    <stack class="page" if="{{phase === 'ride' && mapped}}" onclick="tap" ontouchstart="down" ontouchmove="drag" ontouchend="up">
-      <stack class="sheet" style="left: {{mx}}px; top: {{my}}px">
-        <image for="{{slots}}" tid="id" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="{{$item.s}}"></image>
+    <!-- The phone says what is there and where it goes. Whatever appears later is drawn over what was there before,
+         so the map, the shapes and the words each have a layer that is always there. -->
+    <stack class="page" if="{{phase === 'ride'}}" onclick="tap" ontouchstart="down" ontouchmove="drag" ontouchend="up">
+      <stack class="layer">
+        <stack class="window" if="{{mapped}}" style="{{b.win}}">
+          <stack class="sheet" style="left: {{mx}}px; top: {{my}}px">
+            <image for="{{slots}}" tid="id" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="{{$item.s}}"></image>
+          </stack>
+        </stack>
+        <image class="mark" if="{{mapped}}" src="/common/mark/{{mark}}.png" style="{{ms}}"></image>
       </stack>
-      <image class="mark" src="/common/mark/{{mark}}.png" style="{{ms}}"></image>
-      <div class="above" style="height: {{above}}px">
-        <div class="way" if="{{turn}}">
-          <image class="small" src="/common/turn/{{turn}}.png"></image>
-          <text class="far">{{dist}}</text>
-        </div>
-        <marquee class="road" if="{{scroll}}" scrollamount="{{40}}" text-offset="{{40}}">{{street || act || 'Đang định vị'}}</marquee>
-        <text class="road" if="{{!scroll}}">{{street || act || 'Đang định vị'}}</text>
-        <text class="does" if="{{turn && act && street}}">{{act}}</text>
-        <div class="after" if="{{then}}">
-          <text class="gap">rồi</text>
-          <image class="tiny-turn" src="/common/turn/{{then}}.png"></image>
-          <text class="gap">{{gap}}</text>
-        </div>
-      </div>
-      <div class="pill" if="{{cam || note}}" style="top: {{above + 8}}px"><text class="{{note ? 'note' : 'cam'}}">{{note || 'Camera ' + cam}}</text></div>
-      <div class="below" if="{{below}}" style="top: {{520 - below}}px; height: {{below}}px">
-        <div class="track" if="{{done >= 0}}"><div class="done" style="width: {{done * 2.12}}px"></div></div>
-        <text class="foot" if="{{foot || lost}}">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
-        <div class="pace" if="{{kph >= 0 || limit > 0}}">
-          <text class="kmh {{over ? 'fast' : ''}}" if="{{kph >= 0}}">{{kph}}</text>
-          <div class="post" if="{{limit > 0}}"><text class="max">{{limit}}</text></div>
-        </div>
-      </div>
+      <stack class="layer">
+        <div class="dark" if="{{b.panel}}" style="{{b.panel}}"></div>
+        <div class="dark" if="{{b.tab}}" style="{{b.tab}}"></div>
+        <div class="dark" if="{{b.chip}}" style="{{b.chip}}"></div>
+        <div class="ring" if="{{b.ring}}" style="{{b.ring}}"></div>
+        <div class="{{over ? 'fast' : 'disc'}}" if="{{b.disc}}" style="{{b.disc}}"></div>
+        <div class="pill" if="{{b.pill}}" style="{{b.pill}}"></div>
+      </stack>
+      <stack class="layer">
+        <div class="track" if="{{b.track}}" style="{{b.track}}"></div>
+        <div class="ring" if="{{b.sign}}" style="{{b.sign}}"></div>
+        <div class="done" if="{{fill}}" style="{{fill}}"></div>
+        <image if="{{b.arrow}}" src="/common/{{mapped ? 'turn' : 'large'}}/{{turn}}.png" style="{{b.arrow}}"></image>
+        <image if="{{b.then}}" src="/common/turn/{{then}}.png" style="{{b.then}}"></image>
+      </stack>
+      <stack class="layer">
+        <text class="bold" if="{{b.clock}}" style="{{b.clock}}">{{clock}}</text>
+        <text class="ink" if="{{b.limit}}" style="{{b.limit}}">{{limit}}</text>
+        <text class="{{over && !b.disc ? 'red' : 'bold'}}" if="{{b.speed}}" style="{{b.speed}}">{{kph}}</text>
+        <text class="{{b.disc ? 'bold' : 'soft'}}" if="{{b.unit}}" style="{{b.unit}}">km/h</text>
+        <text class="ink" if="{{b.number}}" style="{{b.number}}">{{sign}}</text>
+        <text class="bold" if="{{b.camera}}" style="{{b.camera}}">{{cam}}</text>
+        <text class="bold" if="{{b.distance}}" style="{{b.distance}}">{{dist}}</text>
+        <text class="act" if="{{b.action}}" style="{{b.action}}">{{act}}</text>
+        <marquee class="bold" if="{{b.street && run}}" scrollamount="{{40}}" text-offset="{{40}}" style="{{b.street}}">{{street}}</marquee>
+        <text class="{{warn ? 'warn' : 'name'}}" if="{{b.street && !run}}" style="{{b.street}}">{{street}}</text>
+        <text class="soft" if="{{b.trip}}" style="{{b.trip}}">{{trip}}</text>
+        <text class="soft" if="{{b.gap}}" style="{{b.gap}}">{{gap}}</text>
+      </stack>
     </stack>
 
-    <!-- Without it: everything in large letters. -->
-    <div class="ride" if="{{phase === 'ride' && !mapped && (turn || !act)}}" onclick="ask">
-      <image class="turn" src="/common/turn/{{turn || 'straight'}}.png"></image>
-      <text class="dist">{{dist || '…'}}</text>
-      <text class="act" if="{{act || !turn}}">{{act || 'Đang định vị'}}</text>
-      <text class="street" if="{{street}}">{{street}}</text>
-      <div class="after" if="{{then}}">
-        <text class="gap">rồi</text>
-        <image class="tiny-turn" src="/common/turn/{{then}}.png"></image>
-        <text class="gap">{{gap}}</text>
-      </div>
-      <div class="bar" if="{{done >= 0}}"><div class="done" style="width: {{done * 1.4}}px"></div></div>
-      <div class="speed" if="{{kph >= 0 || limit > 0}}">
-        <div class="kph" if="{{kph >= 0}}">
-          <text class="number {{over ? 'fast' : ''}}">{{kph}}</text>
-          <text class="unit">km/h</text>
-        </div>
-        <div class="sign" if="{{limit > 0}}"><text class="limit">{{limit}}</text></div>
-      </div>
-      <text class="cam" if="{{cam && !note}}">Camera {{cam}}</text>
-      <text class="note" if="{{note}}">{{note}}</text>
-      <text class="soft">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
-    </div>
-
-    <!-- Riding without a route and without a map. -->
-    <div class="ride roam" if="{{phase === 'ride' && !mapped && !turn && act}}" onclick="ask">
-      <text class="street">{{street || act}}</text>
-      <text class="huge {{over ? 'fast' : ''}}" if="{{kph >= 0}}">{{kph}}</text>
-      <text class="unit" if="{{kph >= 0}}">km/h</text>
-      <div class="sign big" if="{{limit > 0}}"><text class="limit most">{{limit}}</text></div>
-      <text class="cam" if="{{cam && !note}}">Camera {{cam}}</text>
-      <text class="note" if="{{note}}">{{note}}</text>
-      <text class="soft">{{lost ? 'Mất kết nối iPhone' : foot}}</text>
-    </div>
-
-    <div class="flash" if="{{flash}}" onclick="unflash">
-      <text class="head">{{flash.title}}</text>
-      <text class="line">{{flash.text}}</text>
+    <div class="{{flash && flash.calm ? 'card calm' : 'card'}}" if="{{flash || (lost && phase === 'ride')}}" style="{{b.flash || card}}" onclick="unflash">
+      <text class="title">{{flash ? flash.title : 'Mất kết nối'}}</text>
+      <text class="text">{{flash ? flash.text : 'Mở GNavi trên iPhone'}}</text>
     </div>
 
     <div class="wait" if="{{phase === 'end'}}">
@@ -85,7 +61,7 @@
 
     <div class="ask" if="{{asking}}">
       <text class="head">Dừng chỉ đường?</text>
-      <text class="button red" onclick="stop">Dừng</text>
+      <text class="button end" onclick="stop">Dừng</text>
       <text class="button" onclick="unask">Đi tiếp</text>
     </div>
   </stack>
@@ -98,8 +74,8 @@ import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
-import { Finger, Gatherer, Glide, HALF, Pace, RIDER, SLOTS, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
-import { VERSION, apply, blank, choices, heights, open, pulses } from '../../common/ride.js'
+import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
+import { CARD, VERSION, apply, blank, choices, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -112,10 +88,10 @@ const BUSY = 400
 // `id` starts at 1: a list never updates an entry whose `tid` is 0.
 const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
 const empty = () => Array.from({ length: SLOTS }, (_, k) => slot(k))
-const HOME = { x: 0, y: 0, a: 0 }
+const NOWHERE = spin(0, 0, 0)
 
 export default {
-  private: Object.assign(blank(), choices(), heights(blank()), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ms: mark(HOME, HOME) }),
+  private: Object.assign(blank(), choices(), { lost: false, asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
 
   onInit() {
     this.heardAt = 0
@@ -127,6 +103,9 @@ export default {
     this.finger = new Finger()
     this.pace = new Pace()
     this.at = null
+    // The map's window and the rider's place in the glass, by the phone's word; and whether there are pictures for it.
+    this.spot = null
+    this.charted = false
     this.frame = 0
     this.marked = ''
     this.toldAt = 0
@@ -157,11 +136,11 @@ export default {
     this.shownAt = Date.now()
     this.shine()
     this.hello()
-    this.clock = setInterval(() => this.check(), 2000)
+    this.checking = setInterval(() => this.check(), 2000)
     this.move()
   },
   onHide() {
-    clearInterval(this.clock)
+    clearInterval(this.checking)
     this.halt()
     this.lamp.release()
     this.send('BYE')
@@ -171,7 +150,7 @@ export default {
     return this.mapped && this.finger.moved
   },
   onDestroy() {
-    clearInterval(this.clock)
+    clearInterval(this.checking)
     this.halt()
     this.timers.forEach(clearTimeout)
   },
@@ -179,7 +158,6 @@ export default {
   check() {
     const quiet = Date.now() - Math.max(this.heardAt, this.shownAt)
     this.lost = quiet > SILENCE
-    this.arrange()
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
@@ -196,14 +174,15 @@ export default {
     this.heardAt = Date.now()
     this.lost = false
     if (message.type === 'MAP_TILE') return this.chart(message.body)
-    const { set, buzz, flash, answer, quit } = apply(message, this.ride)
+    const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
-    if (this.phase === 'end') this.asking = false
-    if (!this.mapped) this.halt()
-    if (set) {
-      this.arrange()
-      this.shine()
+    if (spot !== undefined) {
+      this.spot = spot
+      if (!spot && set.ride) this.charted = false
+      this.settle()
     }
+    if (this.phase === 'end') this.asking = false
+    if (set) this.shine()
     if (answer) this.send(answer)
     if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
     if (flash) this.show(flash)
@@ -226,16 +205,18 @@ export default {
     const dark = this.dark && this.phase === 'ride'
     this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
   },
-  arrange() {
-    const { above, below } = heights(this)
-    if (above !== this.above) this.above = above
-    if (below !== this.below) this.below = below
+  // The map is there as soon as both have come, its place and its pictures.
+  settle() {
+    const mapped = !!this.spot && this.charted
+    if (mapped !== this.mapped) this.mapped = mapped
+    if (mapped) this.move()
+    else this.halt()
   },
 
   chart(p) {
     if (p.k === 'off') {
-      this.mapped = false
-      this.halt()
+      this.charted = false
+      this.settle()
     } else if (p.k === 'tile') {
       const from = Date.now(), base = this.gatherer.plain
       this.load += p.d.length * (p.x === undefined ? 1 : 2)
@@ -248,7 +229,7 @@ export default {
       this.glide.set(p, Date.now(), false)
       this.move()
     } else if (p.k === 'set') {
-      if (p.new || !this.mapped) {
+      if (p.new || !this.charted) {
         this.at = null
         this.finger.release()
       }
@@ -259,9 +240,9 @@ export default {
       if (this.at) cells.forEach((c, k) => { if (c !== this.cells[k]) this.slots.splice(k, 1, slot(k, c, this.at)) })
       this.cells = cells
       this.have = latest(this.have, there.map((c) => c[0]))
-      this.glide.set(p.pos, Date.now(), !!p.new || !this.mapped)
-      this.mapped = true
-      this.move()
+      this.glide.set(p.pos, Date.now(), !!p.new || !this.charted)
+      this.charted = true
+      this.settle()
       if (there.length < p.cells.length) this.tell()
     }
   },
@@ -326,7 +307,7 @@ export default {
     setTimeout(next, 2)
   },
   step() {
-    const now = Date.now(), ride = this.glide.at(now)
+    const now = Date.now(), ride = this.glide.at(now), spot = this.spot
     if (this.finger.late(now)) this.home()
     const view = this.finger.view || ride
     if (stale(this.at, view)) {
@@ -335,10 +316,10 @@ export default {
       this.cost = Date.now() - now
     }
     const p = turned(view.x - this.at.x, view.y - this.at.y, this.at.a)
-    const x = Math.round(RIDER.x - HALF - p.x), y = Math.round(RIDER.y - HALF - p.y)
+    const x = Math.round(spot.x - spot.left - HALF - p.x), y = Math.round(spot.y - spot.top - HALF - p.y)
     if (x !== this.mx) this.mx = x
     if (y !== this.my) this.my = y
-    const m = mark(ride, view), key = m.left + m.top + m.transform
+    const m = mark(ride, view, spot), key = m.left + m.top + m.transform
     if (key !== this.marked) {
       this.marked = key
       this.ms = m
@@ -354,14 +335,14 @@ export default {
     this.finger.down(e.touches[0].clientX, e.touches[0].clientY)
   },
   drag(e) {
-    if (!this.glide.path) return
+    if (!this.mapped || !this.glide.path) return
     const now = Date.now()
     if (!this.finger.drag(e.touches[0].clientX, e.touches[0].clientY, this.glide.at(now), now)) return
     this.move()
     if (now - this.toldAt > TELL) this.tell()
   },
   up() {
-    if (this.finger.moved) this.tell()
+    if (this.mapped && this.finger.moved) this.tell()
   },
   // Back to the ride.
   home() {
@@ -369,6 +350,7 @@ export default {
     this.tell()
   },
   tap() {
+    if (!this.mapped) return this.ask()
     if (this.finger.moved) return
     if (!this.finger.view) return this.ask()
     this.home()
@@ -391,64 +373,44 @@ export default {
 </script>
 
 <style>
-  /* Barlow Semi Condensed, cut down to Latin and Vietnamese: not every Band has all Vietnamese letters. */
+  /* Roboto, cut down to Latin and Vietnamese: not every Band has all Vietnamese letters. */
   @font-face { font-family: Heavy; src: url('/common/bold.ttf'); }
   @font-face { font-family: Plain; src: url('/common/text.ttf'); }
 
   .page { width: 212px; height: 520px; background-color: #000000; }
-  .wait, .ride, .ask, .flash { width: 212px; height: 520px; flex-direction: column; align-items: center; }
-  .wait, .ask { justify-content: center; background-color: #000000; }
-  .logo { width: 96px; height: 96px; margin-bottom: 24px; }
-  .head { width: 176px; font-family: Heavy; font-size: 33px; color: #ffffff; text-align: center; }
-  .line { width: 176px; margin-top: 10px; font-family: Plain; font-size: 29px; color: #ffffff; text-align: center; }
-  .soft { max-width: 176px; font-family: Plain; font-size: 25px; color: #a8b3bd; text-align: center; }
-  .tiny { margin-top: 26px; font-family: Plain; font-size: 17px; color: #6d7883; }
+  .wait, .ask { width: 212px; height: 520px; flex-direction: column; align-items: center; justify-content: center; background-color: #000000; }
+  .logo { width: 96px; height: 96px; margin-bottom: 22px; }
+  .head { width: 180px; font-family: Heavy; font-size: 28px; color: #ffffff; text-align: center; }
+  .line { width: 176px; margin-top: 10px; font-family: Plain; font-size: 25px; color: #ffffff; text-align: center; }
+  .hint { width: 164px; margin-top: 6px; font-family: Plain; font-size: 22px; color: #a8b3bd; text-align: center; }
+  .tiny { margin-top: 28px; font-family: Plain; font-size: 14px; color: #7d8790; }
 
-  /* Without all of this the sheet is squeezed to the size of the glass, and cuts the map off there. */
+  .layer { position: absolute; left: 0; top: 0; width: 212px; height: 520px; }
+  .window { position: absolute; }
+  /* Without all of this the sheet is squeezed to the size of the window, and cuts the map off there. */
   .sheet { position: absolute; width: 2560px; height: 2560px; min-width: 2560px; min-height: 2560px; flex-shrink: 0; overflow: visible; }
   .cell { width: 258px; height: 258px; }
   .mark { width: 52px; height: 52px; }
   /* Solid: through a glassy panel the Band draws the turned map again for every step of a street name that scrolls. */
-  .above { width: 212px; padding-top: 28px; flex-direction: column; align-items: center; background-color: #121212; border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
-  .way { height: 62px; align-items: center; justify-content: center; }
-  .small { width: 56px; height: 56px; }
-  .far { margin-left: 6px; font-family: Heavy; font-size: 44px; color: #ffffff; }
-  .road { width: 184px; height: 36px; font-family: Heavy; font-size: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-  .does { height: 26px; font-family: Heavy; font-size: 21px; color: #5ee08a; }
-  .after { height: 34px; align-items: center; justify-content: center; }
-  .tiny-turn { width: 28px; height: 28px; margin-left: 6px; margin-right: 6px; }
-  .gap { font-family: Heavy; font-size: 22px; color: #c5ced6; }
-  .pill { left: 26px; width: 160px; height: 36px; border-radius: 18px; align-items: center; justify-content: center; background-color: #121212; }
-  .below { width: 212px; flex-direction: column; align-items: center; background-color: #121212; border-top-left-radius: 30px; border-top-right-radius: 30px; }
-  .track { width: 212px; height: 6px; background-color: #2b333b; }
-  .foot { height: 32px; font-family: Plain; font-size: 22px; color: #c5ced6; }
-  .pace { height: 60px; align-items: center; justify-content: center; }
-  .kmh { font-family: Heavy; font-size: 46px; color: #ffffff; }
-  .post { width: 48px; height: 48px; margin-left: 14px; border-radius: 24px; border: 6px solid #e02b20; background-color: #ffffff; align-items: center; justify-content: center; }
-  .max { font-family: Heavy; font-size: 23px; color: #000000; }
+  .dark { background-color: #121212; }
+  .bold { font-family: Heavy; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
+  .name { font-family: Heavy; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+  .warn { font-family: Heavy; color: #ffb74d; text-align: center; lines: 2; text-overflow: ellipsis; }
+  .red { font-family: Heavy; color: #ff6b61; text-align: center; }
+  .ink { font-family: Heavy; color: #111111; text-align: center; }
+  .act { font-family: Heavy; color: #9cc3ff; text-align: center; lines: 1; text-overflow: ellipsis; }
+  .soft { font-family: Plain; color: #c5ced6; text-align: center; lines: 1; }
+  .ring { background-color: #ffffff; border: 7px solid #e2261d; }
+  .disc { background-color: #216be6; }
+  .fast { background-color: #d92d20; }
+  .pill { background-color: #121212; border: 2px solid #ffd43d; }
+  .track { background-color: #3a4046; }
+  .done { background-color: #3d8bff; }
 
-  .turn { width: 108px; height: 108px; margin-top: 26px; }
-  .dist { height: 62px; font-family: Heavy; font-size: 56px; color: #ffffff; }
-  .act { font-family: Heavy; font-size: 27px; color: #5ee08a; }
-  .street { width: 188px; height: 66px; font-family: Heavy; font-size: 28px; line-height: 32px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
-  .bar { width: 140px; height: 6px; margin-top: 4px; border-radius: 3px; background-color: #2b333b; }
-  .done { height: 6px; border-radius: 3px; background-color: #5ee08a; }
-  .speed { height: 80px; align-items: center; justify-content: center; }
-  .kph { flex-direction: column; align-items: center; }
-  .number { height: 56px; font-family: Heavy; font-size: 56px; color: #ffffff; }
-  .fast { color: #ff5a52; }
-  .unit { font-family: Plain; font-size: 20px; color: #a8b3bd; }
-  .sign { width: 62px; height: 62px; margin-left: 20px; border-radius: 31px; border: 7px solid #e02b20; background-color: #ffffff; align-items: center; justify-content: center; }
-  .limit { font-family: Heavy; font-size: 30px; color: #000000; }
-  .cam { font-family: Heavy; font-size: 26px; color: #ffc83d; }
-  .note { width: 190px; font-family: Heavy; font-size: 24px; color: #ff8a80; text-align: center; lines: 1; text-overflow: ellipsis; }
-  .roam { padding-top: 62px; }
-  .huge { height: 118px; font-family: Heavy; font-size: 124px; color: #ffffff; }
-  .big { width: 92px; height: 92px; margin-top: 14px; margin-left: 0; margin-bottom: 10px; border-radius: 46px; border: 10px solid #e02b20; }
-  .most { font-size: 44px; }
-
-  /* Over the speed, never over the turn. */
-  .flash { top: 312px; height: 208px; padding-top: 34px; background-color: #7a1712; border-radius: 40px; }
-  .button { width: 150px; height: 64px; margin-top: 20px; border-radius: 32px; background-color: #2b333b; font-family: Heavy; font-size: 30px; color: #ffffff; text-align: center; }
-  .red { background-color: #c62f26; }
+  .card { flex-direction: column; align-items: center; justify-content: center; background-color: #8f1d17; border: 3px solid #8f1d17; }
+  .calm { background-color: #121212; border: 3px solid #ffd43d; }
+  .title { width: 180px; font-family: Heavy; font-size: 25px; color: #ffffff; text-align: center; }
+  .text { width: 180px; margin-top: 4px; font-family: Plain; font-size: 21px; color: #ffffff; text-align: center; }
+  .button { width: 156px; height: 62px; margin-top: 18px; border-radius: 31px; background-color: #2c3238; font-family: Heavy; font-size: 26px; line-height: 62px; color: #ffffff; text-align: center; }
+  .end { background-color: #d92d20; }
 </style>

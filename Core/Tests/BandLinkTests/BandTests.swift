@@ -29,6 +29,11 @@ private final class FakeBand {
     var silent = false
     /// Our page answers on the Band.
     var pageOpens = true
+    /// Apps by package and name.
+    var apps = [("x.y", ""), ("com.other", "Đồng hồ bấm giờ")]
+    /// Refuses to delete anything, or takes a while to do it.
+    var keepsApps = false, removesAfter = 0
+    var answersInstall = true
 
     init(key: Bytes) { self.key = key }
 
@@ -36,8 +41,10 @@ private final class FakeBand {
         let m = Proto.build { $0.int(1, type); $0.int(2, sub); body(&$0) }
         // Band to phone uses the other key.
         let data = plain ? m : BandCrypto.ctr(key: keys!.fromBand, iv: keys!.fromBand, m)
-        reply(Data(Frame(kind: .data, sequence: sequence, payload: [1, plain ? 1 : 2] + data).encoded))
+        // An answer to this may lead to the next message at once.
+        let number = sequence
         sequence &+= 1
+        reply(Data(Frame(kind: .data, sequence: number, payload: [1, plain ? 1 : 2] + data).encoded))
     }
     func page(_ text: String) {
         send(20, 9) { $0.message(22) { $0.message(9) { $0.message(1) { $0.text(1, "x.y"); $0.data(2, [9, 9]) }; $0.text(2, text) } } }
@@ -112,10 +119,21 @@ private final class FakeBand {
             kinds.append(Int(plain[1]))
             send(1, 27, plain: true) { $0.message(3) { $0.message(33) { $0.int(1, 1) } } }
             keys = new
-        case (2, 1): send(2, 1) { $0.message(4) { $0.message(2) { $0.message(1) { $0.int(1, 83) } } } }
+        case (2, 1): send(2, 1) { $0.message(4) { $0.message(2) { $0.message(1) { $0.int(1, 83); $0.int(2, 2) } } } }
+        case (2, 2): send(2, 2) { $0.message(4) { $0.message(3) { $0.text(1, "serial"); $0.text(2, "3.2.8"); $0.text(4, "Xiaomi Smart Band 10") } } }
+        case (2, 62): send(2, 62) { $0.message(4) { $0.message(44) { $0.int(1, 20_971_520); $0.int(2, 133_169_152) } } }
         case (20, 0):
-            send(20, 0) { $0.message(22) { $0.message(1) { $0.message(1) { $0.text(1, "x.y"); $0.data(2, [9, 9]); $0.int(3, 4) } } } }
-        case (20, 1): send(20, 1) { $0.message(22) { $0.message(3) { $0.int(1, 0) } } }
+            if removesAfter > 0 { removesAfter -= 1; if removesAfter == 0 { apps.removeAll { $0.0 != "x.y" } } }
+            let apps = apps
+            send(20, 0) { $0.message(22) { $0.message(1) { for (package, name) in apps { $0.message(1) {
+                $0.text(1, package); $0.data(2, [9, 9]); $0.int(3, 4); $0.int(4, 1)
+                if !name.isEmpty { $0.text(5, name) }
+            } } } } }
+        case (20, 1): if answersInstall { send(20, 1) { $0.message(22) { $0.message(3) { $0.int(1, 0) } } } }
+        case (20, 3):
+            let app = m.message(22)!.message(5)!
+            XCTAssertEqual(app.data(2), [9, 9])
+            if !keepsApps, removesAfter == 0 { apps.removeAll { $0.0 == app.text(1) } }
         case (20, 4): if pageOpens { send(20, 6) { $0.message(22) { $0.message(5) { $0.text(1, "x.y"); $0.data(2, [9, 9]) } } } }
         case (22, 0): send(22, 0) { $0.message(24) { $0.message(2) { $0.int(2, 0); $0.int(5, 512) } } }
         default: break
@@ -184,10 +202,61 @@ final class BandTests: XCTestCase {
     func testConnectsAndReadsBattery() {
         let p = ready()
         XCTAssertTrue(p.events.contains(.battery(83)))
-        XCTAssertTrue(p.events.contains(.apps([BandApp(package: "x.y", fingerprint: [9, 9], version: 4)])))
+        XCTAssertTrue(p.events.contains(.charging(false)))
+        XCTAssertTrue(p.events.contains(.model("Xiaomi Smart Band 10")))
+        XCTAssertTrue(p.events.contains(.firmware("3.2.8")))
+        XCTAssertTrue(p.events.contains(.storage(used: 20_971_520, total: 133_169_152)))
+        XCTAssertTrue(p.events.contains(.apps([BandApp(package: "x.y", fingerprint: [9, 9], version: 4),
+                                               BandApp(package: "com.other", fingerprint: [9, 9], version: 4, name: "Đồng hồ bấm giờ")])))
         XCTAssertEqual(p.session.backlog, 0)
         XCTAssertEqual(p.band.kinds, [1])
     }
+    func testHearsOfTheCharger() {
+        let p = ready()
+        p.band.send(2, 79) { $0.message(4) { $0.message(49) { $0.int(1, 1) } } }
+        XCTAssertEqual(p.events.last { if case .charging = $0 { return true } else { return false } }, .charging(false), "the answer to the question that follows")
+        XCTAssertTrue(p.events.contains(.charging(true)))
+        XCTAssertEqual(p.band.count(2, 1), 2)
+    }
+    func testRemovesAnApp() {
+        let p = ready()
+        p.session.remove("com.other")
+        XCTAssertFalse(p.events.contains(.removed("com.other", true)), "only the list tells")
+        p.pass(1.25)
+        XCTAssertTrue(p.events.contains(.removed("com.other", true)))
+        XCTAssertEqual(p.events.last { if case .apps = $0 { return true } else { return false } }, .apps([BandApp(package: "x.y", fingerprint: [9, 9], version: 4)]))
+        XCTAssertEqual(p.band.count(20, 3), 1)
+        // What is not there cannot be removed.
+        p.session.remove("com.other")
+        XCTAssertEqual(p.events.last, .removed("com.other", false))
+        XCTAssertEqual(p.band.count(20, 3), 1)
+    }
+    func testABandThatTakesItsTimeOrRefuses() {
+        let slow = ready()
+        slow.band.removesAfter = 2
+        slow.session.remove("com.other")
+        slow.pass(2)
+        XCTAssertFalse(slow.events.contains(.removed("com.other", true)))
+        slow.pass(2)
+        XCTAssertTrue(slow.events.contains(.removed("com.other", true)))
+        let stubborn = ready()
+        stubborn.band.keepsApps = true
+        stubborn.session.remove("com.other")
+        stubborn.pass(10)
+        XCTAssertTrue(stubborn.events.contains(.removed("com.other", false)))
+        XCTAssertFalse(stubborn.events.contains(.removed("com.other", true)))
+    }
+    func testAnInstallationWithoutAnAnswerEnds() {
+        let p = ready()
+        p.band.answersInstall = false
+        p.session.install(package: "x.y", version: 5, bytes: [0x50, 0x4b, 1, 2, 3])
+        p.pass(29)
+        XCTAssertFalse(p.events.contains(.installFailed(.noAnswer)))
+        p.pass(2)
+        XCTAssertTrue(p.events.contains(.installFailed(.noAnswer)))
+        XCTAssertTrue(p.session.hasRoom)
+    }
+
     func testFindsTheKeyThatFits() {
         let p = Pair([Bytes(repeating: 1, count: 16), key], band: key)
         p.session.start()

@@ -4,8 +4,23 @@ import NavCore
 
 /// What the rider has chosen for the Band: what it shows, how the map looks, when it buzzes, how bright it is.
 public struct BandLook: Codable, Equatable, Sendable {
-    /// What the page may show besides the arrow and the distance to the turn.
+    /// The Band has two faces: large letters, and the map with a panel below it.
+    public enum Face: String, Codable, CaseIterable, Sendable { case text, map }
+    /// What a face may show besides the arrow and the distance to the turn.
     public enum Item: String, Codable, CaseIterable, Sendable { case street, action, speed, limit, camera, clock, eta, time, far, bar, steps }
+    /// These share one line.
+    static let tripItems: Set<Item> = [.eta, .time, .far]
+    /// How the Band is read: upright like a watch, or across the wrist while the hand is on the handlebar.
+    public enum Wrist: String, Codable, CaseIterable, Sendable {
+        case upright, left, right
+        /// Degrees by which everything is turned on the glass, so that up points along the forearm to the hand.
+        public var tilt: Int { switch self { case .upright: return 0; case .left: return 90; case .right: return -90 } }
+    }
+    /// How the rider has moved and resized a piece: pixels of the Band, and percent.
+    public struct Tune: Codable, Equatable, Sendable {
+        public var x = 0, y = 0, size = 100
+        public init(x: Int = 0, y: Int = 0, size: Int = 100) { self.x = x; self.y = y; self.size = size }
+    }
     /// How fine the pictures are. Coarser ones arrive sooner.
     public enum Sharpness: String, Codable, CaseIterable, Sendable {
         case economy, medium, balanced, sharp
@@ -36,9 +51,30 @@ public struct BandLook: Codable, Equatable, Sendable {
     /// Colours that tell the route from the streets, and the arrows from the route.
     public static let routePaints: [Paint] = [.blue, .green, .purple, .orange], arrowPaints: [Paint] = [.white, .yellow]
 
-    public var shown: Set<Item> = [.street, .speed, .limit, .camera, .eta, .far, .bar]
+    public var onText: Set<Item> = [.street, .action, .speed, .limit, .camera, .clock, .eta, .far, .bar]
+    public var onMap: Set<Item> = [.street, .speed, .limit, .camera, .clock]
     /// Off: large letters only, nothing to load.
     public var map = true
+    /// The map only near turns, large letters in between.
+    public var nearTurns = false
+    /// Where the map goes away and where it comes back, in metres before a turn. Its pictures set out earlier.
+    public static let farTurn = 1000.0, nearTurn = 500.0, comingTurn = 700.0
+    public var wrist = Wrist.upright
+    private var tunes: [String: Tune] = [:]
+    private func key(_ part: BandLayout.Part, _ face: Face) -> String { face.rawValue + (wrist == .upright ? "." : ".wide.") + part.rawValue }
+    public func tune(_ part: BandLayout.Part, on face: Face) -> Tune { tunes[key(part, face)] ?? Tune() }
+    public mutating func tune(_ part: BandLayout.Part, on face: Face, to tune: Tune) { tunes[key(part, face)] = tune == Tune() ? nil : tune }
+    public func isTuned(_ face: Face) -> Bool { BandLayout.Part.allCases.contains { tune($0, on: face) != Tune() } }
+    public mutating func untune(_ face: Face) { BandLayout.Part.allCases.forEach { tune($0, on: face, to: Tune()) } }
+    public func shows(_ item: Item, on face: Face) -> Bool { (face == .map ? onMap : onText).contains(item) }
+    public mutating func show(_ item: Item, on face: Face, _ on: Bool) {
+        switch (face, on) {
+        case (.map, true): onMap.insert(item)
+        case (.map, false): onMap.remove(item)
+        case (.text, true): onText.insert(item)
+        case (.text, false): onText.remove(item)
+        }
+    }
     /// Street names on the map itself.
     public var names = true
     /// Coarser pictures blur the letters.
@@ -64,6 +100,9 @@ public struct BandLook: Codable, Equatable, Sendable {
     public var speeding = true
     /// km/h above the limit.
     public var margin = 3
+    /// km/h that the Band shows more than the GPS says: speedometers do so too.
+    public var trim = 0
+    public func shown(_ kph: Int) -> Int { kph < 3 ? 0 : max(kph + trim, 0) }
     public var cameras = true
     public var cameraMeters = 500
 
@@ -83,7 +122,13 @@ public struct BandLook: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) { if let v = try? c.decode(T.self, forKey: key) { value = v } }
-        read(.shown, &shown); read(.map, &map); read(.names, &names); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
+        // Up to 1.0.4 both faces showed the same.
+        if let old = try? decoder.container(keyedBy: Old.self).decode(Set<Item>.self, forKey: .shown), old != [.street, .speed, .limit, .camera, .eta, .far, .bar] {
+            onText = old
+            onMap = old
+        }
+        read(.onText, &onText); read(.onMap, &onMap); read(.nearTurns, &nearTurns); read(.wrist, &wrist); read(.tunes, &tunes); read(.trim, &trim)
+        read(.map, &map); read(.names, &names); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
         read(.paper, &paper); read(.mark, &mark); read(.route, &route); read(.arrow, &arrow); read(.scroll, &scroll)
         read(.buzz, &buzz); read(.before, &before); read(.at, &at); read(.beforePulses, &beforePulses)
         read(.leftPulses, &leftPulses); read(.rightPulses, &rightPulses); read(.speeding, &speeding); read(.margin, &margin)
@@ -91,11 +136,30 @@ public struct BandLook: Codable, Equatable, Sendable {
         brightness = try? c.decode(Int.self, forKey: .brightness)
     }
 
+    private enum Old: String, CodingKey { case shown }
+
     /// What the page has to know by itself; everything else is decided on the phone.
     public var fields: [String: WireValue] {
-        ["mark": .text(mark.rawValue), "scroll": .int(scroll ? 1 : 0), "light": .int(brightness.map { min(max($0, 5), 100) } ?? 0),
+        ["mark": .text(mark.rawValue), "light": .int(brightness.map { min(max($0, 5), 100) } ?? 0),
          "rest": .int(saving == .rest ? 1 : 0)]
     }
+}
+
+/// Which face the Band shows. When the rider wants the map only near turns, large letters stand in between.
+public struct FaceWatch: Sendable {
+    private var toNext: Double?
+    private var isFar = false
+    public init() {}
+
+    /// Metres to the next turn; nil when nobody knows what comes next, and then the map is of more use.
+    public mutating func update(toNext: Double?) {
+        self.toNext = toNext
+        guard let toNext else { return isFar = false }
+        if toNext > BandLook.farTurn { isFar = true } else if toNext <= BandLook.nearTurn { isFar = false }
+    }
+    public func wantsMap(_ look: BandLook) -> Bool { look.map && !(look.nearTurns && isFar) }
+    /// Its pictures set out before it is shown.
+    public func wantsPictures(_ look: BandLook) -> Bool { wantsMap(look) || look.map && toNext ?? 0 <= BandLook.comingTurn }
 }
 
 /// Buzzes before a turn and at it, once each, at the distances the rider chose.

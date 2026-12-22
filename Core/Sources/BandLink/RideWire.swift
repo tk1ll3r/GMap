@@ -50,6 +50,8 @@ public struct RideWire: Sendable {
         /// A button on the Band: "stop".
         case command(String)
         case receipt(Receipt)
+        /// The rider's choices have arrived.
+        case settled
     }
 
     private var number = 0
@@ -83,6 +85,7 @@ public struct RideWire: Sendable {
         case "BYE": return .bye
         case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
         case "RASTER_RECEIPT": return .receipt(receipt(p))
+        case "SETTINGS_ACK": return .settled
         default: return nil
         }
     }

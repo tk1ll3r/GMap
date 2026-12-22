@@ -44,7 +44,7 @@ struct OfflineView: View {
                      + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục GNavi, hoặc chọn tệp đã có trong ứng dụng Tệp.")
             }
         }
-        .navigationTitle("Khi mất mạng").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Bản đồ offline").navigationBarTitleDisplayMode(.inline)
         .task {
             await roads.scan()
             await offline.measure()
@@ -107,7 +107,7 @@ struct AreaPicker: View {
             VStack(spacing: 0) {
                 FrameMap(start: model.fix?.coord, margin: Self.margin) { area = OfflineArea(name: "", $0, $1) }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12).strokeBorder(.green, lineWidth: 3).padding(Self.margin).allowsHitTesting(false)
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(.blue, lineWidth: 3).padding(Self.margin).allowsHitTesting(false)
                     }
                 VStack(alignment: .leading, spacing: 12) {
                     Text(about).font(.subheadline).foregroundStyle(fits ? Color.secondary : .red)
@@ -118,8 +118,8 @@ struct AreaPicker: View {
                         area.name = words.isEmpty ? "Vùng \(offline.areas.count + 1)" : words
                         offline.add(area)
                         dismiss()
-                    } label: { Label("Tải vùng này", systemImage: "arrow.down.circle.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .buttonStyle(.borderedProminent).disabled(!fits)
+                    } label: { Label("Tải vùng này", systemImage: "arrow.down.circle.fill") }
+                        .buttonStyle(MainButton()).disabled(!fits)
                 }
                 .padding(16)
             }
@@ -182,7 +182,7 @@ struct RouteDownload: View {
 
     var body: some View {
         // Never empty: a view without content would not look for what is missing.
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 10) {
             if let running = offline.download {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -192,14 +192,15 @@ struct RouteDownload: View {
             } else if missing == 0 {
                 Label("Bản đồ dọc tuyến đã có trên máy", systemImage: "checkmark.circle").foregroundStyle(.secondary)
             } else {
-                Button {
+                Chip(title: "Tải bản đồ dọc tuyến", symbol: "arrow.down.circle") {
                     guard let area else { return }
                     if offline.areas.contains(where: { $0.id == area.id }) { offline.start(area.id) } else { offline.add(area) }
-                } label: { Label("Tải bản đồ dọc tuyến", systemImage: "arrow.down.circle") }.disabled(missing == nil)
+                }
+                .disabled(missing == nil)
             }
             if let problem = offline.problem { Text(problem).foregroundStyle(.red) }
         }
-        .font(.subheadline)
+        .font(.subheadline).lineLimit(1).frame(minHeight: 44)
         // Looks again after a download.
         .task(id: offline.download == nil) {
             let area = self.area ?? OfflineArea(name: name, along: route)

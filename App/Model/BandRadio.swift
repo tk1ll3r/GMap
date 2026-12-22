@@ -21,14 +21,17 @@ final class BandRadio: NSObject {
     private var outbox: [Data] = []
     private var limit: DispatchWorkItem?
     private var known: UUID?
+    /// End of the name of the Band to look for, when the user has more than one.
+    private var suffix: String?
     private var patient = false
     private var searching = false
     private var isOpen = false
 
     /// `patient`: wait for the known Band for as long as it takes. Looking for others does not work in the background.
-    func open(known: UUID?, patient: Bool) {
+    func open(known: UUID?, suffix: String?, patient: Bool) {
         close()
         self.known = known
+        self.suffix = suffix
         self.patient = patient
         searching = true
         // Creating the manager is what makes iOS ask for permission.
@@ -78,15 +81,17 @@ final class BandRadio: NSObject {
     private func search(_ central: CBCentralManager) {
         // Mi Fitness usually holds the link already; iOS lets a second app share it.
         let linked = central.retrieveConnectedPeripherals(withServices: [Self.service])
-        if let p = linked.first(where: { $0.identifier == known }) ?? linked.first(where: { Self.isBand($0.name) })
-            ?? (linked.count == 1 ? linked[0] : nil) { return join(p, central) }
+        if let p = linked.first(where: { $0.identifier == known }) ?? linked.first(where: { isWanted($0.name) })
+            ?? (linked.count == 1 && suffix == nil ? linked[0] : nil) { return join(p, central) }
         if let known, let p = central.retrievePeripherals(withIdentifiers: [known]).first { return join(p, central) }
         central.scanForPeripherals(withServices: nil)
         after(20) { [weak self] in self?.fail(.notFound) }
     }
-    private static func isBand(_ name: String?) -> Bool {
-        guard let name = name?.lowercased() else { return false }
-        return name.contains("smart band") || name.contains("mi band")
+    private func isWanted(_ name: String?) -> Bool {
+        guard let name = name?.lowercased(), name.contains("smart band") || name.contains("mi band") else { return false }
+        // Names end in four digits of the address, unless the Band has not told its name yet.
+        guard let suffix, let end = name.split(separator: " ").last, end.count == 4, end.allSatisfy(\.isHexDigit) else { return true }
+        return end == suffix.lowercased()
     }
     private func join(_ p: CBPeripheral, _ central: CBCentralManager) {
         central.stopScan()
@@ -127,7 +132,7 @@ extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
     func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
-        guard peripheral == nil, Self.isBand(p.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
+        guard peripheral == nil, isWanted(p.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
         Journal.add(.band, "Thấy \(p.name ?? "vòng"), sóng \(rssi) dBm")
         join(p, central)
     }
