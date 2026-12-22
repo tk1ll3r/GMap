@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     /// Where the phone points; only of use while standing.
     @Published private(set) var compass: Double?
     @Published private(set) var routes: [Route] = []
+    /// They were found on this phone, not by the server.
+    @Published private(set) var ownRoutes = false
     @Published var chosen = 0 { didSet { if chosen != oldValue { loadSpeeds() } } }
     @Published private(set) var loading = false
     @Published var message: String?
@@ -42,6 +44,8 @@ final class AppModel: ObservableObject {
     let settings = Settings()
     let library = Library()
     let band = BandManager()
+    let offline = OfflineMaps()
+    let roads = RoadFiles()
     let places: PlaceStore
     @Published private(set) var cameras = PlaceStore([])
 
@@ -103,6 +107,9 @@ final class AppModel: ObservableObject {
         location.start()
         band.onStop = { [weak self] in if self?.isRiding == true { self?.stopDriving() } }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
+        offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
+            UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
+        }.store(in: &links)
     }
 
     // MARK: Choosing a destination
@@ -191,11 +198,12 @@ final class AppModel: ObservableObject {
             do {
                 let found = try await Services.routes(trip.points(from: here), vehicle: settings.vehicle, options: settings.routeOptions, alternates: 2)
                 guard !Task.isCancelled else { return }
-                routes = found
+                routes = found.routes
+                ownRoutes = found.own
                 chosen = 0
                 loadSpeeds()
                 loading = false
-                Journal.add(.route, "Tìm được \(found.count) tuyến, \(Int(found[0].length)) m, \(trip.stops.count) điểm dừng")
+                Journal.add(.route, "Tìm được \(routes.count) tuyến, \(Int(routes[0].length)) m, \(trip.stops.count) điểm dừng")
                 if startWhenFound { startDriving() }
             } catch is CancellationError { return } catch {
                 Journal.add(.route, "Tìm đường lỗi: \(error.localizedDescription)")
@@ -342,7 +350,7 @@ final class AppModel: ObservableObject {
         cameraWatch = CameraWatch()
         ResumeStore.clear()
         location.setDriving(false)
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = offline.download != nil
         PhoneNotices.clear()
     }
     func markCamera(limit: Int?) {
@@ -492,7 +500,7 @@ final class AppModel: ObservableObject {
             do {
                 let found = try await Services.routes(rest.points(from: fix.coord), heading: (fix.speed ?? 0) > 2 ? fix.course : nil,
                                                       vehicle: settings.vehicle, options: settings.routeOptions, alternates: 0)
-                guard !Task.isCancelled, isDriving, let route = found.first else { return }
+                guard !Task.isCancelled, isDriving, let route = found.routes.first else { return }
                 routes = [route]
                 chosen = 0
                 stage = .driving(rest)

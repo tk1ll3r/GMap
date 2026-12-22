@@ -32,6 +32,7 @@ public struct MapFrame: Hashable, Sendable {
         let lat = min(max(c.lat, -85), 85) * .pi / 180
         return SIMD2((c.lon + 180) / 360, (1 - asinh(tan(lat)) / .pi) / 2)
     }
+    static func coord(_ flat: SIMD2<Double>) -> Coord { Coord(atan(sinh(.pi * (1 - 2 * flat.y))) * 180 / .pi, flat.x * 360 - 180) }
     public func metersPerPixel(at lat: Double) -> Double { 40_075_016.686 * cos(lat * .pi / 180) / world }
 }
 

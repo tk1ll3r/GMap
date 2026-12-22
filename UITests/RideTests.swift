@@ -75,10 +75,13 @@ final class RideTests: XCTestCase {
         field.typeText(words)
         // Until the answer comes, the list holds places of earlier rides, which may have the same name.
         Thread.sleep(forTimeInterval: 3)
-        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 20), "no search results")
+        let results = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", part))
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 20), "no search results")
         if pictures { shot("03 kết quả") }
-        if result.exists { result.tap() }
+        // The page below may have a button of the same name.
+        let result = results.allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(result, "the result is covered")
+        result?.tap()
     }
 
     func testARide() throws {
@@ -86,7 +89,7 @@ final class RideTests: XCTestCase {
         Thread.sleep(forTimeInterval: 6)
         shot("01 mở app")
 
-        find("Dinh Độc Lập", "Độc Lập", pictures: true)
+        find("Dinh Độc Lập", "Dinh Độc Lập", pictures: true)
         XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         shot("04 địa điểm")
@@ -152,11 +155,11 @@ final class RideTests: XCTestCase {
 
     func testATripWithAStop() {
         launch()
-        find("Dinh Độc Lập", "Độc Lập")
+        find("Dinh Độc Lập", "Dinh Độc Lập")
         tap(app.buttons["Chỉ đường"], "directions")
         tap(app.buttons["Sửa điểm đi và điểm dừng"], "trip editor", wait: 30)
         tap(app.buttons["Thêm điểm dừng"], "add a stop")
-        choose("Chợ Bến Thành", "Bến Thành")
+        choose("Chợ Bến Thành", "Chợ Bến Thành")
         XCTAssertTrue(app.buttons["Tìm đường"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         shot("12 điểm dừng")

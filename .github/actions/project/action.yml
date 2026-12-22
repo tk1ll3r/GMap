@@ -6,7 +6,7 @@ runs:
     - uses: actions/cache@v6
       with:
         path: packages
-        key: packages-maplibre-7.1.0-${{ hashFiles('Core/Package.resolved') }}
+        key: packages-maplibre-7.1.0-valhalla-0.6.6-${{ hashFiles('Core/Package.resolved') }}
     - shell: bash
       run: |
         curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip

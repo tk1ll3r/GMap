@@ -24,6 +24,7 @@ actor TileStore {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 15
         c.httpMaximumConnectionsPerHost = 3
+        c.httpAdditionalHeaders = ["User-Agent": Services.agent]
         session = URLSession(configuration: c)
     }
 
@@ -31,7 +32,7 @@ actor TileStore {
     func tile(_ place: VectorTile.Place) async -> VectorTile? { await bytes(place).flatMap(VectorTile.init) }
     /// Puts tiles on disk for later.
     func fetch(_ places: [VectorTile.Place]) async {
-        for place in places where !Task.isCancelled && age(file(place)) == nil { _ = await bytes(place) }
+        for place in places where !Task.isCancelled && age(file(place)) == nil && OfflineFiles.date(.tile(place)) == nil { _ = await bytes(place) }
         tidy()
     }
 
@@ -44,13 +45,14 @@ actor TileStore {
         let file = file(place)
         let copy = age(file)
         if let copy, copy < Self.goodFor, let data = try? Data(contentsOf: file) { return Bytes(data) }
+        if let data = OfflineFiles.fresh(.tile(place)) { return Bytes(data) }
         let task = Task { () -> Bytes? in
             if let data = await self.download(place) {
                 try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 return Bytes(data)
             }
             // An old map is better than none.
-            return (try? Data(contentsOf: file)).map(Bytes.init)
+            return (OfflineFiles.data(.tile(place)) ?? (try? Data(contentsOf: file))).map(Bytes.init)
         }
         running[place] = task
         let result = await task.value
@@ -58,19 +60,24 @@ actor TileStore {
         return result
     }
     private func download(_ place: VectorTile.Place) async -> Data? {
-        guard let address = await address() else { return nil }
-        let text = address.replacingOccurrences(of: "{z}", with: "\(place.zoom)").replacingOccurrences(of: "{x}", with: "\(place.x)")
-            .replacingOccurrences(of: "{y}", with: "\(place.y)")
-        guard let url = URL(string: text), let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard !Services.isOff, let address = await address(), let url = Self.url(place, address),
+              let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
+    }
+    static func url(_ place: VectorTile.Place, _ address: String) -> URL? {
+        URL(string: address.replacingOccurrences(of: "{z}", with: "\(place.zoom)").replacingOccurrences(of: "{x}", with: "\(place.x)")
+            .replacingOccurrences(of: "{y}", with: "\(place.y)"))
+    }
+    /// From the note that OpenFreeMap serves as "planet".
+    static func address(_ note: Data) -> String? {
+        struct Index: Decodable { let tiles: [String] }
+        return try? JSONDecoder().decode(Index.self, from: note).tiles.first
     }
     /// The address carries the date of the map and changes every week.
     private func address() async -> String? {
         let known = UserDefaults.standard.string(forKey: Self.addressKey)
         if let known, addressChecked.timeIntervalSinceNow > -86400 { return known }
-        struct Index: Decodable { let tiles: [String] }
-        if let (data, _) = try? await session.data(from: Self.index), let found = try? JSONDecoder().decode(Index.self, from: data).tiles.first {
+        if let (data, _) = try? await session.data(from: Self.index), let found = Self.address(data) {
             UserDefaults.standard.set(found, forKey: Self.addressKey)
             addressChecked = Date()
             return found

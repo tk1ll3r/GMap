@@ -259,11 +259,13 @@ struct RouteCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            if !model.routes.isEmpty {
+            if let route = model.route {
+                if model.ownRoutes { Label("Tìm trên máy, không dùng mạng", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary) }
                 Button { model.startDriving() } label: {
                     Label("Bắt đầu", systemImage: "location.north.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                RouteDownload(name: trip.destination.name, route: route).id(route.length)
             }
         }
     }

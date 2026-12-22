@@ -22,6 +22,8 @@ final class Settings: ObservableObject {
     @Published var mapStyle: MapStyle? { didSet { store.set(mapStyle?.rawValue, forKey: "mapStyle") } }
     @Published var buildings: Bool { didSet { store.set(buildings, forKey: "buildings") } }
     @Published var terrain: Bool { didSet { store.set(terrain, forKey: "terrain") } }
+    /// Routes from the roads on this phone even when there is a network.
+    @Published var ownRoads: Bool { didSet { store.set(ownRoads, forKey: "ownRoads") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
@@ -39,6 +41,7 @@ final class Settings: ObservableObject {
         mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
         buildings = store.bool(forKey: "buildings")
         terrain = store.bool(forKey: "terrain")
+        ownRoads = store.bool(forKey: "ownRoads")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 

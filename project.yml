@@ -7,6 +7,10 @@ packages:
   MapLibre:
     url: https://github.com/maplibre/maplibre-gl-native-distribution
     exactVersion: 7.1.0
+  # Finds routes without a network. scripts/build_roads.sh has to use the same version of Valhalla: 3.9.2.
+  Valhalla:
+    url: https://github.com/Rallista/valhalla-mobile
+    exactVersion: 0.6.6
 targets:
   DuongDi:
     type: application
@@ -31,6 +35,7 @@ targets:
       - package: Core
         product: BandMap
       - package: MapLibre
+      - package: Valhalla
     info:
       path: App/Info.plist
       properties:
@@ -41,6 +46,9 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIRequiresFullScreen: true
+        # The folder of the app shows up in the Files app and over a cable: roads for finding routes offline go there.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIAppFonts: [bold.ttf, text.ttf]
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: Đường Đi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.

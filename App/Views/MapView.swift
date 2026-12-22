@@ -83,7 +83,6 @@ struct MapView: UIViewRepresentable {
 
         nonisolated func mapView(_ map: MLNMapView, didFinishLoading style: MLNStyle) {
             MainActor.assumeIsolated {
-                build(style)
                 styleChanging()
                 update(map)
             }
@@ -193,7 +192,12 @@ struct MapView: UIViewRepresentable {
         private func points(_ places: [Place]) -> MLNShape { MLNShapeCollectionFeature(shapes: places.map { point($0.coord) }) }
 
         func update(_ map: MLNMapView) {
-            guard let style = map.style, style.source(withIdentifier: "rider") != nil else { return }
+            guard let style = map.style else { return }
+            // Not only when the map says that its style is there: the first one is ready before anybody listens.
+            if style.source(withIdentifier: "rider") == nil {
+                build(style)
+                styleChanging()
+            }
             if drawnRoutes != model.routes || drawnChoice != model.chosen {
                 drawnRoutes = model.routes
                 drawnChoice = model.chosen
@@ -230,6 +234,8 @@ struct MapView: UIViewRepresentable {
         }
 
         private func moveCamera(_ map: MLNMapView, _ position: Coord?, _ heading: Double) {
+            // Heights turn into zoom levels by the size of the view.
+            guard map.bounds.height > 0 else { return }
             if let c = model.focus {
                 DispatchQueue.main.async { self.model.focus = nil }
                 map.setCenter(c.cl, zoomLevel: max(map.zoomLevel, 15), animated: true)
@@ -243,7 +249,7 @@ struct MapView: UIViewRepresentable {
                     sw: CLLocationCoordinate2D(latitude: c.map(\.lat).min()!, longitude: c.map(\.lon).min()!),
                     ne: CLLocationCoordinate2D(latitude: c.map(\.lat).max()!, longitude: c.map(\.lon).max()!))
                 let wide = (covered?.left ?? 0) > 0
-                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 90, left: 40, bottom: wide ? 30 : 330, right: 40),
+                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 90, left: 40, bottom: wide ? 30 : 370, right: 40),
                                                animated: true, completionHandler: nil)
                 return
             }

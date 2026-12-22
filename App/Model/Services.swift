@@ -20,16 +20,22 @@ enum ServiceError: LocalizedError {
 enum Services {
     static let valhalla = URL(string: "https://valhalla1.openstreetmap.de")!
     static let photon = URL(string: "https://photon.komoot.io")!
+    static let agent = "DuongDi/1.0 (iOS)"
+    /// Launched with -pretendOffline YES the app behaves as if there were no network, for tests.
+    static let isOff = UserDefaults.standard.bool(forKey: "pretendOffline")
+    /// The rider wants all routes from the roads on this phone.
+    private static var prefersOwn: Bool { UserDefaults.standard.bool(forKey: "ownRoads") }
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 15
-        c.httpAdditionalHeaders = ["User-Agent": "DuongDi/1.0 (iOS)"]
+        c.httpAdditionalHeaders = ["User-Agent": agent]
         return URLSession(configuration: c)
     }()
 
     /// Retries once: the public servers drop a request now and then.
     private static func load(_ request: URLRequest) async throws -> (Data, Int) {
+        guard !isOff else { throw ServiceError.offline }
         for attempt in 0... {
             do {
                 let (data, response) = try await session.data(for: request)
@@ -38,7 +44,8 @@ enum Services {
                 if attempt == 1 { throw ServiceError.busy }
             } catch let error as URLError {
                 if error.code == .cancelled { throw CancellationError() }
-                if attempt == 1 { throw error.code == .notConnectedToInternet ? ServiceError.offline : .busy }
+                if error.code == .notConnectedToInternet { throw ServiceError.offline }
+                if attempt == 1 { throw ServiceError.busy }
             }
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
@@ -51,26 +58,56 @@ enum Services {
         request.httpBody = body
         return try await load(request)
     }
-
-    /// `points`: start, stops in order, destination.
-    static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions,
-                       alternates: Int) async throws -> [Route] {
-        let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates)
-        let (data, _) = try await post("route", body)
-        do { return try Route.parse(data) } catch { throw ServiceError.noRoute }
+    /// Gives up after so many seconds.
+    static func within<T>(_ seconds: Double, _ ask: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await ask() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                throw ServiceError.busy
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw ServiceError.busy }
+            return first
+        }
     }
 
+    struct Found { let routes: [Route]; /** Found on this phone. */ let own: Bool }
+    /// `points`: start, stops in order, destination. The server knows the newest roads; when it does not answer in time,
+    /// the roads on this phone do.
+    static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions,
+                       alternates: Int) async throws -> Found {
+        let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates)
+        func parse(_ data: Data, own: Bool) throws -> Found {
+            do { return Found(routes: try Route.parse(data), own: own) } catch { throw ServiceError.noRoute }
+        }
+        guard await LocalRouter.shared.knows(points) else { return try parse(await post("route", body).0, own: false) }
+        if !prefersOwn {
+            do { return try parse(try await within(alternates == 0 ? 3 : 6) { try await post("route", body).0 }, own: false) } catch is CancellationError {
+                throw CancellationError()
+            } catch {}
+        }
+        guard let (data, _) = await LocalRouter.shared.ask("route", body, for: points) else { throw ServiceError.offline }
+        return try parse(data, own: true)
+    }
+
+    /// Limits come from the phone's own roads where there are any: at once, and nobody else learns where the rider is.
+    private static func trace(_ body: Data, _ points: [Coord]) async throws -> (Data, Int) {
+        if let own = await LocalRouter.shared.ask("trace_attributes", body, for: points) { return own }
+        return try await post("trace_attributes", body)
+    }
     static func speeds(_ route: Route, vehicle: Vehicle) async throws -> [SpeedSection] {
         // The public server refuses very long shapes; the ride then simply shows no limits.
-        guard route.length < 200_000 else { return [] }
-        let (data, status) = try await post("trace_attributes", SpeedRules.request(for: route, vehicle: vehicle))
+        let own = await LocalRouter.shared.knows(route.points)
+        guard own || route.length < 200_000 else { return [] }
+        let (data, status) = try await trace(SpeedRules.request(for: route, vehicle: vehicle), route.points)
         guard status == 200 else { throw ServiceError.busy }
         return try SpeedRules.sections(data, route: route, vehicle: vehicle)
     }
 
     /// The road at the end of the last few places of a ride.
     static func road(_ trail: [Coord], vehicle: Vehicle) async throws -> Road {
-        let (data, status) = try await post("trace_attributes", SpeedRules.request(trail: trail, vehicle: vehicle))
+        let (data, status) = try await trace(SpeedRules.request(trail: trail, vehicle: vehicle), trail)
         guard status == 200 else { throw ServiceError.busy }
         return try SpeedRules.road(data, vehicle: vehicle)
     }

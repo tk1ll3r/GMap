@@ -24,7 +24,7 @@ struct SettingsView: View {
                 } header: { Text("Cảnh báo") } footer: {
                     Text((Voice.hasVietnamese ? "" : "Máy chưa có giọng tiếng Việt. Tải trong Cài đặt › Trợ năng › Nội dung được đọc. ")
                          + "Giới hạn ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app. "
-                         + "Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi.")
+                         + "Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi, trừ khi máy đã có dữ liệu đường.")
                 }
                 Section("Vòng tay") {
                     NavigationLink("Xiaomi Smart Band") { BandView() }
@@ -40,6 +40,7 @@ struct SettingsView: View {
                     .onDelete { model.library.removeCameras(at: $0) }
                 } header: { Text("Camera của tôi") }
                 Section("Dữ liệu") {
+                    NavigationLink("Khi mất mạng") { OfflineView() }
                     LabeledContent("Trạm và camera", value: model.places.date)
                     NavigationLink("Nguồn dữ liệu và giấy phép") { CreditsView() }
                 }

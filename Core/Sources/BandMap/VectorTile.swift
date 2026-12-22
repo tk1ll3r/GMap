@@ -62,6 +62,39 @@ public struct VectorTile: Sendable {
         self.streets = streets.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : size($0) != size($1) ? size($0) > size($1) : $0.name < $1.name }
     }
 
+    /// Everything with a name that somebody may look for, with its kind and its place on the tile's own square.
+    static func names(_ bytes: Bytes) -> [(name: String, kind: String, spot: SIMD2<Float>)] {
+        guard let tile = ProtoReader(bytes) else { return [] }
+        var out: [(String, String, SIMD2<Float>)] = []
+        for slice in tile.slices(3) {
+            guard let layer = ProtoReader(slice), let title = layer.text(1), ["poi", "place", "transportation_name", "aerodrome_label"].contains(title) else { continue }
+            let tags = Tags(layer), scale = 1 / Float(max(layer.int(5) ?? 4096, 1))
+            for slice in layer.slices(2) {
+                guard let feature = ProtoReader(slice), let type = feature.int(3), type == 1 || type == 2, let geometry = feature.slice(4) else { continue }
+                let about = tags.read(feature.slice(2))
+                guard let name = about["name:vi"] ?? about["name"], let (parts, _, _) = lines(geometry, scale, closed: false, single: type == 1),
+                      let line = parts.first else { continue }
+                let spot = line[line.count / 2]
+                // Tiles overlap a little: what lies outside belongs to the neighbour.
+                guard all(spot .>= 0), all(spot .< 1) else { continue }
+                let street = title == "transportation_name"
+                out.append((street ? StreetName.clean(name) : name, street ? PlaceIndex.street : title == "aerodrome_label" ? "Sân bay" : word(about["class"], about["subclass"]), spot))
+            }
+        }
+        return out
+    }
+    private static func word(_ kind: String?, _ detail: String?) -> String { kinds[detail ?? ""] ?? kinds[kind ?? ""] ?? "" }
+    private static let kinds = [
+        "fuel": "Trạm xăng", "charging_station": "Trạm sạc", "restaurant": "Nhà hàng", "fast_food": "Đồ ăn nhanh", "cafe": "Quán cà phê", "bar": "Quán bar", "beer": "Quán bia",
+        "hospital": "Bệnh viện", "clinic": "Phòng khám", "doctors": "Phòng khám", "dentist": "Nha khoa", "pharmacy": "Nhà thuốc", "school": "Trường học", "kindergarten": "Trường mầm non", "college": "Trường học",
+        "university": "Trường đại học", "bank": "Ngân hàng", "atm": "ATM", "lodging": "Chỗ nghỉ", "hotel": "Khách sạn", "guest_house": "Nhà nghỉ", "hostel": "Nhà nghỉ", "grocery": "Cửa hàng", "supermarket": "Siêu thị",
+        "convenience": "Cửa hàng", "shop": "Cửa hàng", "clothing_store": "Cửa hàng", "mall": "Trung tâm mua sắm", "marketplace": "Chợ", "bus": "Bến xe buýt", "bus_stop": "Trạm xe buýt", "bus_station": "Bến xe",
+        "railway": "Nhà ga", "station": "Nhà ga", "parking": "Bãi đỗ xe", "motorcycle_parking": "Bãi giữ xe", "place_of_worship": "Nơi thờ tự", "park": "Công viên", "museum": "Bảo tàng", "attraction": "Điểm tham quan",
+        "police": "Công an", "post": "Bưu điện", "post_office": "Bưu điện", "town_hall": "Cơ quan nhà nước", "townhall": "Cơ quan nhà nước", "library": "Thư viện", "stadium": "Sân vận động", "cinema": "Rạp phim",
+        "ferry_terminal": "Bến phà", "toll_booth": "Trạm thu phí", "car_repair": "Sửa xe", "motorcycle_repair": "Sửa xe", "city": "Thành phố", "town": "Thị xã, thị trấn", "village": "Xã, làng", "hamlet": "Thôn, ấp",
+        "suburb": "Phường", "quarter": "Khu phố", "neighbourhood": "Khu dân cư", "island": "Đảo", "province": "Tỉnh, thành",
+    ]
+
     /// The street a rider is on: the nearest one that runs their way, within 30 m.
     public func street(at c: Coord, heading: Double?) -> String? {
         let n = Double(1 << MapCell.tileZoom)
@@ -149,11 +182,11 @@ public struct VectorTile: Sendable {
             }
             return out
         }
-        private static let wanted: Set = ["class", "brunnel", "ramp", "name", "name:vi", "ref"]
+        private static let wanted: Set = ["class", "subclass", "brunnel", "ramp", "name", "name:vi", "ref"]
     }
 
     /// Unpacks the pen moves of one feature.
-    private static func lines(_ packed: ArraySlice<UInt8>, _ scale: Float, closed: Bool) -> ([[SIMD2<Float>]], SIMD2<Float>, SIMD2<Float>)? {
+    private static func lines(_ packed: ArraySlice<UInt8>, _ scale: Float, closed: Bool, single: Bool = false) -> ([[SIMD2<Float>]], SIMD2<Float>, SIMD2<Float>)? {
         var parts: [[SIMD2<Float>]] = []
         var part: [SIMD2<Float>] = []
         var x = 0, y = 0
@@ -164,7 +197,7 @@ public struct VectorTile: Sendable {
             return Int(v >> 1) ^ -Int(v & 1)
         }
         func finish() {
-            if part.count >= (closed ? 3 : 2) { parts.append(part) }
+            if part.count >= (closed ? 3 : single ? 1 : 2) { parts.append(part) }
             part = []
         }
         while i < packed.endIndex {

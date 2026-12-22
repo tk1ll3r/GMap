@@ -11,7 +11,9 @@ struct CreditsView: View {
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
             }
             Section("Tìm đường, tìm địa điểm") {
-                source("Valhalla", "Máy chủ công cộng do FOSSGIS vận hành.", "https://valhalla.openstreetmap.de")
+                source("Valhalla", "Máy chủ công cộng do FOSSGIS vận hành. Trên máy: valhalla-mobile của Rallista.", "https://valhalla.openstreetmap.de")
+                source("Geofabrik", "Bản OpenStreetMap của Việt Nam, dùng làm dữ liệu đường trên máy.", "https://download.geofabrik.de/asia/vietnam.html")
+                source("OpenStreetMapSpeeds", "Tốc độ thực tế theo loại đường, dùng để ước tính thời gian khi tìm đường trên máy.", "https://github.com/OpenStreetMapSpeeds/schema")
                 source("Photon", "Máy chủ công cộng của komoot.", "https://photon.komoot.io")
             }
             Section {

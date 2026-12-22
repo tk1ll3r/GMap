@@ -313,4 +313,42 @@ final class RuleTests: XCTestCase {
         XCTAssertEqual(trip.points(from: Coord(0, 1)).map(\.lat), [10, 11, 12, 13])
         XCTAssertEqual(trip.rest(after: 1).points(from: Coord(0, 1)).map(\.lat), [0, 12, 13])
     }
+
+    // MARK: Roads on the phone
+
+    private func tar(_ files: [(String, Data)], cut: Int = 0) throws -> URL {
+        var out = Data()
+        for (name, body) in files {
+            var head = [UInt8](repeating: 0, count: 512)
+            head.replaceSubrange(0..<name.utf8.count, with: Array(name.utf8))
+            head.replaceSubrange(124..<135, with: Array(String(format: "%011o", body.count).utf8))
+            head.replaceSubrange(257..<262, with: Array("ustar".utf8))
+            out += Data(head) + body + Data(count: (512 - body.count % 512) % 512)
+        }
+        out += Data(count: 1024)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tar")
+        try out.dropLast(cut).write(to: url)
+        return url
+    }
+    func testRoadFile() throws {
+        let about = Data(#"{"name":"Miền Nam","date":"2026-12-22","box":[104,8,110,12.75]}"#.utf8)
+        let files = [("index.bin", Data(count: 48)), ("0/002/906.gph", Data(count: 700)), ("2/000/519/120.gph", Data(count: 512)), ("about.json", about)]
+        let road = try RoadData.read(tar(files))
+        XCTAssertEqual(road.name, "Miền Nam")
+        XCTAssertTrue(road.covers(Coord(10.77, 106.7)))
+        XCTAssertFalse(road.covers(Coord(21.03, 105.85)))
+        func problem(_ url: URL) -> RoadData.Problem? {
+            do { _ = try RoadData.read(url); return nil } catch { return error as? RoadData.Problem }
+        }
+        XCTAssertEqual(problem(try tar(files, cut: 1500)), .cutShort)
+        XCTAssertEqual(problem(try tar(files, cut: 1024)), .cutShort)
+        XCTAssertEqual(problem(try tar(files, cut: 100_000)), .notRoads)
+        // Some other tar, one without tiles, one without a word about itself, and no tar at all.
+        XCTAssertEqual(problem(try tar([("photo.jpg", Data(count: 9))])), .notRoads)
+        XCTAssertEqual(problem(try tar([files[0], files[3]])), .notRoads)
+        XCTAssertEqual(problem(try tar(Array(files.prefix(3)))), .notRoads)
+        let text = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(repeating: 65, count: 5000).write(to: text)
+        XCTAssertEqual(problem(text), .notRoads)
+    }
 }

@@ -22,7 +22,7 @@ enum StyleStore {
     }
 
     private static func refresh(_ style: MapStyle) {
-        guard let file = file(style) else { return }
+        guard !Services.isOff, let file = file(style) else { return }
         let age = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date).map { -$0.timeIntervalSinceNow }
         guard age ?? .infinity > 86_400 else { return }
         Task.detached(priority: .utility) {
