@@ -1,0 +1,51 @@
+# xcodegen && open DuongDi.xcodeproj
+name: DuongDi
+options:
+  deploymentTarget: { iOS: "16.4" }
+packages:
+  Core: { path: Core }
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
+targets:
+  DuongDi:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Info.plist]
+    dependencies:
+      - package: Core
+        product: NavCore
+      - package: Core
+        product: BandLink
+      - package: MapLibre
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Đường Đi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: vi
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: Đường Đi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
+        NSBluetoothAlwaysUsageDescription: Đường Đi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
+        UIBackgroundModes: [location, bluetooth-central, audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: vn.duongdi.app
+            CFBundleURLSchemes: [duongdi, geo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.duongdi.app
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  DuongDi:
+    build: { targets: { DuongDi: all } }

@@ -1,0 +1,68 @@
+import Foundation
+
+public struct Coord: Codable, Equatable, Hashable, Sendable {
+    public var lat: Double
+    public var lon: Double
+    public init(_ lat: Double, _ lon: Double) { self.lat = lat; self.lon = lon }
+    public var isValid: Bool { lat.isFinite && lon.isFinite && abs(lat) <= 90 && abs(lon) <= 180 }
+}
+
+public enum Geo {
+    static let metersPerDegree = 111_195.0
+
+    /// East/north metres of `b` seen from `a`. Accurate to well under 1% at route-matching distances.
+    public static func offset(_ a: Coord, _ b: Coord) -> (x: Double, y: Double) {
+        ((b.lon - a.lon) * metersPerDegree * cos(a.lat * .pi / 180), (b.lat - a.lat) * metersPerDegree)
+    }
+
+    public static func distance(_ a: Coord, _ b: Coord) -> Double {
+        let o = offset(a, b)
+        return (o.x * o.x + o.y * o.y).squareRoot()
+    }
+
+    /// Degrees clockwise from north, 0..<360.
+    public static func bearing(_ a: Coord, _ b: Coord) -> Double {
+        let o = offset(a, b)
+        return normalize(atan2(o.x, o.y) * 180 / .pi)
+    }
+
+    public static func normalize(_ degrees: Double) -> Double {
+        let r = degrees.truncatingRemainder(dividingBy: 360)
+        return r < 0 ? r + 360 : r
+    }
+
+    /// Smallest angle between two headings, 0...180.
+    public static func headingGap(_ a: Double, _ b: Double) -> Double {
+        let d = abs(normalize(a) - normalize(b))
+        return min(d, 360 - d)
+    }
+
+    /// Google encoded polyline with 6 decimals, as Valhalla returns it. nil when truncated or corrupt.
+    public static func decodePolyline6(_ text: String) -> [Coord]? {
+        var points: [Coord] = []
+        var lat = 0, lon = 0
+        var bytes = text.utf8.makeIterator()
+        var pending = bytes.next()
+        func value() -> Int? {
+            var result = 0, shift = 0
+            while let byte = pending {
+                guard (63...126).contains(byte), shift <= 30 else { return nil }
+                pending = bytes.next()
+                let chunk = Int(byte) - 63
+                result |= (chunk & 31) << shift
+                if chunk < 32 { return (result >> 1) ^ -(result & 1) }
+                shift += 5
+            }
+            return nil
+        }
+        while pending != nil {
+            guard let dLat = value(), let dLon = value() else { return nil }
+            lat += dLat
+            lon += dLon
+            let point = Coord(Double(lat) / 1e6, Double(lon) / 1e6)
+            guard point.isValid else { return nil }
+            points.append(point)
+        }
+        return points
+    }
+}

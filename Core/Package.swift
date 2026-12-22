@@ -1,0 +1,21 @@
+// swift-tools-version:5.9
+import PackageDescription
+
+// CryptoKit covers Apple platforms; swift-crypto is the same API for running the tests on Linux.
+let package = Package(
+    name: "Core",
+    platforms: [.iOS("16.4"), .macOS(.v13)],
+    products: [
+        .library(name: "NavCore", targets: ["NavCore"]),
+        .library(name: "BandLink", targets: ["BandLink"]),
+    ],
+    dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0")],
+    targets: [
+        .target(name: "NavCore"),
+        .target(name: "BandLink", dependencies: [
+            .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+        ]),
+        .testTarget(name: "NavCoreTests", dependencies: ["NavCore"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "BandLinkTests", dependencies: ["BandLink"]),
+    ]
+)

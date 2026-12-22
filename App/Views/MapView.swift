@@ -1,0 +1,262 @@
+import MapLibre
+import NavCore
+import SwiftUI
+
+extension Coord { var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) } }
+
+struct MapView: UIViewRepresentable {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    private static let light = URL(string: "https://tiles.openfreemap.org/styles/liberty")!
+    private static let dark = URL(string: "https://tiles.openfreemap.org/styles/dark")!
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+    func makeUIView(context: Context) -> MLNMapView {
+        let map = MLNMapView(frame: .zero, styleURL: scheme == .dark ? Self.dark : Self.light)
+        map.delegate = context.coordinator
+        map.setCenter(CLLocationCoordinate2D(latitude: 16.05, longitude: 107.5), zoomLevel: 4.6, animated: false)
+        map.logoView.isHidden = true
+        map.compassViewPosition = .topLeft
+        map.compassViewMargins = CGPoint(x: 12, y: 130)
+        map.attributionButtonPosition = .topRight
+        map.maximumPitch = 60
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held))
+        map.addGestureRecognizer(hold)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        for case let other as UITapGestureRecognizer in map.gestureRecognizers ?? [] where other.numberOfTapsRequired == 2 {
+            tap.require(toFail: other)
+        }
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    func updateUIView(_ map: MLNMapView, context: Context) {
+        let url = scheme == .dark ? Self.dark : Self.light
+        if map.styleURL != url {
+            context.coordinator.styleChanging()
+            map.styleURL = url
+        }
+        context.coordinator.update(map)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, MLNMapViewDelegate {
+        private let model: AppModel
+        private var drawnRoutes: [Route]?
+        private var drawnChoice = -1
+        private var drawnLayers: Set<PlaceKind>?
+        private var drawnCameras = -1
+        private var drawnDestination: Coord??
+        private var framed: [Route] = []
+        private var located = false
+
+        init(_ model: AppModel) { self.model = model }
+
+        func styleChanging() {
+            drawnRoutes = nil
+            drawnLayers = nil
+            drawnDestination = nil
+        }
+
+        nonisolated func mapView(_ map: MLNMapView, didFinishLoading style: MLNStyle) {
+            MainActor.assumeIsolated {
+                build(style)
+                styleChanging()
+                update(map)
+            }
+        }
+        nonisolated func mapView(_ map: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+            let byHand: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureTilt]
+            guard !reason.isDisjoint(with: byHand) else { return }
+            // Not inside SwiftUI's own update pass.
+            DispatchQueue.main.async { if self.model.following { self.model.following = false } }
+        }
+
+        // MARK: Layers
+
+        private func source(_ id: String, _ style: MLNStyle, options: [MLNShapeSourceOption: Any]? = nil) -> MLNShapeSource {
+            let s = MLNShapeSource(identifier: id, shape: nil, options: options)
+            style.addSource(s)
+            return s
+        }
+        private func line(_ id: String, _ source: MLNSource, _ colour: UIColor, _ width: Double, _ style: MLNStyle) {
+            let l = MLNLineStyleLayer(identifier: id, source: source)
+            l.lineColor = NSExpression(forConstantValue: colour)
+            l.lineWidth = NSExpression(forConstantValue: width)
+            l.lineCap = NSExpression(forConstantValue: "round")
+            l.lineJoin = NSExpression(forConstantValue: "round")
+            style.addLayer(l)
+        }
+        private func icon(_ symbol: String, _ colour: UIColor, size: CGFloat = 26) -> UIImage {
+            let box = CGSize(width: size, height: size)
+            return UIGraphicsImageRenderer(size: box).image { _ in
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: box)).fill()
+                colour.setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: box).insetBy(dx: 1.5, dy: 1.5)).fill()
+                let config = UIImage.SymbolConfiguration(pointSize: size * 0.46, weight: .bold)
+                guard let glyph = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
+                glyph.draw(at: CGPoint(x: (size - glyph.size.width) / 2, y: (size - glyph.size.height) / 2))
+            }
+        }
+        private func symbols(_ id: String, _ image: UIImage, _ style: MLNStyle, minimumZoom: Float) {
+            style.setImage(image, forName: id)
+            let l = MLNSymbolStyleLayer(identifier: id, source: source(id, style))
+            l.iconImageName = NSExpression(forConstantValue: id)
+            l.minimumZoomLevel = minimumZoom
+            style.addLayer(l)
+        }
+        private func build(_ style: MLNStyle) {
+            line("others", source("others", style), .systemGray, 6, style)
+            let chosen = source("chosen", style)
+            line("chosen-edge", chosen, UIColor(red: 0.03, green: 0.32, blue: 0.75, alpha: 1), 10, style)
+            line("chosen", chosen, UIColor(red: 0.18, green: 0.52, blue: 1, alpha: 1), 7, style)
+            symbols("fuel", icon("fuelpump.fill", .systemOrange), style, minimumZoom: 11)
+            symbols("charging", icon("bolt.fill", .systemGreen), style, minimumZoom: 9)
+            symbols("camera", icon("camera.fill", .systemRed), style, minimumZoom: 9)
+            symbols("destination", icon("flag.checkered", .black, size: 34), style, minimumZoom: 0)
+            symbols("rider", rider(), style, minimumZoom: 0)
+            if let l = style.layer(withIdentifier: "rider") as? MLNSymbolStyleLayer {
+                l.iconRotation = NSExpression(forKeyPath: "heading")
+                l.iconRotationAlignment = NSExpression(forConstantValue: "map")
+                l.iconPitchAlignment = NSExpression(forConstantValue: "map")
+                l.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                l.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            }
+            (style.layer(withIdentifier: "destination") as? MLNSymbolStyleLayer)?.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        }
+        private func rider() -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in
+                let p = UIBezierPath()
+                p.move(to: CGPoint(x: 20, y: 3))
+                p.addLine(to: CGPoint(x: 34, y: 35))
+                p.addLine(to: CGPoint(x: 20, y: 27))
+                p.addLine(to: CGPoint(x: 6, y: 35))
+                p.close()
+                p.lineJoinStyle = .round
+                p.lineWidth = 5
+                UIColor.white.setStroke()
+                p.stroke()
+                UIColor.systemBlue.setFill()
+                p.fill()
+            }
+        }
+
+        // MARK: Updating
+
+        private func set(_ id: String, _ shape: MLNShape?, _ style: MLNStyle) {
+            (style.source(withIdentifier: id) as? MLNShapeSource)?.shape = shape
+        }
+        private func polyline(_ r: Route) -> MLNPolylineFeature {
+            var c = r.points.map(\.cl)
+            return MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+        }
+        private func points(_ places: [Place]) -> MLNShape {
+            MLNShapeCollectionFeature(shapes: places.map {
+                let f = MLNPointFeature()
+                f.coordinate = $0.coord.cl
+                return f
+            })
+        }
+
+        func update(_ map: MLNMapView) {
+            guard let style = map.style, style.source(withIdentifier: "rider") != nil else { return }
+            if drawnRoutes != model.routes || drawnChoice != model.chosen {
+                drawnRoutes = model.routes
+                drawnChoice = model.chosen
+                set("others", MLNShapeCollectionFeature(shapes: model.routes.enumerated().filter { $0.offset != model.chosen }.map { polyline($0.element) }), style)
+                set("chosen", model.route.map(polyline), style)
+            }
+            if drawnLayers != model.layers || drawnCameras != model.cameras.all.count {
+                drawnLayers = model.layers
+                drawnCameras = model.cameras.all.count
+                for kind in PlaceKind.allCases {
+                    let all = kind == .camera ? model.cameras.all : model.places.all.filter { $0.kind == kind }
+                    set(kind.rawValue, points(model.layers.contains(kind) ? all : []), style)
+                }
+            }
+            let destination: Coord?
+            switch model.stage {
+            case .browse: destination = nil
+            case .place(let p), .choosing(let p), .driving(let p): destination = p.coord
+            }
+            if drawnDestination != .some(destination) {
+                drawnDestination = .some(destination)
+                set("destination", destination.map { c in
+                    let f = MLNPointFeature()
+                    f.coordinate = c.cl
+                    return f
+                }, style)
+            }
+            // On the route the arrow sticks to the road instead of wobbling with GPS.
+            let position = model.progress?.coord ?? model.fix?.coord
+            let heading = model.progress?.heading ?? model.fix?.course ?? 0
+            if let position {
+                let f = MLNPointFeature()
+                f.coordinate = position.cl
+                f.attributes = ["heading": heading]
+                set("rider", f, style)
+            }
+            moveCamera(map, position, heading)
+        }
+
+        private func moveCamera(_ map: MLNMapView, _ position: Coord?, _ heading: Double) {
+            if let c = model.focus {
+                DispatchQueue.main.async { self.model.focus = nil }
+                map.setCenter(c.cl, zoomLevel: max(map.zoomLevel, 15), animated: true)
+                return
+            }
+            if case .choosing = model.stage, !model.routes.isEmpty {
+                guard framed != model.routes else { return }
+                framed = model.routes
+                let c = model.routes.flatMap(\.points)
+                let bounds = MLNCoordinateBounds(
+                    sw: CLLocationCoordinate2D(latitude: c.map(\.lat).min()!, longitude: c.map(\.lon).min()!),
+                    ne: CLLocationCoordinate2D(latitude: c.map(\.lat).max()!, longitude: c.map(\.lon).max()!))
+                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 330, right: 40), animated: true, completionHandler: nil)
+                return
+            }
+            framed = []
+            guard model.following, let position else { return }
+            let driving = model.isDriving
+            // Faster means further ahead: 350 m high in traffic, 900 m on a highway.
+            let altitude = driving ? 350 + min(model.kph, 100) * 5.5 : 1800
+            let camera = MLNMapCamera(lookingAtCenter: position.cl, altitude: altitude, pitch: driving ? 50 : 0, heading: driving ? heading : 0)
+            // Riders look ahead, so the arrow sits in the lower third.
+            let inset = UIEdgeInsets(top: driving ? map.bounds.height * 0.35 : 0, left: 0, bottom: 0, right: 0)
+            if !located {
+                located = true
+                map.setCamera(camera, animated: false)
+            } else {
+                map.setCamera(camera, withDuration: 0.9, animationTimingFunction: CAMediaTimingFunction(name: .linear), edgePadding: inset, completionHandler: nil)
+            }
+        }
+
+        // MARK: Touch
+
+        @objc func held(_ g: UILongPressGestureRecognizer) {
+            guard g.state == .began, let map = g.view as? MLNMapView, !model.isDriving else { return }
+            let c = map.convert(g.location(in: map), toCoordinateFrom: map)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            model.pick(Coord(c.latitude, c.longitude))
+        }
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            guard let map = g.view as? MLNMapView, !model.isDriving else { return }
+            let spot = g.location(in: map)
+            let area = CGRect(x: spot.x - 18, y: spot.y - 18, width: 36, height: 36)
+            guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: ["fuel", "charging"]).first else { return }
+            let c = Coord(hit.coordinate.latitude, hit.coordinate.longitude)
+            guard let place = model.places.near(c, meters: 60, kinds: [.fuel, .charging]).first?.place else { return }
+            model.show(SavedPlace(place))
+        }
+    }
+}
+
+extension SavedPlace {
+    init(_ p: Place) {
+        let fallback = p.kind == .fuel ? "Trạm xăng" : p.kind == .charging ? "Trạm sạc" : "Camera"
+        self.init(name: p.name.isEmpty ? fallback : p.name, address: [p.name.isEmpty ? "" : fallback, p.detail].filter { !$0.isEmpty }.joined(separator: " · "), coord: p.coord)
+    }
+}

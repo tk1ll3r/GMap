@@ -1,0 +1,17 @@
+App/Info.plist
+.build/
+build/
+build.log
+DerivedData/
+.DS_Store
+*.mobileprovision
+node_modules/
+out/
+*.p12
+packages/
+*.pem
+__pycache__/
+watch/build/
+watch/dist/
+watch/sign/
+*.xcodeproj

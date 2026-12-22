@@ -1,0 +1,117 @@
+import XCTest
+@testable import NavCore
+
+final class NavTests: XCTestCase {
+    private func fixture(_ name: String) throws -> Data {
+        try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures")))
+    }
+    private func route() throws -> Route { try Route.parse(fixture("route"))[0] }
+    private func fix(_ c: Coord, course: Double? = nil, speed: Double = 10, accuracy: Double = 8) -> Fix {
+        Fix(coord: c, accuracy: accuracy, speed: speed, course: course)
+    }
+
+    func testParsesLiveReply() throws {
+        let routes = try Route.parse(fixture("route"))
+        XCTAssertEqual(routes.count, 2)
+        let r = routes[0]
+        XCTAssertEqual(r.length, 6301, accuracy: 40)
+        XCTAssertEqual(r.maneuvers[1].text, "Rẽ trái vào Lê Thánh Tôn")
+        XCTAssertEqual(r.maneuvers.last?.turn, .arrive)
+        XCTAssertEqual(r.secondsLeft(from: 0), r.seconds, accuracy: 1)
+        XCTAssertEqual(r.secondsLeft(from: r.length), 0, accuracy: 1)
+    }
+    func testRejectsBadReplies() {
+        XCTAssertThrowsError(try Route.parse(Data("{}".utf8)))
+        XCTAssertThrowsError(try Route.parse(Data(#"{"error":"No path could be found for input"}"#.utf8))) {
+            XCTAssertEqual($0 as? RouteError, .server("No path could be found for input"))
+        }
+        XCTAssertNil(Geo.decodePolyline6("_"))
+    }
+    func testRideAnnouncesEveryTurnOnceAndArrives() throws {
+        let r = try route()
+        var guide = Guide(r)
+        var now: [String] = [], arrived = false, last = -1.0
+        for m in stride(from: 0.0, through: r.length, by: 10) {
+            let (c, i) = r.position(at: m)
+            let (state, prompt) = guide.update(fix(c, course: Geo.bearing(r.points[i], r.points[i + 1])))
+            if case .now(let t)? = prompt { now.append(t) }
+            switch state {
+            case .onRoute(let p):
+                XCTAssertGreaterThanOrEqual(p.along, last)
+                XCTAssertEqual(p.along, m, accuracy: 30)
+                last = p.along
+            case .arrived: arrived = true
+            default: XCTFail("\(state) at \(m)")
+            }
+            if arrived { break }
+        }
+        XCTAssertTrue(arrived)
+        XCTAssertGreaterThanOrEqual(now.count, r.maneuvers.count - 3)
+        XCTAssertTrue(now[0].hasPrefix("Rẽ trái vào Lê Thánh Tôn"), now[0])
+    }
+    func testOffRouteNeedsSeveralFixes() throws {
+        let r = try route()
+        var guide = Guide(r)
+        _ = guide.update(fix(r.points[0]))
+        let away = Coord(r.points[0].lat - 0.01, r.points[0].lon)
+        XCTAssertEqual((0..<4).map { _ in guide.update(fix(away)).0 }, [.drifting, .drifting, .drifting, .offRoute])
+        XCTAssertEqual(guide.update(fix(away, accuracy: 200)).0, .weak)
+    }
+    func testSpeedSections() throws {
+        let r = try route()
+        let s = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .motorbike)
+        XCTAssertFalse(s.isEmpty)
+        for (a, b) in zip(s, s.dropFirst()) { XCTAssertLessThanOrEqual(a.to, b.from + 1) }
+        XCTAssertEqual(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: false), 90)
+        XCTAssertEqual(SpeedRules.fallback(vehicle: .motorbike, urban: true, divided: false, expressway: false), 50)
+        XCTAssertNil(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: true))
+        let moped = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .moped)
+        XCTAssertTrue(moped.allSatisfy { $0.limit <= 40 })
+    }
+    func testSpeedWarningOncePerSpell() {
+        var w = SpeedWatch()
+        let t = Date()
+        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t))
+        XCTAssertTrue(w.update(kph: 60, limit: 50, now: t + 3))
+        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t + 9))
+        XCTAssertFalse(w.update(kph: 45, limit: 50, now: t + 10))
+        XCTAssertFalse(w.update(kph: 60, limit: 50, now: t + 11))
+        XCTAssertTrue(w.update(kph: 60, limit: 50, now: t + 14))
+    }
+    func testCameraOnRouteOnceAndDirection() throws {
+        let r = try route()
+        let (spot, i) = r.position(at: 2000)
+        let travel = Geo.bearing(r.points[i], r.points[i + 1])
+        let store = PlaceStore([
+            Place(id: "same", kind: .camera, coord: spot, name: "", heading: travel),
+            Place(id: "opposite", kind: .camera, coord: r.position(at: 1000).0, name: "",
+                  heading: Geo.normalize(Geo.bearing(r.position(at: 990).0, r.position(at: 1010).0) + 180)),
+        ])
+        var w = CameraWatch()
+        w.setRoute(r, cameras: store)
+        XCTAssertNil(w.ahead(along: 900, speed: 10))
+        let first = try XCTUnwrap(w.ahead(along: 1850, speed: 10))
+        XCTAssertEqual(first.0.camera.id, "same")
+        XCTAssertTrue(first.announce)
+        XCTAssertEqual(w.ahead(along: 1860, speed: 10)?.announce, false)
+        XCTAssertNil(w.ahead(along: 2100, speed: 10))
+    }
+    func testNearestPlaces() {
+        let here = Coord(10.77, 106.7)
+        let store = PlaceStore([Place(id: "a", kind: .fuel, coord: Coord(10.78, 106.7), name: "A"),
+                                Place(id: "b", kind: .fuel, coord: Coord(10.771, 106.7), name: "B"),
+                                Place(id: "c", kind: .charging, coord: here, name: "C")])
+        XCTAssertEqual(store.near(here, meters: 3000, kinds: [.fuel]).map(\.place.id), ["b", "a"])
+        XCTAssertEqual(store.near(here, meters: 500, kinds: [.fuel]).map(\.place.id), ["b"])
+    }
+    func testLinksAndWords() {
+        XCTAssertEqual(SharedLink.coordinate(in: "https://www.google.com/maps/place/X/@10.1,106.1,17z/data=!3m1!3d10.795!4d106.7219"), Coord(10.795, 106.7219))
+        XCTAssertEqual(SharedLink.coordinate(in: "https://maps.google.com/?q=10.7725%2C106.698"), Coord(10.7725, 106.698))
+        XCTAssertEqual(SharedLink.coordinate(in: "10.7725, 106.698"), Coord(10.7725, 106.698))
+        XCTAssertNil(SharedLink.coordinate(in: "https://maps.app.goo.gl/abc"))
+        XCTAssertEqual(Say.short(1250), "1,3 km")
+        XCTAssertEqual(Say.short(990), "950 m")
+        XCTAssertEqual(Say.distance(2000), "2 ki lô mét")
+        XCTAssertEqual(Say.duration(3900), "1 giờ 5 phút")
+    }
+}

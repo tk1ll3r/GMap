@@ -1,0 +1,93 @@
+import Foundation
+import NavCore
+
+/// Choices kept between launches.
+final class Settings: ObservableObject {
+    private let store = UserDefaults.standard
+
+    @Published var vehicle: Vehicle { didSet { store.set(vehicle.rawValue, forKey: "vehicle") } }
+    @Published var voice: Bool { didSet { store.set(voice, forKey: "voice") } }
+    @Published var speedWarning: Bool { didSet { store.set(speedWarning, forKey: "speedWarning") } }
+    @Published var cameraWarning: Bool { didSet { store.set(cameraWarning, forKey: "cameraWarning") } }
+    @Published var avoidTolls: Bool { didSet { store.set(avoidTolls, forKey: "avoidTolls") } }
+    @Published var avoidHighways: Bool { didSet { store.set(avoidHighways, forKey: "avoidHighways") } }
+    @Published var avoidFerries: Bool { didSet { store.set(avoidFerries, forKey: "avoidFerries") } }
+    /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
+    @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
+
+    init() {
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true])
+        vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
+        voice = store.bool(forKey: "voice")
+        speedWarning = store.bool(forKey: "speedWarning")
+        cameraWarning = store.bool(forKey: "cameraWarning")
+        avoidTolls = store.bool(forKey: "avoidTolls")
+        avoidHighways = store.bool(forKey: "avoidHighways")
+        avoidFerries = store.bool(forKey: "avoidFerries")
+        phoneNotices = store.bool(forKey: "phoneNotices")
+    }
+
+    var routeOptions: RouteOptions {
+        var o = RouteOptions()
+        o.avoidTolls = avoidTolls
+        o.avoidHighways = avoidHighways
+        o.avoidFerries = avoidFerries
+        return o
+    }
+}
+
+struct SavedPlace: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var address: String
+    var coord: Coord
+}
+
+struct MyCamera: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var coord: Coord
+    var heading: Double?
+    var limit: Int?
+}
+
+/// Lists saved as JSON in Application Support.
+final class Library: ObservableObject {
+    @Published private(set) var recents: [SavedPlace] = []
+    @Published private(set) var favourites: [SavedPlace] = []
+    @Published private(set) var cameras: [MyCamera] = []
+
+    private struct File: Codable { var recents: [SavedPlace]; var favourites: [SavedPlace]; var cameras: [MyCamera] }
+    private let url: URL? = {
+        let manager = FileManager.default
+        guard let folder = try? manager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        else { return nil }
+        return folder.appendingPathComponent("library.json")
+    }()
+
+    init() {
+        guard let url, let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(File.self, from: data) else { return }
+        recents = file.recents
+        favourites = file.favourites
+        cameras = file.cameras
+    }
+    private func save() {
+        guard let url, let data = try? JSONEncoder().encode(File(recents: recents, favourites: favourites, cameras: cameras)) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    func visited(_ place: SavedPlace) {
+        recents.removeAll { Geo.distance($0.coord, place.coord) < 30 }
+        recents = Array(([place] + recents).prefix(20))
+        save()
+    }
+    func isFavourite(_ place: SavedPlace) -> Bool { favourites.contains { Geo.distance($0.coord, place.coord) < 30 } }
+    func toggleFavourite(_ place: SavedPlace) {
+        if isFavourite(place) { favourites.removeAll { Geo.distance($0.coord, place.coord) < 30 } } else { favourites.append(place) }
+        save()
+    }
+    func clearRecents() { recents = []; save() }
+    func add(_ camera: MyCamera) { cameras.append(camera); save() }
+    func removeCameras(at offsets: IndexSet) {
+        cameras = cameras.enumerated().filter { !offsets.contains($0.offset) }.map(\.element)
+        save()
+    }
+}
