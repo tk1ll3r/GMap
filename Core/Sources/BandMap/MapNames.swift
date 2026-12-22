@@ -74,7 +74,10 @@ final class MapNames: @unchecked Sendable {
             for part in street.parts {
                 let line = part.map { $0 * side }
                 var lengths: [Float] = [0]
-                for (a, b) in zip(line, line.dropFirst()) { lengths.append(lengths.last! + ((b - a) * (b - a)).sum().squareRoot()) }
+                for (a, b) in zip(line, line.dropFirst()) {
+                    let step = b - a
+                    lengths.append(lengths.last! + (step * step).sum().squareRoot())
+                }
                 let total = lengths.last!
                 guard total > 2 * half + 12 else { continue }
                 func at(_ d: Float) -> SIMD2<Float> {
@@ -83,8 +86,9 @@ final class MapNames: @unchecked Sendable {
                     return line[i - 1] + (line[i] - line[i - 1]) * (run > 0 ? (d - lengths[i - 1]) / run : 0)
                 }
                 // From the middle outwards, in steps small enough to slip between two crossings.
-                let steps = Int((total / 2 - half - 6) / 18)
-                var spots = (0...(2 * max(steps, 0))).map { total / 2 + Float(($0 + 1) / 2) * 18 * ($0 % 2 == 0 ? 1 : -1) }
+                let center = total / 2
+                var spots: [Float] = [center]
+                for step in stride(from: Float(18), through: center - half - 6, by: 18) { spots += [center - step, center + step] }
                 // Where the ride comes by, a name is worth most.
                 if !way.isEmpty {
                     let far = spots.map { d -> Float in
@@ -94,12 +98,12 @@ final class MapNames: @unchecked Sendable {
                     spots = spots.indices.sorted { far[$0] < far[$1] }.map { spots[$0] }
                 }
                 for d in spots {
-                    let a = at(d - half), b = at(d + half), middle = (a + b) / 2
-                    let span = ((b - a) * (b - a)).sum().squareRoot()
+                    let a = at(d - half), b = at(d + half), middle = (a + b) / 2, row = b - a
+                    let span = (row * row).sum().squareRoot()
                     // Letters stand in a straight row, so the street has to be straight under them.
                     guard span > 2 * half * 0.985, inside(a, size), inside(b, size) else { continue }
                     if (same[street.name] ?? []).contains(where: { let v = $0 - middle; return (v * v).sum() < apart * apart }) { continue }
-                    let along = (b - a) / span, from = middle - along * half, to = middle + along * half
+                    let along = row / span, from = middle - along * half, to = middle + along * half
                     // Bounding boxes first: most of the others are far away.
                     let low = pointwiseMin(from, to) - reach - 20, high = pointwiseMax(from, to) + reach + 20
                     func near(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Bool { all(pointwiseMin(a, b) .< high) && all(pointwiseMax(a, b) .> low) }
