@@ -1,0 +1,116 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct BandView: View {
+    @EnvironmentObject var band: BandManager
+    @EnvironmentObject var settings: Settings
+    @State private var key = ""
+    @State private var picking = false
+    @State private var reading = false
+    @State private var problem: String?
+    @State private var confirmForget = false
+
+    var body: some View {
+        Form {
+            if band.isSetUp { status } else { steps }
+            if band.state == .ready, band.packageURL != nil { app }
+            fallback
+            if band.isSetUp {
+                Section {
+                    Button("Chọn lại thư mục Mi Fitness") { picking = true }.disabled(reading)
+                    Button("Quên vòng này", role: .destructive) { confirmForget = true }
+                } footer: { Text("Ghép lại vòng trong Mi Fitness sẽ sinh khoá mới. Khi đó hãy chọn lại thư mục.") }
+            }
+        }
+        .navigationTitle("Vòng tay").navigationBarTitleDisplayMode(.inline)
+        .onAppear { band.hold(.screen) }
+        .onDisappear { band.release(.screen) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            guard case .success(let folder) = result else { return }
+            reading = true
+            problem = nil
+            band.link(folder) { found in
+                reading = false
+                if !found { problem = "Thư mục này không có khoá. Hãy chọn đúng thư mục Mi Fitness trong mục Trên iPhone." }
+            }
+        }
+        .confirmationDialog("Quên vòng này?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("Quên vòng", role: .destructive) { band.forget() }
+        } message: { Text("Muốn dùng lại thì phải chọn thư mục Mi Fitness lần nữa.") }
+        .alert("Vòng tay", isPresented: Binding(get: { band.notice != nil }, set: { if !$0 { band.notice = nil } })) {
+            Button("OK") {}
+        } message: { Text(band.notice ?? "") }
+    }
+
+    private var steps: some View {
+        Group {
+            Section {
+                step(1, "Ghép vòng với Mi Fitness trên iPhone này, đợi đồng bộ xong.")
+                step(2, "Bấm nút dưới, chọn Trên iPhone, rồi chọn thư mục Mi Fitness.")
+                step(3, "Vuốt đóng hẳn Mi Fitness để vòng nối với Đường Đi.")
+                Button { picking = true } label: {
+                    HStack { Text("Chọn thư mục Mi Fitness"); if reading { Spacer(); ProgressView() } }
+                }.disabled(reading)
+                if let problem { Text(problem).foregroundStyle(.red) }
+            } header: { Text("Nối Xiaomi Smart Band") } footer: {
+                Text("Đường Đi chỉ đọc khoá ghép đôi trong thư mục đó. Khoá ở lại trên iPhone này.")
+            }
+            Section {
+                SecureField("Dán khoá 32 ký tự", text: $key)
+                if !key.isEmpty {
+                    Button("Lưu khoá") {
+                        if band.save(key: key) { key = ""; problem = nil } else { problem = "Khoá phải gồm đúng 32 ký tự 0-9 và a-f." }
+                    }
+                }
+            } header: { Text("Đã có sẵn khoá") }
+        }
+    }
+    private func step(_ number: Int, _ text: String) -> some View {
+        Label { Text(text) } icon: { Image(systemName: "\(number).circle.fill").foregroundStyle(.green) }
+    }
+
+    private var status: some View {
+        Section {
+            HStack {
+                Text(line)
+                Spacer()
+                if band.state == .searching || band.state == .connecting { ProgressView() }
+            }
+            if case .failed = band.state { Button("Thử lại") { band.retryNow() } }
+            if let model = band.model { LabeledContent("Kiểu máy", value: model) }
+            if let battery = band.battery { LabeledContent("Pin", value: "\(battery)%") }
+            if band.state == .ready { Button("Gửi thử một chỉ dẫn") { band.test() } }
+            if let problem { Text(problem).foregroundStyle(.red) }
+        } footer: { Text("Đường Đi chỉ giữ kết nối khi đang mở trang này hoặc đang dẫn đường. Lúc khác vòng thuộc về Mi Fitness.") }
+    }
+    private var line: String {
+        switch band.state {
+        case .off: return "Chưa kết nối"
+        case .searching: return "Đang tìm vòng…"
+        case .connecting: return "Đang kết nối…"
+        case .ready: return "Đã kết nối"
+        case .failed(let trouble): return trouble.text
+        }
+    }
+
+    private var app: some View {
+        Section {
+            if let p = band.installing {
+                ProgressView(value: p) { Text("Đang cài lên vòng… \(Int(p * 100))%") }
+            } else if band.needsInstall {
+                Button(band.installedVersion == nil ? "Cài app Đường Đi lên vòng" : "Cập nhật app trên vòng") { band.install() }
+            } else { Label("Đã cài trên vòng", systemImage: "checkmark.circle.fill") }
+        } header: { Text("Màn hình dẫn đường") } footer: {
+            Text("Khi bắt đầu đi, vòng tự mở app này và hiện chỗ rẽ, tốc độ, giờ đến. Khi chưa cài, vòng nhận từng lần báo rẽ như thông báo.")
+        }
+    }
+
+    private var fallback: some View {
+        Section {
+            Toggle("Báo rẽ bằng thông báo iPhone", isOn: Binding(get: { settings.phoneNotices }, set: { on in
+                guard on else { settings.phoneNotices = false; return }
+                Task { if await PhoneNotices.allow() { settings.phoneNotices = true } else { problem = "Hãy cho phép thông báo trong Cài đặt." } }
+            }))
+        } header: { Text("Khi không nối trực tiếp được") } footer: { Text("Cần bật Đường Đi trong mục thông báo của Mi Fitness.") }
+    }
+}

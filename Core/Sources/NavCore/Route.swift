@@ -51,6 +51,8 @@ public enum Turn: String, Codable, Sendable {
         }
     }
 
+    public var isLeft: Bool { [.slightLeft, .left, .sharpLeft, .uTurnLeft, .keepLeft].contains(self) }
+
     public var label: String {
         switch self {
         case .depart: return "Bắt đầu đi"

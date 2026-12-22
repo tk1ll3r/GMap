@@ -21,6 +21,8 @@ targets:
         product: NavCore
       - package: Core
         product: BandLink
+      - package: Core
+        product: BandMap
       - package: MapLibre
     info:
       path: App/Info.plist

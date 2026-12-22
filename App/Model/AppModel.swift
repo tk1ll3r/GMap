@@ -1,3 +1,4 @@
+import BandMap
 import Combine
 import Foundation
 import NavCore
@@ -84,7 +85,7 @@ final class AppModel: ObservableObject {
         activity.clear()
         resumable = ResumeStore.load()
         location.start()
-        band.reconnect()
+        band.onStop = { [weak self] in if self?.isDriving == true { self?.stopDriving() } }
     }
 
     // MARK: Choosing a destination
@@ -215,7 +216,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
         activity.start(trip.destination.name, activityState(nil))
-        band.startRide()
+        band.startRide(to: trip.destination.name)
         say(route.maneuvers[0].text, urgent: false)
         if let fix { drive(fix, trip) }
     }
@@ -243,7 +244,7 @@ final class AppModel: ObservableObject {
         last.problem = nil
         last.arrived = true
         activity.arrive(last)
-        band.arrive()
+        band.arrive(trip.destination.name)
         finish()
         say("Bạn đã đến nơi", urgent: true)
         message = "Đã đến \(trip.destination.name)."
@@ -287,6 +288,7 @@ final class AppModel: ObservableObject {
         guard case .driving = stage else { return }
         problem = "Mất tín hiệu GPS"
         activity.update(activityState(progress))
+        band.show(bandFace)
     }
 
     /// No route: still warn about cameras ahead while the app is open.
@@ -324,7 +326,7 @@ final class AppModel: ObservableObject {
                 if !toldWrongWay {
                     toldWrongWay = true
                     say("Bạn đang đi ngược hướng", urgent: true)
-                    band.buzz("Ngược hướng", "Bạn đang đi ngược hướng")
+                    band.alert(.wrongWay)
                 }
                 reroute(fix, trip, guide)
             } else {
@@ -337,12 +339,27 @@ final class AppModel: ObservableObject {
             if let prompt {
                 say(prompt.text, urgent: prompt.urgent)
                 Journal.add(.route, "\(Int(p.toNext)) m: \(prompt.text)")
-                band.prompt(prompt, title: Say.short(p.toNext))
+                switch prompt {
+                case .far: break
+                case .near(let text): band.alert(.turnAhead(text), title: Say.short(p.toNext))
+                case .now(let text): band.alert(.turnNow(p.next.turn, text), title: Say.short(p.toNext))
+                }
                 if settings.phoneNotices { PhoneNotices.post(Say.short(p.toNext), p.next.text) }
             }
-            band.show(BandFrame(progress: p, kph: Int(kph.rounded()), limit: limit?.limit, camera: camera, prompt: prompt))
         }
         activity.update(activityState(progress))
+        band.show(bandFace)
+    }
+    private var bandFace: BandFace {
+        var face = BandFace()
+        face.progress = progress
+        face.kph = Int(kph.rounded())
+        face.limit = limit?.limit
+        face.speeding = settings.speedWarning && limit.map { kph > Double($0.limit) + 3 } ?? false
+        face.camera = camera?.meters
+        face.problem = problem
+        face.length = route?.length ?? 0
+        return face
     }
     /// Speed limits and cameras.
     private func warn(_ fix: Fix, _ p: RideProgress) {
@@ -350,7 +367,7 @@ final class AppModel: ObservableObject {
         if settings.speedWarning {
             if speedWatch.update(kph: kph, limit: limit?.limit, now: fix.time), let limit {
                 say("Bạn đang chạy quá tốc độ. Giới hạn \(limit.limit)", urgent: false)
-                band.buzz("Quá tốc độ", "Giới hạn \(limit.limit) km/h")
+                band.alert(.speeding(limit.limit))
             }
             if let next = limitAhead.update(along: p.along, speed: fix.speed ?? 0, sections: speeds) {
                 say("Sau \(Say.distance(next.from - p.along)), giới hạn \(next.limit)", urgent: false)
@@ -364,7 +381,7 @@ final class AppModel: ObservableObject {
         var text = "Sau \(Say.distance(alert.meters)) có camera"
         if let limit = Int(alert.camera.detail) { text += ", tốc độ tối đa \(limit)" }
         say(text, urgent: false)
-        band.buzz("Camera", Say.short(alert.meters))
+        band.alert(.camera(Say.short(alert.meters)))
     }
     private func say(_ text: String, urgent: Bool) { if settings.voice { voice.say(text, urgent: urgent) } }
 

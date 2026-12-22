@@ -1,51 +1,37 @@
 import BandLink
-import CoreBluetooth
+import BandMap
 import Foundation
 import NavCore
-import Security
-import UIKit
 
-/// What the Đường Đi app on the Band draws.
-struct BandFrame: Encodable, Equatable {
-    let t = "nav"
-    let turn: String
-    let dist: String
-    let text: String
-    let street: String
-    let left: String
-    let eta: String
-    let kph: Int
-    let limit: Int
-    let cam: String
-    /// 0 none, 1 short, 2 long.
-    let buzz: Int
+/// The Band as the rest of the app sees it. Everything runs on the main queue.
+///
+/// The link is held only while something needs it: Mi Fitness wants the same Band.
+final class BandManager: ObservableObject {
+    enum State: Equatable { case off, searching, connecting, ready, failed(Trouble) }
+    enum Trouble: Equatable {
+        case noKey, keyRejected, noAnswer
+        case radio(BandRadio.Trouble)
 
-    private enum CodingKeys: String, CodingKey { case t, turn, dist, text, street, left, eta, kph, limit, cam, buzz }
-
-    init(progress p: RideProgress, kph: Int, limit: Int?, camera: CameraAlert?, prompt: Prompt?) {
-        turn = p.next.turn.rawValue
-        dist = Say.short(p.toNext)
-        text = p.next.turn.label
-        street = String(p.next.street.prefix(40))
-        left = Say.short(p.left)
-        let clock = DateFormatter()
-        clock.dateFormat = "HH:mm"
-        eta = clock.string(from: Date().addingTimeInterval(p.secondsLeft))
-        self.kph = kph
-        self.limit = limit ?? 0
-        cam = camera.map { Say.short($0.meters) } ?? ""
-        buzz = prompt.map { $0.urgent ? 2 : 1 } ?? 0
+        var text: String {
+            switch self {
+            case .noKey: return "Chưa có khoá ghép đôi"
+            case .keyRejected: return "Khoá không khớp với vòng này. Mở Mi Fitness cho đồng bộ xong rồi chọn lại thư mục."
+            case .noAnswer: return "Vòng không trả lời. Vuốt đóng hẳn Mi Fitness rồi thử lại."
+            case .radio(.bluetoothOff): return "Bluetooth đang tắt"
+            case .radio(.bluetoothDenied): return "Hãy cho phép Đường Đi dùng Bluetooth trong Cài đặt"
+            case .radio(.notFound): return "Không thấy vòng. Đưa vòng lại gần iPhone rồi thử lại."
+            case .radio(.unsupported): return "Vòng này dùng cách nói chuyện khác, chưa hỗ trợ"
+            case .radio(.busy): return "Vòng đang bận với ứng dụng khác. Vuốt đóng hẳn Mi Fitness rồi thử lại."
+            case .radio(.lost): return "Mất kết nối với vòng"
+            }
+        }
+        fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-}
-
-/// Bluetooth side of the Band link. Everything runs on the main queue.
-final class BandManager: NSObject, ObservableObject {
-    enum State: Equatable { case off, searching, connecting, ready, failed(String) }
+    enum Need: Hashable { case ride, screen, install }
 
     static let package = "vn.duongdi.app"
+    /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
     static let watchVersion = 1
-    private static let service = CBUUID(string: "FE95")
-    private static let rx = CBUUID(string: "005E"), tx = CBUUID(string: "005F")
 
     @Published private(set) var state = State.off
     @Published private(set) var battery: Int?
@@ -54,222 +40,332 @@ final class BandManager: NSObject, ObservableObject {
     @Published private(set) var installedVersion: Int?
     @Published private(set) var installing: Double?
     @Published var notice: String?
-    @Published private(set) var hasKey = Keychain.load() != nil
-    /// Some firmware may only accept a phone that says it runs Android.
-    @Published var asAndroid = UserDefaults.standard.bool(forKey: "bandAsAndroid") {
-        didSet { UserDefaults.standard.set(asAndroid, forKey: "bandAsAndroid") }
-    }
-    private var wanted: Bool {
-        get { UserDefaults.standard.bool(forKey: "bandWanted") }
-        set { UserDefaults.standard.set(newValue, forKey: "bandWanted") }
-    }
+    @Published private(set) var isSetUp = PairingStore.hasKey
+
+    /// The rider pressed stop on the Band.
+    var onStop: () -> Void = {}
+
+    private let radio = BandRadio()
+    private var session: BandSession?
+    private var keys: [Bytes] = []
+    private var needs: Set<Need> = []
+    private var idleSince: Date?
+    private var timer: Timer?
+    private var retry: DispatchWorkItem?
+    private var tries = 0
+    private var attempt = 0
+    private var readyAt = Date.distantPast
+    private var reclaims = 0
+    private var installStarted = Date()
+
+    private var pageWasOpen = false
+
+    private var destination: String?
+    private var riding: Bool { destination != nil }
+    private var page = BandPage()
+    private var pageTickedAt = Date.distantPast
+    private var wire = RideWire()
+    private var face = BandFace()
+    private var faceSentAt = Date.distantPast
+
     private var knownID: UUID? {
         get { UserDefaults.standard.string(forKey: "bandID").flatMap(UUID.init) }
         set { UserDefaults.standard.set(newValue?.uuidString, forKey: "bandID") }
     }
-
-    private var central: CBCentralManager?
-    private var peripheral: CBPeripheral?
-    private var input: CBCharacteristic?
-    private var output: CBCharacteristic?
-    private var session: BandSession?
-    private var outbox: [Data] = []
-    private var timer: Timer?
-    private var giveUp: DispatchWorkItem?
-    private var riding = false
-    private var appOpen = false
-    private var lastFrame: BandFrame?
-    private var lastSent = Date.distantPast
-    private var pendingBuzz = 0
-
     var packageURL: URL? { Bundle.main.url(forResource: "DuongDi", withExtension: "rpk") }
     var needsInstall: Bool { packageURL != nil && (installedVersion ?? 0) < Self.watchVersion }
+    private var isActive: Bool { state == .searching || state == .connecting || state == .ready }
 
-    // MARK: Connecting
+    init() { radio.onEvent = { [weak self] in self?.handle($0) } }
 
+    // MARK: Set-up
+
+    /// The Mi Fitness folder the user picked. Reads files, so it answers later.
+    func link(_ folder: URL, done: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = PairingStore.link(folder)
+            DispatchQueue.main.async { [weak self] in
+                self?.setUpChanged()
+                done(found)
+            }
+        }
+    }
     func save(key text: String) -> Bool {
-        guard let key = PairingKey.parse(text), Keychain.save(Data(key)) else { return false }
-        hasKey = true
-        knownID = nil
+        guard PairingStore.save(text: text) else { return false }
+        setUpChanged()
         return true
     }
     func forget() {
         disconnect()
-        Keychain.delete()
+        PairingStore.forget()
         knownID = nil
-        hasKey = false
+        isSetUp = false
     }
-    /// At launch, only when the user connected before.
-    func reconnect() { if wanted && hasKey { connect() } }
+    private func setUpChanged() {
+        isSetUp = PairingStore.hasKey
+        knownID = nil
+        tries = 0
+        if !needs.isEmpty { connect() }
+    }
 
-    func connect() {
-        guard hasKey else { state = .failed("Chưa có khoá ghép đôi."); return }
-        close()
-        wanted = true
+    // MARK: Holding the link
+
+    func hold(_ need: Need) {
+        needs.insert(need)
+        idleSince = nil
+        guard isSetUp else { return }
+        startTimer()
+        if !isActive { tries = 0; connect() }
+    }
+    func release(_ need: Need) {
+        needs.remove(need)
+        if needs.isEmpty { idleSince = Date() }
+    }
+    func retryNow() {
+        tries = 0
+        connect()
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+    }
+    private func tick() {
+        let now = Date()
+        session?.tick()
+        if state == .ready {
+            if tries > 0, now.timeIntervalSince(readyAt) > 60 { tries = 0 }
+            if now.timeIntervalSince(pageTickedAt) >= 1 {
+                pageTickedAt = now
+                if session?.isHeld == false { perform(page.tick(now)) }
+                sendFace(now)
+            }
+        }
+        // A short wait: leaving one screen for the next must not drop the link.
+        if let idleSince, now.timeIntervalSince(idleSince) > 4 { disconnect() }
+    }
+
+    private func connect() {
+        retry?.cancel()
+        dropSession()
+        radio.close()
+        guard isSetUp else { return state = .failed(.noKey) }
         state = .searching
-        if let central, central.state == .poweredOn { search() } else if central == nil {
-            central = CBCentralManager(delegate: self, queue: .main)
-        } else { centralManagerDidUpdateState(central!) }
+        startTimer()
+        attempt += 1
+        let mine = attempt
+        DispatchQueue.global(qos: .userInitiated).async {
+            let keys = PairingStore.keys()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.attempt == mine, self.state == .searching else { return }
+                guard !keys.isEmpty else { return self.failed(.noKey) }
+                self.keys = keys
+                self.radio.open(known: self.knownID, patient: self.riding)
+            }
+        }
     }
-    func disconnect() {
-        wanted = false
-        close()
-        state = .off
-    }
-    private func close() {
-        giveUp?.cancel()
+    private func disconnect() {
+        retry?.cancel()
+        attempt += 1
         timer?.invalidate()
-        central.map { if $0.state == .poweredOn { $0.stopScan() } }
-        if let peripheral {
-            peripheral.delegate = nil
-            central?.cancelPeripheralConnection(peripheral)
+        timer = nil
+        idleSince = nil
+        guard state == .ready, let session, installedVersion != nil else { return finishDisconnect() }
+        // Let the page know before the link goes; a second is all it gets.
+        session.tellPresence(Self.package, here: false)
+        let mine = attempt
+        DispatchQueue.main.asyncAfter(deadline: .now() + (session.backlog == 0 ? 0 : 1)) { [weak self] in
+            if self?.attempt == mine { self?.finishDisconnect() }
         }
-        peripheral = nil
-        input = nil
-        output = nil
+    }
+    private func finishDisconnect() {
+        if state != .off { Journal.add(.band, "Thả kết nối") }
+        dropSession()
+        radio.close()
+        state = .off
+        // Something may have asked for the Band during that last second.
+        if !needs.isEmpty, isSetUp { connect() }
+    }
+    private func dropSession() {
         session = nil
-        outbox = []
-        appOpen = false
         installing = nil
-        lastFrame = nil
-    }
-    private func fail(_ text: String, retry: Bool) {
-        close()
-        state = .failed(text)
-        guard retry, wanted else { return }
-        let next = DispatchWorkItem { [weak self] in if self?.wanted == true { self?.connect() } }
-        giveUp = next
-        DispatchQueue.main.asyncAfter(deadline: .now() + (riding ? 5 : 30), execute: next)
+        pageWasOpen = page.isOpen
+        page.stop()
     }
 
-    private func search() {
-        guard let central else { return }
-        // Mi Fitness usually holds the link already; iOS lets a second app share it.
-        if let id = knownID, let p = central.retrievePeripherals(withIdentifiers: [id]).first { return join(p) }
-        let linked = central.retrieveConnectedPeripherals(withServices: [Self.service])
-        if let p = linked.first(where: { Self.isBand($0.name) }) ?? (linked.count == 1 ? linked[0] : nil) { return join(p) }
-        central.scanForPeripherals(withServices: nil)
-        let stop = DispatchWorkItem { [weak self] in
-            self?.fail("Không thấy vòng tay. Đưa vòng lại gần iPhone, bật Bluetooth rồi thử lại.", retry: self?.riding == true)
-        }
-        giveUp = stop
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: stop)
-    }
-    private static func isBand(_ name: String?) -> Bool {
-        guard let name = name?.lowercased() else { return false }
-        return name.contains("smart band") || name.contains("mi band")
-    }
-    private func join(_ p: CBPeripheral) {
-        giveUp?.cancel()
-        central?.stopScan()
-        peripheral = p
-        p.delegate = self
-        state = .connecting
-        // No time limit from iOS: the request stays open until the Band is in range again.
-        central?.connect(p)
+    private func failed(_ trouble: Trouble) {
+        Journal.add(.band, trouble.text)
+        dropSession()
+        radio.close()
+        state = .failed(trouble)
+        needs.remove(.install)
+        guard trouble.passes, !needs.isEmpty else { return }
+        tries += 1
+        // On a ride it never gives up; on a screen three tries are enough.
+        guard tries <= 3 || riding else { return }
+        let next = DispatchWorkItem { [weak self] in if self?.needs.isEmpty == false { self?.connect() } }
+        retry = next
+        DispatchQueue.main.asyncAfter(deadline: .now() + (tries <= 3 ? Double(tries) * 2 : 30), execute: next)
     }
 
-    private func startSession() {
-        guard let key = Keychain.load(), let output else { return fail("Chưa có khoá ghép đôi.", retry: false) }
-        let device = UIDevice.current
-        let phone = BandSession.Phone(name: "iPhone", system: Float(device.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")) ?? 16,
-                                      region: "VI", kind: asAndroid ? 0 : 1)
-        session = BandSession(key: Bytes(key), phone: phone, write: { [weak self] in self?.send($0, to: output) },
-                              event: { [weak self] in self?.handle($0) })
-        session?.start()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.session?.tick()
+    private func handle(_ event: BandRadio.Event) {
+        switch event {
+        case .joining: state = .connecting
+        case .open(let id):
+            session = BandSession(keys: keys, write: { [weak self] in self?.radio.send($0) }, event: { [weak self] in self?.handle($0) },
+                                  log: { Journal.add(.band, $0) })
+            session?.radioBusy = { [weak self] in self?.radio.isBusy ?? false }
+            link = id
+            session?.start()
+        case .bytes(let data): session?.receive(data)
+        case .trouble(let t):
+            // The radio waits for Bluetooth by itself and goes on when it is back.
+            if t == .bluetoothOff { dropSession(); state = .failed(.radio(t)) } else { failed(.radio(t)) }
         }
     }
-    private func send(_ data: Data, to characteristic: CBCharacteristic) {
-        guard let peripheral else { return }
-        let size = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
-        var rest = data[...]
-        while !rest.isEmpty { outbox.append(Data(rest.prefix(size))); rest = rest.dropFirst(size) }
-        drain()
-    }
-    private func drain() {
-        guard let peripheral, let output else { return }
-        while !outbox.isEmpty, peripheral.canSendWriteWithoutResponse {
-            peripheral.writeValue(outbox.removeFirst(), for: output, type: .withoutResponse)
-        }
-    }
+    private var link: UUID?
 
     private func handle(_ event: BandEvent) {
         switch event {
         case .ready:
             state = .ready
-            knownID = peripheral?.identifier
+            readyAt = Date()
+            reclaims = 0
+            knownID = link
+            if let key = session?.key { DispatchQueue.global(qos: .utility).async { PairingStore.remember(key) } }
+            Journal.add(.band, "Đăng nhập xong")
         case .battery(let level): battery = level
         case .model(let name): model = name
         case .apps(let apps):
             installedVersion = apps.first { $0.package == Self.package }?.version
-            if riding, !appOpen { session?.open(Self.package) }
-        case .appOpened(let package): if package == Self.package { appOpen = true; lastFrame = nil }
+            Journal.add(.band, "\(apps.count) ứng dụng trên vòng, Đường Đi bản \(installedVersion.map(String.init) ?? "chưa cài")")
+            openPage()
+        case .appOpened(let package): if package == Self.package { page.heard(Date()) }
+        case .appMessage(let package, let bytes):
+            if package == Self.package, let word = RideWire.read(bytes) { heard(word) }
+        case .taken: taken()
+        case .reclaimed: Journal.add(.band, "Đã lấy lại kết nối")
+        case .registered(let ok):
+            Journal.add(.band, ok ? "Đã đăng ký với vòng" : "Đăng ký không được")
+            perform(page.registrationDone(Date()))
         case .installProgress(let p): installing = p
         case .installed:
+            let seconds = Date().timeIntervalSince(installStarted)
+            Journal.add(.band, "Cài xong sau \(Int(seconds)) s, đã gửi \(radio.sent) byte")
             installing = nil
-            notice = "Đã cài Đường Đi lên Band."
+            notice = "Đã cài Đường Đi lên vòng."
+            release(.install)
         case .installFailed(let reason):
+            Journal.add(.band, "Cài hỏng: \(reason)")
             installing = nil
+            release(.install)
             if case .installRejected(let code) = reason {
-                notice = "Band từ chối cài (mã \(code)). Có thể vòng đã hết chỗ."
-            } else { notice = "Gói cài cho Band bị hỏng." }
-        case .failed(.keyRejected):
-            wanted = false
-            fail("Khoá không khớp với vòng này. Lấy lại khoá mới nhất rồi thử lại.", retry: false)
-        case .failed(.noAnswer):
-            fail("Vòng không trả lời. Vuốt đóng hẳn Mi Fitness rồi thử lại.", retry: riding)
-        case .failed: fail("Mất kết nối với vòng.", retry: true)
+                notice = "Vòng từ chối cài (mã \(code)). Có thể vòng đã hết chỗ."
+            } else { notice = "Gói cài cho vòng bị hỏng." }
+        case .failed(.keyRejected): failed(.keyRejected)
+        case .failed(.noAnswer): failed(.noAnswer)
+        case .failed(.busy): failed(.radio(.busy))
+        case .failed: failed(.radio(.lost))
         }
+    }
+    /// Mi Fitness wants the Band. Outside a ride it may have it; on a ride we log in again on the same link.
+    private func taken() {
+        guard riding || installing != nil else { return failed(.radio(.busy)) }
+        reclaims += 1
+        // Both apps taking turns helps nobody: wait longer each time.
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(Double(reclaims - 1) * 2, 20)) { [weak self] in self?.session?.reclaim() }
     }
 
     // MARK: Riding
 
-    func startRide() {
-        riding = true
-        lastFrame = nil
-        if state == .ready { if !appOpen { session?.open(Self.package) } } else if wanted, state != .searching, state != .connecting { connect() }
+    func startRide(to name: String) {
+        destination = name
+        face = BandFace()
+        wire = RideWire()
+        hold(.ride)
+        openPage()
     }
-    func show(_ frame: BandFrame) {
-        guard state == .ready, appOpen, let session else { return }
-        // A buzz is never dropped; plain positions wait until earlier ones have arrived.
-        pendingBuzz = max(pendingBuzz, frame.buzz)
-        guard frame != lastFrame, pendingBuzz > 0 || session.backlog == 0 && Date().timeIntervalSince(lastSent) >= 1 else { return }
-        guard let data = try? JSONEncoder().encode(frame) else { return }
-        pendingBuzz = 0
-        lastFrame = frame
-        lastSent = Date()
-        session.message(Self.package, Bytes(data))
+    private func openPage() {
+        guard riding, !page.isActive, state == .ready, installedVersion != nil else { return }
+        // After a lost link the page is still there but believes that the phone is gone.
+        if pageWasOpen { session?.tellPresence(Self.package, here: true) }
+        pageWasOpen = false
+        if let step = page.start(Date()) { perform(step) } else { beginOnPage() }
     }
-    /// Without our app on the Band, turns arrive as ordinary notifications.
-    func prompt(_ prompt: Prompt, title: String) {
-        if case .far = prompt { return }
-        if !appOpen { notify(title, prompt.text) }
+    private func beginOnPage() {
+        guard let destination else { return }
+        wire.forget()
+        send(.started, ["to": .text(destination)])
+        faceSentAt = .distantPast
+        sendFace(Date())
     }
-    func buzz(_ title: String, _ body: String) {
-        guard riding else { return }
-        if appOpen { send(["t": "alert", "title": title, "body": body]) } else { notify(title, body) }
-    }
-    func test() {
-        if state == .ready { notify("Đường Đi", "Sau 120 m, rẽ phải vào Lê Lợi"); notice = "Đã gửi. Xem trên vòng tay." }
-    }
-    func arrive() {
-        if !appOpen { notify("Đường Đi", "Bạn đã đến nơi") }
-        endRide(text: "Đã đến nơi")
-    }
-    func endRide(text: String = "Đã kết thúc") {
-        if riding, appOpen {
-            send(["t": "end", "text": text])
-            session?.endMessages(Self.package)
+    private func perform(_ step: BandPage.Step?) {
+        guard let step else { return }
+        switch step {
+        case .launch:
+            Journal.add(.band, "Mở app trên vòng")
+            session?.open(Self.package)
+        case .register:
+            Journal.add(.band, "App trên vòng chưa trả lời, đăng ký lại")
+            session?.register()
+        case .ask: send(.ping)
         }
-        riding = false
-        appOpen = false
-        lastFrame = nil
     }
-    private func send(_ message: [String: String]) {
-        if let data = try? JSONEncoder().encode(message) { session?.message(Self.package, Bytes(data)) }
+    private func heard(_ word: RideWire.Word) {
+        if case .bye = word {
+            Journal.add(.band, "App trên vòng đóng")
+            return page.left()
+        }
+        page.heard(Date())
+        switch word {
+        case .hello(let version):
+            Journal.add(.band, "App trên vòng chào, bản \(version)")
+            send(.helloAck, ["idle": .int(riding ? 0 : 1)])
+            beginOnPage()
+        case .command("stop"):
+            Journal.add(.band, "Bấm dừng trên vòng")
+            onStop()
+        case .command, .pong, .bye, .receipt: break
+        }
     }
+
+    func show(_ face: BandFace) {
+        self.face = face
+        sendFace(Date())
+    }
+    /// At most once a second, and only after the last one has arrived: a slow link must not pile up old news.
+    private func sendFace(_ now: Date) {
+        guard riding, page.isOpen, let session, !session.isHeld, session.backlog == 0, now.timeIntervalSince(faceSentAt) >= 0.9,
+              let message = wire.update(face.fields(now: now)) else { return }
+        faceSentAt = now
+        session.message(Self.package, message)
+    }
+    func alert(_ alert: BandAlert, title: String? = nil) {
+        guard riding else { return }
+        if page.isOpen { return send(.alert, alert.fields) }
+        // Without our page, turns and warnings arrive as ordinary notifications.
+        notify(title ?? alert.title, alert.text)
+        perform(page.needed(Date()))
+    }
+    func arrive(_ name: String) {
+        if page.isOpen { send(.arrived, ["text": .text(name)]) } else { notify("Đã đến nơi", name) }
+        finishRide()
+    }
+    func endRide() {
+        guard riding else { return }
+        if page.isOpen { send(.ended) }
+        finishRide()
+    }
+    private func finishRide() {
+        destination = nil
+        page.stop()
+        // The last message still has to get there.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.riding == false { self?.release(.ride) } }
+    }
+    private func send(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) {
+        session?.message(Self.package, wire.message(kind, payload))
+    }
+
     private func notify(_ title: String, _ body: String) {
         guard state == .ready else { return }
         let f = DateFormatter()
@@ -279,98 +375,17 @@ final class BandManager: NSObject, ObservableObject {
         session?.dismiss(id: 7001, package: Self.package)
         session?.notify(id: 7001, title: title, body: body, appName: "Đường Đi", package: Self.package, timestamp: f.string(from: Date()))
     }
+    func test() {
+        guard state == .ready else { return }
+        notify("120 m", "Rẽ phải vào Lê Lợi")
+        notice = "Đã gửi. Xem trên vòng."
+    }
 
     func install() {
         guard state == .ready, installing == nil, !riding, let url = packageURL, let data = try? Data(contentsOf: url) else { return }
+        hold(.install)
         installing = 0
+        installStarted = Date()
         session?.install(package: Self.package, version: Self.watchVersion, bytes: Bytes(data))
-    }
-}
-
-extension BandManager: CBCentralManagerDelegate, CBPeripheralDelegate {
-    func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        switch central.state {
-        case .poweredOn: if state == .searching { search() }
-        case .poweredOff: close(); state = .failed("Bluetooth đang tắt."); if wanted { state = .searching }
-        case .unauthorized: close(); state = .failed("Hãy cho phép Đường Đi dùng Bluetooth trong Cài đặt.")
-        case .unsupported: state = .failed("Máy này không có Bluetooth LE.")
-        default: break
-        }
-    }
-    func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
-        if peripheral == nil, Self.isBand(p.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String) { join(p) }
-    }
-    func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
-        if p == peripheral { p.discoverServices([Self.service]) }
-    }
-    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
-        if p == peripheral { fail("Không kết nối được với vòng.", retry: true) }
-    }
-    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        if p == peripheral { fail("Mất kết nối với vòng.", retry: true) }
-    }
-    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let s = p.services?.first(where: { $0.uuid == Self.service }) else {
-            return fail("Vòng này không có dịch vụ cần dùng.", retry: false)
-        }
-        p.discoverCharacteristics([Self.rx, Self.tx], for: s)
-    }
-    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        input = service.characteristics?.first { $0.uuid == Self.rx }
-        output = service.characteristics?.first { $0.uuid == Self.tx }
-        guard let input, output != nil else { return fail("Vòng này dùng giao thức cũ, chưa hỗ trợ.", retry: false) }
-        p.setNotifyValue(true, for: input)
-    }
-    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
-        guard c == input, session == nil else { return }
-        if error != nil || !c.isNotifying { fail("Vòng không cho nhận dữ liệu. Đóng Mi Fitness rồi thử lại.", retry: false) } else { startSession() }
-    }
-    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
-        if c == input, let data = c.value { session?.receive(data) }
-    }
-    func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) { drain() }
-}
-
-/// The pairing key never leaves this device, not even in backups.
-enum Keychain {
-    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                               kSecAttrService as String: "vn.duongdi.app", kSecAttrAccount as String: "band"]
-    static func load() -> Data? {
-        var q = query
-        q[kSecReturnData as String] = true
-        var out: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
-    }
-    static func save(_ data: Data) -> Bool {
-        delete()
-        var q = query
-        q[kSecValueData as String] = data
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-    }
-    static func delete() { SecItemDelete(query as CFDictionary) }
-}
-
-/// Looks for the pairing key in the files or folder the user picked. Read-only, and nothing is copied.
-enum KeyImport {
-    static func scan(_ urls: [URL]) -> [String] {
-        var keys: [String] = []
-        let deadline = Date().addingTimeInterval(20)
-        for url in urls {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            var files = [url]
-            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey])
-                files = (walker?.compactMap { $0 as? URL } ?? [])
-            }
-            for file in files where Date() < deadline {
-                guard let v = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true,
-                      let size = v.fileSize, size > 32, size < 20_000_000,
-                      let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
-                for key in PairingKey.find(in: data) where !keys.contains(key) { keys.append(key) }
-            }
-        }
-        return keys
     }
 }

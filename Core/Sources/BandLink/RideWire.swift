@@ -1,0 +1,79 @@
+import Foundation
+
+/// The messages between this app and its page on the Band: JSON with a type `t`, a number `n` and a payload `p`.
+public enum WireValue: Equatable, Sendable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral {
+    case text(String), int(Int), list([WireValue]), table([String: WireValue])
+    public init(stringLiteral value: String) { self = .text(value) }
+    public init(integerLiteral value: Int) { self = .int(value) }
+
+    var plain: Any {
+        switch self {
+        case .text(let s): return s
+        case .int(let i): return i
+        case .list(let l): return l.map(\.plain)
+        case .table(let t): return t.mapValues(\.plain)
+        }
+    }
+}
+
+public struct RideWire: Sendable {
+    /// Message types from the phone.
+    public enum Kind: String, Sendable {
+        case helloAck = "HELLO_ACK", ping = "PING", started = "SESSION_STARTED", update = "NAVIGATION_UPDATE"
+        case alert = "ALERT", arrived = "ARRIVED", ended = "SESSION_ENDED", settings = "SETTINGS_UPDATE", map = "MAP_TILE"
+    }
+    /// What the page says.
+    public enum Word: Equatable, Sendable {
+        /// The page has just opened and knows nothing.
+        case hello(version: Int)
+        case pong
+        /// The page is closing or the glass has gone dark.
+        case bye
+        /// A button on the Band: "stop".
+        case command(String)
+        /// Which map pictures the page holds; `held` is the set it is showing.
+        case receipt(held: String, have: [String])
+    }
+
+    private var number = 0
+    private var shown: [String: WireValue] = [:]
+    public init() {}
+
+    /// The page starts from nothing: the next update carries everything.
+    public mutating func forget() { shown = [:] }
+
+    public mutating func message(_ kind: Kind, _ payload: [String: WireValue] = [:]) -> Bytes {
+        number += 1
+        var m: [String: Any] = ["t": kind.rawValue, "n": number]
+        if !payload.isEmpty { m["p"] = payload.mapValues(\.plain) }
+        return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys, .withoutEscapingSlashes])).map(Bytes.init) ?? []
+    }
+
+    /// Only what differs from the last update; nil when nothing does.
+    public mutating func update(_ face: [String: WireValue]) -> Bytes? {
+        let news = face.filter { shown[$0.key] != $0.value }
+        guard !news.isEmpty else { return nil }
+        shown.merge(news) { $1 }
+        return message(.update, news)
+    }
+
+    public static func read(_ bytes: Bytes) -> Word? {
+        guard let m = open(bytes, depth: 0), let type = m["t"] as? String else { return nil }
+        let p = m["p"] as? [String: Any] ?? [:]
+        switch type {
+        case "HELLO": return .hello(version: p["v"] as? Int ?? 0)
+        case "PONG": return .pong
+        case "BYE": return .bye
+        case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
+        case "RASTER_RECEIPT": return .receipt(held: p["held"] as? String ?? "", have: p["have"] as? [String] ?? [])
+        default: return nil
+        }
+    }
+    /// The Band may hand over the object itself, the object as text, or either inside `data`.
+    private static func open(_ bytes: Bytes, depth: Int) -> [String: Any]? {
+        guard depth < 3, let value = try? JSONSerialization.jsonObject(with: Data(bytes), options: .fragmentsAllowed) else { return nil }
+        let inner = (value as? [String: Any]).map { $0["t"] == nil ? $0["data"] ?? $0 : $0 } ?? value
+        if let text = inner as? String { return open(Bytes(text.utf8), depth: depth + 1) }
+        return inner as? [String: Any]
+    }
+}

@@ -1,0 +1,100 @@
+import XCTest
+@testable import BandLink
+
+final class PageTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// Runs the clock and lists what the page keeper asks for, and when.
+    private func steps(_ page: inout BandPage, from: Double, to: Double) -> [(Double, BandPage.Step)] {
+        stride(from: from, through: to, by: 1).compactMap { s in page.tick(t0 + s).map { (s, $0) } }
+    }
+
+    func testSilentPageRegistersOnceThenOpensAgain() {
+        var page = BandPage()
+        XCTAssertEqual(page.start(t0), .launch)
+        var got = steps(&page, from: 1, to: 20)
+        XCTAssertEqual(got.map(\.0), [7])
+        XCTAssertEqual(got.map(\.1), [.register])
+        XCTAssertEqual(page.registrationDone(t0 + 20), .launch)
+        // It has never spoken: give it 30 s before trying again.
+        got = steps(&page, from: 21, to: 60)
+        XCTAssertEqual(got.map(\.0), [50])
+        XCTAssertEqual(got.map(\.1), [.launch])
+    }
+    func testQuietPageIsAskedThreeTimesThenOpened() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        XCTAssertTrue(page.isOpen)
+        let got = steps(&page, from: 2, to: 18)
+        XCTAssertEqual(got.map(\.0), [7, 10, 13, 17])
+        XCTAssertEqual(got.map(\.1), [.ask, .ask, .ask, .launch])
+        XCTAssertFalse(page.isOpen)
+    }
+    func testTalkingPageIsLeftAlone() {
+        var page = BandPage()
+        _ = page.start(t0)
+        for s in stride(from: 1.0, through: 60, by: 5) {
+            page.heard(t0 + s)
+            XCTAssertNil(page.tick(t0 + s + 4))
+        }
+    }
+    func testClosedPageComesBackForTheNextTurn() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        page.left()
+        XCTAssertTrue(steps(&page, from: 2, to: 100).isEmpty)
+        XCTAssertEqual(page.needed(t0 + 101), .launch)
+        XCTAssertNil(page.needed(t0 + 102))
+    }
+    func testPageOpenedByTheRiderIsNotOpenedAgain() {
+        var page = BandPage()
+        page.heard(t0)
+        XCTAssertTrue(steps(&page, from: 1, to: 5).isEmpty)
+        XCTAssertNil(page.start(t0 + 5))
+        XCTAssertTrue(page.isOpen)
+        XCTAssertEqual(page.tick(t0 + 6), .ask)
+        // Opened long ago and silent since: open it properly.
+        page.stop()
+        page.heard(t0)
+        XCTAssertEqual(page.start(t0 + 60), .launch)
+        XCTAssertFalse(page.isOpen)
+    }
+    func testNothingHappensOutsideARide() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.stop()
+        XCTAssertTrue(steps(&page, from: 1, to: 60).isEmpty)
+        XCTAssertNil(page.needed(t0 + 61))
+    }
+
+    private func object(_ bytes: Bytes?) -> [String: Any]? {
+        bytes.flatMap { try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] }
+    }
+    func testOnlyChangesAreSent() {
+        var wire = RideWire()
+        let first = object(wire.update(["street": "Lê Lợi", "kph": 30]))
+        XCTAssertEqual(first?["t"] as? String, "NAVIGATION_UPDATE")
+        XCTAssertEqual((first?["p"] as? [String: Any])?.count, 2)
+        XCTAssertNil(wire.update(["street": "Lê Lợi", "kph": 30]))
+        let second = object(wire.update(["street": "Lê Lợi", "kph": 31]))
+        XCTAssertEqual(second?["n"] as? Int, 2)
+        XCTAssertEqual((second?["p"] as? [String: Any])?.keys.sorted(), ["kph"])
+        wire.forget()
+        XCTAssertEqual((object(wire.update(["street": "Lê Lợi", "kph": 31]))?["p"] as? [String: Any])?.count, 2)
+    }
+    func testReadsThePage() {
+        func read(_ s: String) -> RideWire.Word? { RideWire.read(Bytes(s.utf8)) }
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3))
+        XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
+        XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
+        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"held":"a","have":["1","2"]}}"#), .receipt(held: "a", have: ["1", "2"]))
+        // Some versions wrap the message, or send it as text.
+        XCTAssertEqual(read(#"{"data":{"t":"PONG"}}"#), .pong)
+        XCTAssertEqual(read(#"{"data":"{\"t\":\"PONG\"}"}"#), .pong)
+        XCTAssertEqual(read(#""{\"t\":\"PONG\"}""#), .pong)
+        XCTAssertNil(read("nonsense"))
+        XCTAssertNil(read(#"{"t":"NEW"}"#))
+    }
+}

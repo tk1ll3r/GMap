@@ -1,0 +1,174 @@
+<template>
+  <stack class="page">
+    <div class="wait" if="{{phase === 'wait'}}">
+      <image class="logo" src="/common/logo.png"></image>
+      <text class="head">Đường Đi</text>
+      <text class="soft">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở Đường Đi trên iPhone' : 'Đang chờ iPhone'}}</text>
+    </div>
+
+    <div class="ride" if="{{phase === 'ride'}}">
+      <image class="turn" src="/common/turn/{{turn || 'straight'}}.png"></image>
+      <text class="dist">{{dist || '…'}}</text>
+      <text class="act">{{act || 'Đang định vị'}}</text>
+      <text class="street">{{street}}</text>
+      <div class="bar"><div class="done" style="width: {{done * 1.4}}px"></div></div>
+      <div class="speed">
+        <div class="kph">
+          <text class="number {{over ? 'fast' : ''}}">{{kph}}</text>
+          <text class="unit">km/h</text>
+        </div>
+        <div class="sign" if="{{limit > 0}}"><text class="limit">{{limit}}</text></div>
+      </div>
+      <text class="cam" if="{{cam && !note}}">Camera {{cam}}</text>
+      <text class="note" if="{{note}}">{{note}}</text>
+      <text class="soft" if="{{!cam && !note}}">{{left}}</text>
+      <text class="soft">{{lost ? 'Mất kết nối iPhone' : eta ? eta + ' · ' + time : ''}}</text>
+      <div class="stop" onclick="ask"><text class="cross">×</text></div>
+    </div>
+
+    <div class="flash" if="{{flash}}" onclick="unflash">
+      <text class="head">{{flash.title}}</text>
+      <text class="line">{{flash.text}}</text>
+    </div>
+
+    <div class="wait" if="{{phase === 'end'}}">
+      <text class="head">{{title}}</text>
+      <text class="line">{{text}}</text>
+    </div>
+
+    <div class="ask" if="{{asking}}">
+      <text class="head">Dừng chỉ đường?</text>
+      <text class="button red" onclick="stop">Dừng</text>
+      <text class="button" onclick="unask">Đi tiếp</text>
+    </div>
+  </stack>
+</template>
+
+<script>
+import app from '@system.app'
+import brightness from '@system.brightness'
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+import { VERSION, apply, blank, open, pulses } from '../../common/ride.js'
+
+// Without a word from the phone for this long, the numbers on screen are old.
+const SILENCE = 12000
+
+export default {
+  private: Object.assign(blank(), { lost: false, asking: false, flash: null }),
+
+  onInit() {
+    this.heardAt = 0
+    this.timers = []
+    this.link = interconnect.instance()
+    this.link.onmessage = (e) => this.receive(e.data)
+    this.link.onopen = () => this.hello()
+  },
+  onShow() {
+    this.shownAt = Date.now()
+    this.keepLight(true)
+    this.hello()
+    this.clock = setInterval(() => this.check(), 2000)
+  },
+  onHide() {
+    clearInterval(this.clock)
+    this.keepLight(false)
+    this.send('BYE')
+  },
+  onDestroy() {
+    clearInterval(this.clock)
+    this.timers.forEach(clearTimeout)
+  },
+
+  check() {
+    const quiet = Date.now() - Math.max(this.heardAt, this.shownAt)
+    this.lost = quiet > SILENCE
+    if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
+  },
+  hello() {
+    this.send('HELLO', { v: VERSION })
+  },
+  send(type, body) {
+    const data = body ? { t: type, p: body } : { t: type }
+    this.link.send({ data, fail: (e, code) => console.log('send ' + type + ' failed: ' + code) })
+  },
+
+  receive(raw) {
+    const message = open(raw)
+    if (!message) return
+    this.heardAt = Date.now()
+    this.lost = false
+    const { set, buzz, flash, answer, quit } = apply(message)
+    for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
+    if (this.phase === 'end') this.asking = false
+    if (answer) this.send(answer)
+    if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
+    if (flash) this.show(flash)
+    if (quit) this.later(quit, () => app.terminate())
+  },
+  later(delay, action) {
+    this.timers.push(setTimeout(action, delay))
+    if (this.timers.length > 40) this.timers.splice(0, 20)
+  },
+  show(flash) {
+    this.flash = flash
+    clearTimeout(this.flashing)
+    this.flashing = setTimeout(() => this.unflash(), 3500)
+  },
+  unflash() {
+    this.flash = null
+  },
+  keepLight(on) {
+    // Nice to have: without it the glass goes dark sooner.
+    if (brightness) brightness.setKeepScreenOn({ keepScreenOn: on, fail: (e, code) => console.log('light failed: ' + code) })
+  },
+
+  ask() {
+    this.asking = true
+  },
+  unask() {
+    this.asking = false
+  },
+  stop() {
+    this.asking = false
+    this.send('WATCH_COMMAND', { do: 'stop' })
+  }
+}
+</script>
+
+<style>
+  /* Barlow Semi Condensed, cut down to Latin and Vietnamese: not every Band has all Vietnamese letters. */
+  @font-face { font-family: Heavy; src: url('/common/bold.ttf'); }
+  @font-face { font-family: Plain; src: url('/common/text.ttf'); }
+
+  .page { width: 212px; height: 520px; background-color: #000000; }
+  .wait, .ride, .ask, .flash { width: 212px; height: 520px; flex-direction: column; align-items: center; }
+  .wait, .ask { justify-content: center; background-color: #000000; }
+  .logo { width: 96px; height: 96px; margin-bottom: 24px; }
+  .head { width: 176px; font-family: Heavy; font-size: 33px; color: #ffffff; text-align: center; }
+  .line { width: 176px; margin-top: 10px; font-family: Plain; font-size: 29px; color: #ffffff; text-align: center; }
+  .soft { max-width: 176px; font-family: Plain; font-size: 25px; color: #a8b3bd; text-align: center; }
+
+  .turn { width: 108px; height: 108px; margin-top: 26px; }
+  .dist { height: 62px; font-family: Heavy; font-size: 56px; color: #ffffff; }
+  .act { font-family: Heavy; font-size: 27px; color: #5ee08a; }
+  .street { width: 188px; height: 66px; font-family: Heavy; font-size: 28px; line-height: 32px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+  .bar { width: 140px; height: 6px; margin-top: 4px; border-radius: 3px; background-color: #2b333b; }
+  .done { height: 6px; border-radius: 3px; background-color: #5ee08a; }
+  .speed { height: 80px; align-items: center; justify-content: center; }
+  .kph { flex-direction: column; align-items: center; }
+  .number { height: 56px; font-family: Heavy; font-size: 56px; color: #ffffff; }
+  .fast { color: #ff5a52; }
+  .unit { font-family: Plain; font-size: 20px; color: #a8b3bd; }
+  .sign { width: 62px; height: 62px; margin-left: 20px; border-radius: 31px; border: 7px solid #e02b20; background-color: #ffffff; align-items: center; justify-content: center; }
+  .limit { font-family: Heavy; font-size: 30px; color: #000000; }
+  .cam { font-family: Heavy; font-size: 26px; color: #ffc83d; }
+  .note { width: 190px; font-family: Heavy; font-size: 24px; color: #ff8a80; text-align: center; lines: 1; text-overflow: ellipsis; }
+  .stop { width: 46px; height: 46px; margin-top: 4px; border-radius: 23px; background-color: #2b333b; align-items: center; justify-content: center; }
+  .cross { font-family: Plain; font-size: 34px; color: #ffffff; }
+
+  /* Over the speed, never over the turn. */
+  .flash { top: 312px; height: 208px; padding-top: 34px; background-color: #7a1712; border-radius: 40px; }
+  .button { width: 150px; height: 64px; margin-top: 20px; border-radius: 32px; background-color: #2b333b; font-family: Heavy; font-size: 30px; color: #ffffff; text-align: center; }
+  .red { background-color: #c62f26; }
+</style>

@@ -183,6 +183,11 @@ public enum Say {
         if minutes < 1 { return "1 phút" }
         return minutes < 60 ? "\(minutes) phút" : "\(minutes / 60) giờ \(minutes % 60) phút"
     }
+    /// For small screens: "12 phút", "1:05 giờ".
+    public static func brief(_ s: Double) -> String {
+        let minutes = max(1, Int((s / 60).rounded()))
+        return minutes < 60 ? "\(minutes) phút" : String(format: "%d:%02d giờ", minutes / 60, minutes % 60)
+    }
     private static func number(_ m: Double) -> String {
         let tenths = Int((m / 100).rounded())
         if tenths >= 1000 || tenths % 10 == 0 { return "\((tenths + 5) / 10)" }

@@ -1,0 +1,174 @@
+import CoreBluetooth
+import Foundation
+
+/// Finds the Band and moves bytes. Knows nothing about their meaning.
+final class BandRadio: NSObject {
+    enum Trouble: Equatable { case bluetoothOff, bluetoothDenied, notFound, unsupported, busy, lost }
+    enum Event { case joining, open(UUID), bytes(Data), trouble(Trouble) }
+
+    private static let service = CBUUID(string: "FE95")
+    private static let notify = CBUUID(string: "005E"), write = CBUUID(string: "005F")
+
+    var onEvent: (Event) -> Void = { _ in }
+    private(set) var sent = 0
+    /// Bytes still waiting inside the phone.
+    var isBusy: Bool { !outbox.isEmpty }
+
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheral?
+    private var input: CBCharacteristic?
+    private var output: CBCharacteristic?
+    private var outbox: [Data] = []
+    private var limit: DispatchWorkItem?
+    private var known: UUID?
+    private var patient = false
+    private var searching = false
+    private var isOpen = false
+
+    /// `patient`: wait for the known Band for as long as it takes. Looking for others does not work in the background.
+    func open(known: UUID?, patient: Bool) {
+        close()
+        self.known = known
+        self.patient = patient
+        searching = true
+        // Creating the manager is what makes iOS ask for permission.
+        if let central { centralManagerDidUpdateState(central) } else { central = CBCentralManager(delegate: self, queue: .main) }
+    }
+    func close() {
+        limit?.cancel()
+        searching = false
+        isOpen = false
+        outbox = []
+        input = nil
+        output = nil
+        if central?.state == .poweredOn { central?.stopScan() }
+        if let peripheral {
+            peripheral.delegate = nil
+            central?.cancelPeripheralConnection(peripheral)
+        }
+        peripheral = nil
+    }
+    func send(_ data: Data) {
+        guard let peripheral, isOpen else { return }
+        let size = max(20, peripheral.maximumWriteValueLength(for: .withoutResponse))
+        var rest = data[...]
+        while !rest.isEmpty { outbox.append(Data(rest.prefix(size))); rest = rest.dropFirst(size) }
+        drain()
+    }
+    private func drain() {
+        guard let peripheral, let output else { return }
+        while !outbox.isEmpty, peripheral.canSendWriteWithoutResponse {
+            sent += outbox[0].count
+            peripheral.writeValue(outbox.removeFirst(), for: output, type: .withoutResponse)
+        }
+    }
+
+    private func fail(_ trouble: Trouble) {
+        close()
+        onEvent(.trouble(trouble))
+    }
+    /// One time limit at a time.
+    private func after(_ seconds: Double, _ action: @escaping () -> Void) {
+        limit?.cancel()
+        let work = DispatchWorkItem(block: action)
+        limit = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func search(_ central: CBCentralManager) {
+        // Mi Fitness usually holds the link already; iOS lets a second app share it.
+        let linked = central.retrieveConnectedPeripherals(withServices: [Self.service])
+        if let p = linked.first(where: { $0.identifier == known }) ?? linked.first(where: { Self.isBand($0.name) })
+            ?? (linked.count == 1 ? linked[0] : nil) { return join(p, central) }
+        if let known, let p = central.retrievePeripherals(withIdentifiers: [known]).first { return join(p, central) }
+        central.scanForPeripherals(withServices: nil)
+        after(20) { [weak self] in self?.fail(.notFound) }
+    }
+    private static func isBand(_ name: String?) -> Bool {
+        guard let name = name?.lowercased() else { return false }
+        return name.contains("smart band") || name.contains("mi band")
+    }
+    private func join(_ p: CBPeripheral, _ central: CBCentralManager) {
+        central.stopScan()
+        searching = false
+        peripheral = p
+        p.delegate = self
+        onEvent(.joining)
+        central.connect(p)
+        guard !(patient && p.identifier == known) else { return }
+        after(15) { [weak self] in
+            guard let self, let central = self.central else { return }
+            // A Band that was reset gets a new identifier: look for it once more by name.
+            if self.known != nil {
+                Journal.add(.band, "Không nối được vòng đã nhớ, tìm lại từ đầu")
+                self.known = nil
+                p.delegate = nil
+                central.cancelPeripheralConnection(p)
+                self.peripheral = nil
+                self.searching = true
+                self.search(central)
+            } else { self.fail(.notFound) }
+        }
+    }
+}
+
+extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        switch central.state {
+        case .poweredOn: if searching, peripheral == nil { search(central) }
+        case .poweredOff:
+            // The search goes on by itself when Bluetooth comes back.
+            let wanted = searching || peripheral != nil
+            fail(.bluetoothOff)
+            searching = wanted
+        case .unauthorized: fail(.bluetoothDenied)
+        case .unsupported: fail(.unsupported)
+        default: break
+        }
+    }
+    func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
+        guard peripheral == nil, Self.isBand(p.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
+        Journal.add(.band, "Thấy \(p.name ?? "vòng"), sóng \(rssi) dBm")
+        join(p, central)
+    }
+    func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        guard p == peripheral else { return }
+        Journal.add(.band, "Đã nối Bluetooth")
+        after(10) { [weak self] in self?.fail(.lost) }
+        p.discoverServices([Self.service])
+    }
+    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        guard p == peripheral else { return }
+        Journal.add(.band, "Nối lỗi: \(error?.localizedDescription ?? "không rõ")")
+        fail(.lost)
+    }
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        guard p == peripheral else { return }
+        Journal.add(.band, "Mất nối: \(error?.localizedDescription ?? "vòng ngắt")")
+        fail(.lost)
+    }
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard p == peripheral else { return }
+        guard let s = p.services?.first(where: { $0.uuid == Self.service }) else { return fail(.unsupported) }
+        p.discoverCharacteristics([Self.notify, Self.write], for: s)
+    }
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard p == peripheral else { return }
+        input = service.characteristics?.first { $0.uuid == Self.notify }
+        output = service.characteristics?.first { $0.uuid == Self.write }
+        guard let input, output != nil else { return fail(.unsupported) }
+        p.setNotifyValue(true, for: input)
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        guard p == peripheral, c == input, !isOpen else { return }
+        guard error == nil, c.isNotifying else { return fail(.busy) }
+        limit?.cancel()
+        isOpen = true
+        Journal.add(.band, "Đã mở kênh, mỗi gói \(p.maximumWriteValueLength(for: .withoutResponse)) byte")
+        onEvent(.open(p.identifier))
+    }
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        if p == peripheral, c == input, let data = c.value { onEvent(.bytes(data)) }
+    }
+    func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) { if p == peripheral { drain() } }
+}

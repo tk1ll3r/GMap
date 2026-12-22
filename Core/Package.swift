@@ -8,6 +8,7 @@ let package = Package(
     products: [
         .library(name: "NavCore", targets: ["NavCore"]),
         .library(name: "BandLink", targets: ["BandLink"]),
+        .library(name: "BandMap", targets: ["BandMap"]),
     ],
     dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0")],
     targets: [
@@ -15,7 +16,10 @@ let package = Package(
         .target(name: "BandLink", dependencies: [
             .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
         ]),
+        // What the Band shows: the words, and later the map.
+        .target(name: "BandMap", dependencies: ["NavCore", "BandLink"]),
         .testTarget(name: "NavCoreTests", dependencies: ["NavCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "BandLinkTests", dependencies: ["BandLink"]),
+        .testTarget(name: "BandMapTests", dependencies: ["BandMap"]),
     ]
 )

@@ -9,17 +9,26 @@ private func hex(_ s: String) -> Bytes {
 /// The Band's side of the conversation, written separately from BandSession.
 private final class FakeBand {
     let key: Bytes
-    let nonce = Bytes(repeating: 7, count: 16)
+    var nonce = Bytes(repeating: 7, count: 16)
     var decoder = FrameDecoder()
     var keys: BandKeys?
+    var offered: BandKeys?
     var phoneNonce: Bytes = []
     var expected: UInt8 = 0
     var sequence: UInt8 = 0
     var reply: (Data) -> Void = { _ in }
     var commands: [(Int, Int, ProtoReader)] = []
     var bulk: [Bytes] = []
+    /// What the phone has said it is: 0 Android, 1 iPhone.
+    var kinds: [Int] = []
     var dropNext = 0
+    /// Loses every n-th frame.
+    var lossy = 0
+    private var frames = 0
+    var ignoreLogins = 0
     var silent = false
+    /// Our page answers on the Band.
+    var pageOpens = true
 
     init(key: Bytes) { self.key = key }
 
@@ -30,6 +39,9 @@ private final class FakeBand {
         reply(Data(Frame(kind: .data, sequence: sequence, payload: [1, plain ? 1 : 2] + data).encoded))
         sequence &+= 1
     }
+    func page(_ text: String) {
+        send(20, 9) { $0.message(22) { $0.message(9) { $0.message(1) { $0.text(1, "x.y"); $0.data(2, [9, 9]) }; $0.text(2, text) } } }
+    }
     func receive(_ data: Data) {
         guard !silent else { return }
         for f in decoder.push(Bytes(data)) {
@@ -38,6 +50,8 @@ private final class FakeBand {
                 reply(Data(Frame(kind: .session, sequence: 0, payload: [2, 2, 2, 0, 0x00, 0x10, 3, 2, 0, 3, 0]).encoded))
             case .data:
                 if dropNext > 0 { dropNext -= 1; continue }
+                frames += 1
+                if lossy > 0, frames % lossy == 0 { continue }
                 guard f.sequence == expected else {
                     reply(Data(Frame(kind: .nack, sequence: expected, payload: []).encoded))
                     continue
@@ -49,61 +63,110 @@ private final class FakeBand {
             }
         }
     }
+    /// Mi Fitness sends `frames` of its own on the shared link; everybody sees the answers.
+    func otherAppSends(_ frames: Int) {
+        for _ in 0..<frames {
+            reply(Data(Frame(kind: .ack, sequence: expected, payload: []).encoded))
+            expected &+= 1
+        }
+    }
+    func otherAppLogsIn() {
+        otherAppSends(2)
+        keys = BandKeys(pairingKey: key, phoneNonce: Bytes(repeating: 1, count: 16), bandNonce: nonce)
+        send(1, 27, plain: true) { $0.message(3) { $0.message(33) { $0.int(1, 1) } } }
+    }
+    func otherAppReopensSession() {
+        expected = 0
+        sequence = 0
+        reply(Data(Frame(kind: .session, sequence: 0, payload: [2, 2, 2, 0, 0x00, 0x10, 3, 2, 0, 3, 0]).encoded))
+        otherAppLogsIn()
+    }
     func handle(_ p: Bytes) {
         if p[0] == 2 { bulk.append(Bytes(p[2...])); return }
         let body = Bytes(p[2...])
-        let m = ProtoReader(p[1] == 2 ? BandCrypto.ctr(key: keys!.toBand, iv: keys!.toBand, body) : body)!
-        let t = m.int(1)!, s = m.int(2)!
+        guard let m = ProtoReader(p[1] == 2 ? BandCrypto.ctr(key: keys!.toBand, iv: keys!.toBand, body) : body), let t = m.int(1) else {
+            return XCTFail("Band cannot read a message")
+        }
+        let s = m.int(2)!
         commands.append((t, s, m))
         switch (t, s) {
         case (1, 26):
+            if ignoreLogins > 0 { ignoreLogins -= 1; return }
             phoneNonce = m.message(3)!.message(30)!.data(1)!
-            keys = BandKeys(pairingKey: key, phoneNonce: phoneNonce, bandNonce: nonce)
+            nonce = nonce.map { $0 &+ 1 }
+            let new = BandKeys(pairingKey: key, phoneNonce: phoneNonce, bandNonce: nonce)
+            offered = new
             send(1, 26, plain: true) { $0.message(3) { $0.message(31) {
                 $0.data(1, self.nonce)
-                $0.data(2, BandCrypto.hmac(self.keys!.fromBand, self.nonce + self.phoneNonce))
+                $0.data(2, BandCrypto.hmac(new.fromBand, self.nonce + self.phoneNonce))
             } } }
         case (1, 27):
-            XCTAssertEqual(m.message(3)!.message(32)!.data(1)!, BandCrypto.hmac(keys!.toBand, phoneNonce + nonce))
+            guard let new = offered else { return XCTFail("confirmed before the nonce") }
+            let proof = m.message(3)!.message(32)!
+            XCTAssertEqual(proof.data(1)!, BandCrypto.hmac(new.toBand, phoneNonce + nonce))
+            let phone = proof.data(2)!
+            let plain = BandCrypto.ctr(key: new.toBand, iv: [2] + new.toBandNonce + Bytes(repeating: 0, count: 10) + [1], Bytes(phone.dropLast(4)))
+            // 0 or 1, "iPhone", every capability.
+            XCTAssertEqual(Bytes(plain.dropFirst(2)), hex("1a 06 69 50 68 6f 6e 65 20 ff ff ff ff 0f"))
+            XCTAssertEqual(plain[0], 8)
+            kinds.append(Int(plain[1]))
             send(1, 27, plain: true) { $0.message(3) { $0.message(33) { $0.int(1, 1) } } }
+            keys = new
         case (2, 1): send(2, 1) { $0.message(4) { $0.message(2) { $0.message(1) { $0.int(1, 83) } } } }
         case (20, 0):
             send(20, 0) { $0.message(22) { $0.message(1) { $0.message(1) { $0.text(1, "x.y"); $0.data(2, [9, 9]); $0.int(3, 4) } } } }
         case (20, 1): send(20, 1) { $0.message(22) { $0.message(3) { $0.int(1, 0) } } }
-        case (20, 4): send(20, 6) { $0.message(22) { $0.message(5) { $0.text(1, "x.y"); $0.data(2, [9, 9]) } } }
+        case (20, 4): if pageOpens { send(20, 6) { $0.message(22) { $0.message(5) { $0.text(1, "x.y"); $0.data(2, [9, 9]) } } } }
         case (22, 0): send(22, 0) { $0.message(24) { $0.message(2) { $0.int(2, 0); $0.int(5, 512) } } }
         default: break
         }
+    }
+    func count(_ type: Int, _ sub: Int) -> Int { commands.filter { $0.0 == type && $0.1 == sub }.count }
+}
+
+/// A phone and a Band with a clock the test moves.
+private final class Pair {
+    let band: FakeBand
+    private(set) var events: [BandEvent] = []
+    private(set) var session: BandSession!
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    private var toBand: [Data] = [], toPhone: [Data] = []
+    private var busy = false
+
+    init(_ keys: [Bytes], band key: Bytes) {
+        band = FakeBand(key: key)
+        // Queue both directions: real radios never call back inside a write.
+        band.reply = { [unowned self] in toPhone.append($0); run() }
+        session = BandSession(keys: keys, clock: { [unowned self] in now }, write: { [unowned self] in toBand.append($0); run() },
+                              event: { [unowned self] in events.append($0) })
+    }
+    private func run() {
+        guard !busy else { return }
+        busy = true
+        while !toBand.isEmpty || !toPhone.isEmpty {
+            if !toBand.isEmpty { band.receive(toBand.removeFirst()) }
+            if !toPhone.isEmpty {
+                let d = toPhone.removeFirst()
+                session.receive(d.prefix(5))
+                session.receive(Data(d.dropFirst(5)))
+            }
+        }
+        busy = false
+    }
+    func pass(_ seconds: Double) {
+        for _ in 0..<Int(seconds * 4) { now += 0.25; session.tick() }
     }
 }
 
 final class BandTests: XCTestCase {
     private let key = hex("00112233445566778899aabbccddeeff")
-    private let phone = BandSession.Phone(name: "iPhone", system: 18, region: "VI", kind: 1)
 
-    private func pair(bandKey: Bytes? = nil) -> (BandSession, FakeBand, () -> [BandEvent]) {
-        let band = FakeBand(key: bandKey ?? key)
-        var events: [BandEvent] = []
-        // Queue both directions: real radios never call back inside a write.
-        var toBand: [Data] = [], toPhone: [Data] = []
-        var busy = false
-        var session: BandSession!
-        func run() {
-            guard !busy else { return }
-            busy = true
-            while !toBand.isEmpty || !toPhone.isEmpty {
-                if !toBand.isEmpty { band.receive(toBand.removeFirst()) }
-                if !toPhone.isEmpty {
-                    let d = toPhone.removeFirst()
-                    session.receive(d.prefix(5))
-                    session.receive(Data(d.dropFirst(5)))
-                }
-            }
-            busy = false
-        }
-        band.reply = { toPhone.append($0); run() }
-        session = BandSession(key: key, phone: phone, write: { toBand.append($0); run() }, event: { events.append($0) })
-        return (session, band, { events })
+    private func pair() -> Pair { Pair([key], band: key) }
+    private func ready() -> Pair {
+        let p = pair()
+        p.session.start()
+        XCTAssertTrue(p.session.isReady)
+        return p
     }
 
     func testPublishedVectors() {
@@ -119,58 +182,174 @@ final class BandTests: XCTestCase {
         XCTAssertEqual(Frame.crc32(Bytes("123456789".utf8)), 0xcbf4_3926)
     }
     func testConnectsAndReadsBattery() {
-        let (s, _, events) = pair()
-        s.start()
-        XCTAssertTrue(s.isReady)
-        XCTAssertTrue(events().contains(.battery(83)))
-        XCTAssertTrue(events().contains(.apps([BandApp(package: "x.y", fingerprint: [9, 9], version: 4)])))
-        XCTAssertEqual(s.backlog, 0)
+        let p = ready()
+        XCTAssertTrue(p.events.contains(.battery(83)))
+        XCTAssertTrue(p.events.contains(.apps([BandApp(package: "x.y", fingerprint: [9, 9], version: 4)])))
+        XCTAssertEqual(p.session.backlog, 0)
+        XCTAssertEqual(p.band.kinds, [1])
+    }
+    func testFindsTheKeyThatFits() {
+        let p = Pair([Bytes(repeating: 1, count: 16), key], band: key)
+        p.session.start()
+        XCTAssertTrue(p.session.isReady)
+        XCTAssertEqual(p.session.key, key)
     }
     func testWrongKey() {
-        let (s, _, events) = pair(bandKey: Bytes(repeating: 1, count: 16))
-        s.start()
-        XCTAssertEqual(events(), [.failed(.keyRejected)])
+        let p = Pair([key], band: Bytes(repeating: 1, count: 16))
+        p.session.start()
+        p.pass(8)
+        XCTAssertEqual(p.events, [.failed(.keyRejected)])
     }
     func testNoAnswer() {
-        let (s, band, events) = pair()
-        band.silent = true
-        let t = Date()
-        s.start(now: t)
-        for i in 1...6 { s.tick(now: t + Double(i) * 3) }
-        XCTAssertEqual(events(), [.failed(.noAnswer)])
+        let p = pair()
+        p.band.silent = true
+        p.session.start()
+        p.pass(18)
+        XCTAssertEqual(p.events, [.failed(.noAnswer)])
+    }
+    func testLoginIsTriedAgain() {
+        let p = pair()
+        p.band.ignoreLogins = 2
+        p.session.start()
+        XCTAssertFalse(p.session.isReady)
+        p.pass(6.5)
+        XCTAssertTrue(p.session.isReady)
     }
     func testLostPacketIsRepeated() {
-        let (s, band, _) = pair()
-        s.start()
-        band.dropNext = 1
-        s.notify(id: 1, title: "a", body: "b", appName: "c", package: "d", timestamp: "e")
-        XCTAssertEqual(s.backlog, 1)
-        s.tick(now: Date() + 5)
-        XCTAssertEqual(s.backlog, 0)
-        XCTAssertEqual(band.commands.last?.0, 7)
-        XCTAssertEqual(band.commands.last?.2.message(9)?.message(3)?.message(1)?.text(3), "a")
+        let p = ready()
+        p.band.dropNext = 1
+        p.session.notify(id: 1, title: "a", body: "b", appName: "c", package: "d", timestamp: "e")
+        XCTAssertEqual(p.session.backlog, 1)
+        p.pass(0.75)
+        XCTAssertEqual(p.session.backlog, 0)
+        XCTAssertEqual(p.band.commands.last?.0, 7)
+        XCTAssertEqual(p.band.commands.last?.2.message(9)?.message(3)?.message(1)?.text(3), "a")
+    }
+    func testLostPacketAmongSeveral() {
+        let p = ready()
+        p.band.dropNext = 1
+        for i in 0..<6 { p.session.message("x.y", Bytes("m\(i)".utf8)) }
+        p.pass(1.5)
+        let texts = p.band.commands.filter { $0.0 == 20 && $0.1 == 8 }.compactMap { $0.2.message(22)?.message(9)?.text(2) }
+        XCTAssertEqual(texts, ["m0", "m1", "m2", "m3", "m4", "m5"])
+    }
+    func testSilenceEndsTheSession() {
+        let p = ready()
+        p.band.silent = true
+        p.session.message("x.y", [1])
+        p.pass(3)
+        XCTAssertFalse(p.events.contains(.failed(.lost)))
+        p.pass(2)
+        XCTAssertEqual(p.events.last, .failed(.lost))
+        XCTAssertFalse(p.session.isReady)
+    }
+    func testBusyRadioIsNotSilence() {
+        let p = ready()
+        p.band.silent = true
+        p.session.radioBusy = { true }
+        p.session.message("x.y", [1])
+        p.pass(20)
+        XCTAssertFalse(p.events.contains(.failed(.lost)))
     }
     func testOpenAppAndMessage() {
-        let (s, band, events) = pair()
-        s.start()
-        XCTAssertFalse(s.open("missing"))
-        XCTAssertTrue(s.open("x.y"))
-        XCTAssertTrue(events().contains(.appOpened("x.y")))
-        s.message("x.y", Bytes("hi".utf8))
-        XCTAssertEqual(band.commands.last?.2.message(22)?.message(9)?.text(2), "hi")
+        let p = ready()
+        XCTAssertFalse(p.session.open("missing"))
+        XCTAssertTrue(p.session.open("x.y"))
+        XCTAssertTrue(p.events.contains(.appOpened("x.y")))
+        // The app on the Band asked for its phone app and was told that it is here.
+        let status = p.band.commands.last { $0.0 == 20 && $0.1 == 7 }?.2.message(22)?.message(8)
+        XCTAssertEqual(status?.int(2), 1)
+        XCTAssertEqual(status?.message(1)?.data(2), [9, 9])
+        p.session.message("x.y", Bytes("hi".utf8))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "hi")
+        p.band.page("{}")
+        XCTAssertEqual(p.events.last, .appMessage("x.y", Bytes("{}".utf8)))
+        p.session.tellPresence("x.y", here: false)
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(8)?.int(2), 2)
+    }
+    func testRegistersAsAndroidThenAsPhone() {
+        let p = ready()
+        p.session.register()
+        XCTAssertEqual(p.band.kinds, [1, 0])
+        XCTAssertTrue(p.session.isHeld)
+        p.session.message("x.y", Bytes("held".utf8))
+        XCTAssertEqual(p.band.count(20, 8), 0)
+        p.pass(1.25)
+        XCTAssertEqual(p.band.kinds, [1, 0, 1])
+        XCTAssertTrue(p.events.contains(.registered(true)))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "held")
+    }
+    func testFailedRegistrationKeepsTheSession() {
+        let p = ready()
+        p.band.ignoreLogins = 99
+        p.session.register()
+        p.pass(16)
+        XCTAssertEqual(p.events.last, .registered(false))
+        XCTAssertTrue(p.session.isReady)
+        p.session.message("x.y", Bytes("still".utf8))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "still")
+    }
+    func testSharesTheLinkWithAnotherApp() {
+        let p = ready()
+        // Answers to somebody else's frames show where the numbering has got to.
+        p.band.otherAppSends(3)
+        p.session.message("x.y", Bytes("a".utf8))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "a")
+        XCTAssertEqual(p.session.backlog, 0)
+    }
+    func testAnotherAppTakesTheLinkAndWeTakeItBack() {
+        let p = ready()
+        p.band.otherAppLogsIn()
+        XCTAssertEqual(p.events.last, .taken)
+        p.session.message("x.y", Bytes("wait".utf8))
+        XCTAssertEqual(p.band.count(20, 8), 0)
+        p.session.reclaim()
+        XCTAssertTrue(p.events.contains(.reclaimed))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "wait")
+        XCTAssertFalse(p.session.isHeld)
+    }
+    func testUnreadableMessagesMeanAnotherLogin() {
+        let p = ready()
+        // Its login went unnoticed.
+        p.band.keys = BandKeys(pairingKey: key, phoneNonce: Bytes(repeating: 1, count: 16), bandNonce: p.band.nonce)
+        for _ in 0..<2 { p.band.page("{\"t\":\"PONG\"}") }
+        XCTAssertFalse(p.events.contains(.taken))
+        p.band.page("{\"t\":\"PONG\"}")
+        XCTAssertEqual(p.events.last, .taken)
+        p.session.reclaim()
+        XCTAssertEqual(p.events.last, .reclaimed)
+    }
+    func testAnotherAppReopensTheSession() {
+        let p = ready()
+        p.band.otherAppReopensSession()
+        XCTAssertEqual(p.events.last, .taken)
+        p.session.reclaim()
+        XCTAssertTrue(p.events.contains(.reclaimed))
+        p.session.message("x.y", Bytes("back".utf8))
+        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "back")
     }
     func testInstallUploadsWholePackage() {
-        let (s, band, events) = pair()
-        s.start()
+        let p = ready()
         let file: Bytes = [0x50, 0x4b] + (0..<5000).map { UInt8(truncatingIfNeeded: $0 * 7) }
-        s.install(package: "x.y", version: 1, bytes: file)
-        let body = band.bulk.flatMap { $0[4...] }
+        p.session.install(package: "x.y", version: 1, bytes: file)
+        let body = p.band.bulk.flatMap { $0[4...] }
         XCTAssertEqual(Bytes(body[22..<body.count - 4]), file)
         XCTAssertEqual(Bytes(body[2..<18]), BandCrypto.md5(file))
-        XCTAssertEqual(band.bulk.last.map { [$0[0], $0[2]] }, [UInt8(band.bulk.count), UInt8(band.bulk.count)])
-        XCTAssertTrue(events().contains(.installProgress(1)))
-        band.send(20, 2) { _ in }
-        XCTAssertTrue(events().contains(.installed))
+        XCTAssertEqual(p.band.bulk.last.map { [$0[0], $0[2]] }, [UInt8(p.band.bulk.count), UInt8(p.band.bulk.count)])
+        XCTAssertTrue(p.events.contains(.installProgress(1)))
+        p.band.send(20, 2) { _ in }
+        XCTAssertTrue(p.events.contains(.installed))
+    }
+    func testInstallSurvivesLosses() {
+        let p = ready()
+        let file: Bytes = [0x50, 0x4b] + (0..<9000).map { UInt8(truncatingIfNeeded: $0 * 13) }
+        p.band.lossy = 5
+        p.session.install(package: "x.y", version: 1, bytes: file)
+        p.pass(30)
+        let body = p.band.bulk.flatMap { $0[4...] }
+        XCTAssertEqual(Bytes(body.dropFirst(22).dropLast(4)), file)
+        XCTAssertTrue(p.events.contains(.installProgress(1)))
+        XCTAssertTrue(p.session.isReady)
     }
     func testDecoderSurvivesNoise() {
         var d = FrameDecoder()
@@ -186,5 +365,10 @@ final class BandTests: XCTestCase {
         let plist = try PropertyListSerialization.data(fromPropertyList: ["$objects": ["$null", "encryptKey", k]], format: .binary, options: 0)
         XCTAssertEqual(PairingKey.find(in: plist), [k])
         XCTAssertEqual(PairingKey.find(in: Data("no key here ffffffffffffffffffffffffffffffff".utf8)), [])
+        // A device record: the labelled value comes first, others that look alike follow.
+        let other = "0123456789abcdef0123456789abcdef"
+        let record = try PropertyListSerialization.data(fromPropertyList: ["$objects": ["$null", "did", other, "encryptKey", k]], format: .binary, options: 0)
+        XCTAssertEqual(Set(PairingKey.candidates(in: record)), [k, other])
+        XCTAssertEqual(PairingKey.candidates(in: Data(#"{"did":"\#(other)","encryptKey":"\#(k)"}"#.utf8)), [k, other])
     }
 }

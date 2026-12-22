@@ -1,0 +1,40 @@
+#!/bin/sh
+# Show the Band app on a virtual Band: scripts/band-demo.sh script.js picture.png ["seconds seconds..."]
+# script.js exports `script`, a list of [ms, message]. Needs the running container `band10` (see watch/README.md).
+set -e
+cd "$(dirname "$0")/.."
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/src/common" "$work/src/pages/index"
+cp watch/test/fake-phone.js "$work/src/common/"
+cp "$1" "$work/src/common/demo-script.js"
+sed "s#'@system.interconnect'#'../../common/fake-phone.js'#; s#^import brightness .*#const brightness = null#" watch/src/pages/index/index.ux > "$work/src/pages/index/index.ux"
+chmod -R a+rX "$work"
+scripts/watch.sh "$work" "$work/demo.rpk" > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+emu() { docker exec -e HOME=/emu/home band10 adb -s emulator-5554 "$@"; }
+# A fresh start each time: the virtual Band falls over when an app is reopened quickly.
+docker restart -t 1 band10 > /dev/null
+since() { docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' band10)" band10 2>&1; }
+await() {
+  n=0
+  until since | grep -q "$1"; do n=$((n + 1)); [ $n -lt 60 ] || { echo "Band ảo không tới bước: $1"; exit 1; }; sleep 0.5; done
+}
+await 'Startup home app'
+docker cp -q "$work/demo.rpk" band10:/tmp/demo.rpk
+emu push /tmp/demo.rpk /data/quickapp/demo.rpk > /dev/null
+emu shell pm install /data/quickapp/demo.rpk | grep -v '^$' | tail -1
+sleep 0.5
+emu shell am start vn.duongdi.app > /dev/null
+await 'to phone: {"t":"HELLO"'
+# A picture after each of the given waits: out.png, out-2.png... "tap:X,Y" touches the glass instead.
+i=1
+for step in ${3:-1}; do
+  case "$step" in
+    tap:*) at="${step#tap:}"; emu emu event mouse "${at%,*}" "${at#*,}" 0 1 > /dev/null; sleep 0.1; emu emu event mouse "${at%,*}" "${at#*,}" 0 0 > /dev/null; continue ;;
+  esac
+  sleep "$step"
+  emu emu screenrecord screenshot "/tmp/shot$i.png" > /dev/null
+  if [ $i = 1 ]; then docker cp -q "band10:/tmp/shot$i.png" "$2"; else docker cp -q "band10:/tmp/shot$i.png" "${2%.png}-$i.png"; fi
+  i=$((i + 1))
+done
+since | grep -E 'AIOTJS.*ERROR|TypeError|panic' | grep -vE 'ide path|channel manager' | cut -c1-200 | sort -u | head -10 || true
