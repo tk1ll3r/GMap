@@ -6,4 +6,6 @@
 
 `scripts/make_band_icons.py` vẽ lại mũi tên. Phông Barlow Semi Condensed theo giấy phép OFL (`src/common/OFL.txt`), đã cắt còn chữ Latin và chữ Việt.
 
-`scripts/band-demo.sh` mở app trên Band ảo của Xiaomi và chụp màn hình. Máy ảo không có kênh nói chuyện với điện thoại, nên bản thử thay kênh đó bằng `test/fake-phone.js` phát lại các tin đã ghi.
+`scripts/band-emu.sh` tải Band ảo của Xiaomi (khoảng 420 MB) và chạy nó trong container `band10`. File nằm ở `~/.cache/duongdi-emu`, chiếm khoảng 2,5 GB; xoá thư mục đó và container là sạch.
+
+`scripts/band-demo.sh` mở app trên Band ảo, bấm hoặc kéo trên mặt kính nếu cần, và chụp màn hình. Máy ảo không có kênh nói chuyện với điện thoại, nên bản thử thay kênh đó bằng `test/fake-phone.js` phát lại các tin đã ghi. `swift run MapPreview` trong `Core` ghi ra một chuyến đi như vậy từ tuyến đường thật.

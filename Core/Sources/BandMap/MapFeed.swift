@@ -4,8 +4,8 @@ import NavCore
 
 /// Keeps the Band's map going: which picture to draw, what to send next, and when to switch over.
 ///
-/// The page on the Band only keeps files and shows what it is told. It never sees a half-finished map:
-/// a new frame is shown once all of its visible pictures have arrived.
+/// The page on the Band keeps files, hangs them up where it is told and turns them the way the ride goes.
+/// It never sees a half-finished map: another zoom is shown once all of its visible pictures have arrived.
 public struct MapFeed: Sendable {
     /// Characters of one message; the page puts the pieces together.
     static let piece = 3200
@@ -13,22 +13,29 @@ public struct MapFeed: Sendable {
     static let tries = 2
     /// Seconds for the page to report a picture that was sent in full.
     static let receiptTime = 8.0
-    /// Rather a map with holes than one that points the wrong way for longer than this.
+    /// Rather a map with holes than an old one for longer than this.
     static let patience = 6.0
+    /// Pictures the page can hang up at once.
+    static let slots = 12
 
     private struct Picture { let pieces: [String]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
     private var names: [MapCell: String] = [:]
+    /// All pictures of a place the page may have, the latest last.
+    private var versions: [MapCell: [String]] = [:]
     private var pictures: [String: Picture] = [:]
     /// The pictures the page has, by its own account.
     private var have: Set<String> = []
     private var plan: MapPlan?
     private var frame: MapFrame?
+    /// Goes up with every frame, so that the page and the phone know which one they are talking about.
+    private var number = 0
     private var origin = SIMD2<Int>(0, 0)
     /// What the page was last told to show.
     private var shown: [Tile] = []
     private struct Tile: Equatable { let cell: MapCell; let name: String }
     private var told: [String: WireValue] = [:]
     private var waitingSince: Date?
+    private var angle = 0
 
     public init() {}
 
@@ -50,6 +57,8 @@ public struct MapFeed: Sendable {
     public mutating func update(_ plan: MapPlan, name: (MapCell) -> String) {
         self.plan = plan
         names = Dictionary((plan.now + plan.soon).map { ($0, name($0)) }, uniquingKeysWith: { a, _ in a })
+        for (cell, name) in names { versions[cell.place] = (versions[cell.place] ?? []).filter { $0 != name && have.contains($0) } + [name] }
+        if versions.count > 200 { versions = versions.filter { $0.value.contains(where: have.contains) } }
         let used = Set(names.values)
         pictures = pictures.filter { used.contains($0.key) }
     }
@@ -93,30 +102,41 @@ public struct MapFeed: Sendable {
         func held(_ cell: MapCell) -> Bool { names[cell].map(have.contains) ?? false }
         let isNew = frame != plan.frame
         if isNew {
-            if !plan.now.allSatisfy(held) {
+            // `versions` has the picture itself too.
+            let there = plan.now.filter { versions[$0.place]?.contains(where: have.contains) ?? false }.count
+            if there < plan.now.count {
                 if waitingSince == nil { waitingSince = now }
-                guard now.timeIntervalSince(waitingSince ?? now) > Self.patience, plan.now.contains(where: held) else { return nil }
+                guard now.timeIntervalSince(waitingSince ?? now) > Self.patience, there > 0 else { return nil }
             }
             frame = plan.frame
+            number += 1
             origin = SIMD2(plan.now[0].column, plan.now[0].row)
             shown = []
         }
         waitingSince = nil
-        let tiles = (plan.now + plan.soon).filter { $0.frame == frame }.compactMap { cell -> Tile? in
-            if held(cell), let name = names[cell] { return Tile(cell: cell, name: name) }
-            // After a new route the old picture stays until the new one is there.
-            return shown.first { $0.cell == cell && have.contains($0.name) }
+        // One picture for each place, the soonest needed first.
+        var tiles: [Tile] = [], places: Set<MapCell> = []
+        for cell in plan.now + plan.soon where cell.frame == frame && tiles.count < Self.slots && !places.contains(cell.place) {
+            if held(cell), let name = names[cell] {
+                tiles.append(Tile(cell: cell, name: name))
+            // Until the new one is there, an old picture serves, with last street's names or an old route.
+            } else if let old = shown.first(where: { $0.cell.place == cell.place && have.contains($0.name) }) {
+                tiles.append(old)
+            } else if let old = versions[cell.place]?.last(where: have.contains) {
+                tiles.append(Tile(cell: cell, name: old))
+            } else { continue }
+            places.insert(cell.place)
         }
         guard tiles != shown else { return nil }
         shown = tiles
         told = position(rider, route)
         // `new`: positions do not compare with those of the last set.
-        return ["k": "set", "new": .int(isNew ? 1 : 0), "pos": .table(told), "cells": .list(tiles.map { tile in
+        return ["k": "set", "new": .int(isNew ? 1 : 0), "f": .int(number), "pos": .table(told), "cells": .list(tiles.map { tile in
             .list([.text(tile.name), .int((tile.cell.column - origin.x) * MapCell.side), .int((tile.cell.row - origin.y) * MapCell.side)])
         })]
     }
 
-    /// Where the rider is on the shown map, and where the next seconds will take them. nil when that is no news.
+    /// Where the rider is on the shown map, which way they face, and where the next seconds will take them. nil when that is no news.
     public mutating func pos(_ rider: MapRider, route: MapRoute?) -> [String: WireValue]? {
         guard frame != nil else { return nil }
         let p = position(rider, route)
@@ -128,22 +148,33 @@ public struct MapFeed: Sendable {
     static let leads = [1.2, 2.4, 3.6]
     /// A position is this old when the page gets it.
     static let lag = 0.4
-    private func position(_ rider: MapRider, _ route: MapRoute?) -> [String: WireValue] {
+    /// Degrees between two directions of the map.
+    static let step = 5
+    private mutating func position(_ rider: MapRider, _ route: MapRoute?) -> [String: WireValue] {
         guard let frame else { return [:] }
+        var angle = angle
         func place(_ seconds: Double) -> [WireValue] {
             let meters = rider.speed >= 2 ? rider.speed * (seconds + Self.lag) : 0
-            var coord = rider.coord, heading = rider.heading
+            var coord = rider.coord
             if let along = rider.along, let route = route?.route {
                 coord = route.position(at: along + meters).0
-                heading = MapPlanner.heading(route, along + meters)
-            } else if meters > 0 { coord = Geo.move(coord, bearing: heading, meters: meters) }
+            } else if meters > 0 { coord = Geo.move(coord, bearing: rider.heading, meters: meters) }
+            let heading = MapPlanner.heading(rider, route, later: meters)
+            // A road that runs between two steps must not make the map waver.
+            if Geo.headingGap(heading, Double(angle)) > Double(Self.step) * 0.7 { angle = Int((heading / Double(Self.step)).rounded()) * Self.step % 360 }
             let p = frame.point(coord) - SIMD2(Double(origin.x), Double(origin.y)) * Double(MapCell.side)
-            let angle = Geo.normalize(heading - Double(frame.turn) * 45 + 180) - 180
-            return [.int(Int(p.x.rounded())), .int(Int(p.y.rounded())), .int(Int((angle / 5).rounded()) * 5)]
+            return [.int(Int(p.x.rounded())), .int(Int(p.y.rounded())), .int(angle)]
         }
         let here = place(0)
+        self.angle = angle
         var out: [String: WireValue] = ["x": here[0], "y": here[1], "a": here[2]]
         if rider.speed >= 2 { out["to"] = .list(Self.leads.map { .list(place($0)) }) }
         return out
+    }
+    /// Where a finger has pulled the map to, by the page's account: frame, place and the way that points up. nil when that map is gone.
+    public func spot(_ look: [Int]) -> MapSpot? {
+        guard look.count == 4, let frame, look[0] == number, look[1...2].allSatisfy({ abs($0) < 20_000 }) else { return nil }
+        let p = SIMD2(Double(look[1] + origin.x * MapCell.side), Double(look[2] + origin.y * MapCell.side))
+        return MapSpot(flat: frame.flat(p), heading: Geo.normalize(Double(look[3])))
     }
 }

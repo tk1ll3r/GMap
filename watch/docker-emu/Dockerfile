@@ -1,0 +1,2 @@
+FROM duongdi-aiot
+RUN apt-get update && apt-get install -y --no-install-recommends adb procps unzip libpulse0 libgl1 libxkbcommon0 libxkbcommon-x11-0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libasound2 libx11-xcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libdbus-1-3 libfontconfig1 libxrandr2 libxdamage1 python3 && rm -rf /var/lib/apt/lists/*

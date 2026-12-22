@@ -16,8 +16,26 @@ public struct BandPage: Equatable, Sendable {
     private var asked = 0
     private var firstAsk = Date.distantPast
     private var lastAsk = Date.distantPast
+    /// When to open the page again that has been asked to close.
+    private var againAt: Date?
+    /// Seconds the Band gets to clear the old page away, and until it is taken for gone when it does not say goodbye.
+    private static let rest = 1.2, goodbye = 4.0
 
     public init() {}
+
+    /// Every picture takes memory from the page that only closing it gives back. `load`: thousands of characters so far.
+    /// Best done where nobody misses it, while standing or far from the next turn; in the end it has to be done anyway.
+    public static func isFull(_ load: Int, speed: Double, toNext: Double?) -> Bool {
+        load >= 1500 || load >= 1200 && toNext ?? .infinity > 300 || load >= 900 && speed < 0.5
+    }
+    /// The page has been told to close itself. It comes again by itself.
+    public var isClosing: Bool { againAt != nil }
+    public mutating func close(_ now: Date) {
+        guard isActive, isOpen else { return }
+        isOpen = false
+        asked = 0
+        againAt = now.addingTimeInterval(Self.goodbye)
+    }
 
     /// nil when the rider has already opened the page.
     public mutating func start(_ now: Date) -> Step? {
@@ -32,6 +50,7 @@ public struct BandPage: Equatable, Sendable {
     public mutating func stop() { self = BandPage() }
 
     public mutating func heard(_ now: Date) {
+        guard !isClosing else { return }
         isOpen = true
         spokeBefore = true
         leftByRider = false
@@ -39,9 +58,9 @@ public struct BandPage: Equatable, Sendable {
         asked = 0
     }
     /// The rider closed the page or the glass went dark. It comes back for the next turn.
-    public mutating func left() {
+    public mutating func left(_ now: Date) {
         isOpen = false
-        leftByRider = true
+        if isClosing { againAt = now.addingTimeInterval(Self.rest) } else { leftByRider = true }
     }
     /// A turn is coming up: worth opening the page again.
     public mutating func needed(_ now: Date) -> Step? {
@@ -60,6 +79,12 @@ public struct BandPage: Equatable, Sendable {
 
     public mutating func tick(_ now: Date) -> Step? {
         guard isActive, !registering, !leftByRider else { return nil }
+        if let at = againAt {
+            guard now >= at else { return nil }
+            againAt = nil
+            launchedAt = now
+            return .launch
+        }
         guard isOpen else {
             let waited = now.timeIntervalSince(launchedAt)
             // A Band that has never opened it may first need to know this phone's apps.

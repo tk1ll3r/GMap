@@ -9,77 +9,87 @@ final class MapTests: XCTestCase {
 
     // MARK: Frame and cells
 
-    func testEveryDirectionPointsUp() {
-        for turn in 0..<8 {
-            let frame = MapFrame(zoom: 150, turn: turn)
-            let a = frame.point(center), b = frame.point(Geo.move(center, bearing: Double(turn) * 45, meters: 100))
-            let pixels = 100 / frame.metersPerPixel(at: center.lat)
-            XCTAssertEqual(b.x, a.x, accuracy: 0.5, "turn \(turn)")
-            XCTAssertEqual(b.y, a.y - pixels, accuracy: 0.5, "turn \(turn)")
-        }
+    func testNorthIsUp() {
+        let frame = MapFrame(zoom: 150)
+        let a = frame.point(center), b = frame.point(Geo.move(center, bearing: 0, meters: 100)), c = frame.point(Geo.move(center, bearing: 90, meters: 100))
+        let pixels = 100 / frame.metersPerPixel(at: center.lat)
+        XCTAssertEqual(b.x, a.x, accuracy: 0.5)
+        XCTAssertEqual(b.y, a.y - pixels, accuracy: 0.5)
+        XCTAssertEqual(c.x, a.x + pixels, accuracy: 0.5)
+        XCTAssertEqual(c.y, a.y, accuracy: 0.5)
     }
-    func testScaleAtZoom15() {
-        XCTAssertEqual(MapFrame(zoom: 150, turn: 0).metersPerPixel(at: 10.77), 2.346, accuracy: 0.001)
+    /// What the rider sees across the glass, against the 164 m that G Navigation shows in town.
+    func testScale() {
+        XCTAssertEqual(MapFrame(zoom: 150).metersPerPixel(at: 10.77), 2.346, accuracy: 0.001)
+        XCTAssertEqual(MapFrame(zoom: 166).metersPerPixel(at: 10.77) * 212, 164, accuracy: 0.5)
     }
     func testFlatUndoesPoint() {
-        let frame = MapFrame(zoom: 146, turn: 3)
+        let frame = MapFrame(zoom: 166)
         let back = frame.flat(frame.point(center)), flat = MapFrame.flat(center)
         XCTAssertEqual(back.x, flat.x, accuracy: 1e-12)
         XCTAssertEqual(back.y, flat.y, accuracy: 1e-12)
     }
     func testTilesOfACell() {
-        let frame = MapFrame(zoom: 150, turn: 0), p = frame.point(center)
+        let frame = MapFrame(zoom: 150), p = frame.point(center)
         let cell = MapCell(frame: frame, column: Int(p.x) / 256, row: Int(p.y) / 256)
         XCTAssertTrue(cell.tiles.contains(.init(zoom: 14, x: 13047, y: 7698)))
         XCTAssertLessThanOrEqual(cell.tiles.count, 4)
     }
+    func testTheOutlineCoversTheGlassHoweverItIsTurned() {
+        let frame = MapFrame(zoom: 166)
+        var most = 0
+        for heading in stride(from: 0.0, to: 360, by: 5) {
+            for shift in [SIMD2(0.0, 0), SIMD2(70, 190), SIMD2(130, 30), SIMD2(200, 255)] {
+                let at = frame.point(center) + shift
+                let cells = Outline(at, heading: heading).cells(frame, turn: 0)
+                most = max(most, cells.count)
+                let h = heading * .pi / 180
+                for x in stride(from: 0.0, through: 212, by: 21.2) {
+                    for y in stride(from: 0.0, through: 520, by: 26) {
+                        // From the glass back to the map.
+                        let d = SIMD2(x, y) - MapPlanner.rider
+                        let p = (at + SIMD2(d.x * cos(h) - d.y * sin(h), d.x * sin(h) + d.y * cos(h))) / 256
+                        XCTAssertTrue(cells.contains(MapCell(frame: frame, column: Int(p.x.rounded(.down)), row: Int(p.y.rounded(.down)))), "\(heading) \(x) \(y)")
+                    }
+                }
+            }
+        }
+        XCTAssertLessThanOrEqual(most, 9)
+        // Not more than needed: straight up, the glass touches at most two columns and four rows.
+        XCTAssertLessThanOrEqual(Outline(frame.point(center), heading: 0).cells(frame, turn: 0).count, 8)
+    }
 
     // MARK: Zoom and direction
 
-    func testZoomBySpeedAndTurn() {
-        XCTAssertEqual(MapZoom.automatic(speed: 0, toNext: nil), 152)
-        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: nil), 149)
-        XCTAssertEqual(MapZoom.automatic(speed: 10, toNext: nil), 146)
-        XCTAssertEqual(MapZoom.automatic(speed: 20, toNext: nil), 143)
-        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 200), 150)
-        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 500), 146)
-        XCTAssertEqual(MapZoom.automatic(speed: 5, toNext: 3000), 142)
-        XCTAssertEqual(MapZoom.automatic(speed: 20, toNext: 200), 143)
+    func testZoomBySpeed() {
+        func zoom(_ kph: [Double], _ like: BandLook.Zoom = .standard, automatic: Bool = true) -> Int {
+            var zoom = MapZoom(like, isAutomatic: automatic)
+            for v in kph { zoom.update(speed: v / 3.6) }
+            return zoom.value
+        }
+        XCTAssertEqual([0, 30, 44, 50, 70, 80].map { zoom([$0]) }, [166, 166, 166, 156, 156, 150])
+        XCTAssertEqual([30, 50, 80].map { zoom([$0], .wide) }, [160, 150, 150])
+        XCTAssertEqual([30, 50, 80].map { zoom([$0], .close) }, [172, 162, 152])
+        // Town traffic: nothing changes between 35 and 45, nor between 65 and 75.
+        XCTAssertEqual(zoom([50, 40]), 156)
+        XCTAssertEqual(zoom([50, 40, 34, 40]), 166)
+        XCTAssertEqual(zoom([80, 70]), 150)
+        XCTAssertEqual(zoom([80, 60, 70]), 156)
+        XCTAssertEqual(zoom([80, 20]), 166)
+        XCTAssertEqual(zoom([80], .close, automatic: false), 172)
     }
-    func testZoomAsTheRiderLikesIt() {
-        var look = BandLook()
-        look.zoom = .close
-        look.autoZoom = false
-        var planner = MapPlanner(look)
-        XCTAssertEqual(planner.plan(MapRider(coord: center, heading: 0, speed: 20), route: nil, now: t0).frame.zoom, 154)
-        look.zoom = .wide
-        look.autoZoom = true
-        planner = MapPlanner(look)
-        XCTAssertEqual(planner.plan(MapRider(coord: center, heading: 0, speed: 20), route: nil, now: t0).frame.zoom, 138)
-    }
-    func testZoomDoesNotFlickerInTraffic() {
-        var zoom = MapZoom()
-        XCTAssertEqual(zoom.update(speed: 5, toNext: 600, now: t0), 146)
-        XCTAssertEqual(zoom.update(speed: 5, toNext: 240, now: t0 + 2), 150)
-        XCTAssertEqual(zoom.update(speed: 0, toNext: 200, now: t0 + 30), 150)
-        XCTAssertEqual(zoom.update(speed: 5, toNext: 2000, now: t0 + 10), 150)
-        XCTAssertEqual(zoom.update(speed: 5, toNext: 2000, steady: false, now: t0 + 40), 150)
-        XCTAssertEqual(zoom.update(speed: 5, toNext: 2000, now: t0 + 41), 142)
-    }
-    func testMapKeepsItsDirectionThroughABend() {
-        XCTAssertEqual(MapPlanner.turn(current: nil, [10]), 0)
-        XCTAssertEqual(MapPlanner.turn(current: nil, [350]), 0)
-        XCTAssertEqual(MapPlanner.turn(current: nil, [100]), 2)
-        // A short bend that comes back.
-        XCTAssertEqual(MapPlanner.turn(current: 0, [60, 60, 30, 10]), 0)
-        // A road that stays sideways.
-        XCTAssertEqual(MapPlanner.turn(current: 0, ArraySlice(repeating: 70, count: 40)), 2)
-        // Two quick corners, one left and one right.
-        XCTAssertEqual(MapPlanner.turn(current: 0, [90, 90, 90, 5, 5, 5]), 0)
-        // A right-angled turn.
-        XCTAssertEqual(MapPlanner.turn(current: 0, ArraySlice(repeating: 90, count: 40)), 2)
-        // Now 90 degrees, soon 150: one map for both.
-        XCTAssertEqual(MapPlanner.turn(current: 0, ArraySlice(Array(repeating: 90, count: 5) + Array(repeating: 150, count: 40))), 3)
+    func testNamesTurnOnlyAfterARealTurn() {
+        XCTAssertEqual(MapPlanner.turn(nil, 10), 0)
+        XCTAssertEqual(MapPlanner.turn(nil, 350), 0)
+        XCTAssertEqual(MapPlanner.turn(nil, 100), 2)
+        XCTAssertEqual(MapPlanner.turn(0, 45), 0)
+        XCTAssertEqual(MapPlanner.turn(0, 315), 0)
+        XCTAssertEqual(MapPlanner.turn(0, 60), 1)
+        XCTAssertEqual(MapPlanner.turn(1, 350), 0)
+        XCTAssertEqual(MapPlanner.turn(0, 180), 4)
+        // In the middle of a right-angled bend: straight to what will be right after it.
+        XCTAssertEqual(MapPlanner.turn(0, 55, soon: 92), 2)
+        XCTAssertEqual(MapPlanner.turn(0, 55, soon: 200), 1)
     }
 
     // MARK: Plan
@@ -93,57 +103,80 @@ final class MapTests: XCTestCase {
         return MapRider(coord: route.route.position(at: meters).0, heading: MapPlanner.heading(route.route, meters), speed: speed,
                         along: meters, toNext: next.map { $0.at - meters })
     }
+    /// The pictures under the glass, for a rider at `meters`.
+    private func glass(_ plan: MapPlan, _ route: MapRoute, _ meters: Double, speed: Double = 9) -> Set<MapCell> {
+        Set(Outline(plan.frame.point(route.route.position(at: meters).0), heading: MapPlanner.heading(route.route, meters, speed: speed)).cells(plan.frame, turn: 0))
+    }
     func testPlanCoversTheGlassAndLooksAhead() throws {
         let route = try route()
         var planner = MapPlanner()
         for meters in stride(from: 0, to: route.route.length, by: 40) {
-            let rider = rider(route, at: meters)
-            let plan = planner.plan(rider, route: route, now: t0 + meters / 9)
-            XCTAssertLessThanOrEqual(plan.now.count, 8)
+            let plan = planner.plan(rider(route, at: meters), route: route)
+            XCTAssertEqual(plan.frame.zoom, 166)
+            XCTAssertLessThanOrEqual(plan.now.count, 9)
             XCTAssertLessThanOrEqual(plan.now.count + plan.soon.count, MapPlanner.most)
             XCTAssertEqual(Set(plan.now + plan.soon).count, plan.now.count + plan.soon.count)
-            let p = plan.frame.point(rider.coord)
-            for corner in [SIMD2(0.0, 0.0), SIMD2(211, 0), SIMD2(0, 519), SIMD2(211, 519)] {
-                let q = (p - MapPlanner.rider + corner) / 256
-                XCTAssertTrue(plan.now.contains(MapCell(frame: plan.frame, column: Int(q.x.rounded(.down)), row: Int(q.y.rounded(.down)))))
-            }
+            XCTAssertEqual(Set(plan.now.map(\.place)), glass(plan, route, meters))
         }
     }
-    func testPlanPreparesTheMapAfterATurn() throws {
+    /// The ride never reaches a place whose picture was not ordered some seconds before.
+    func testNothingComesAsASurprise() throws {
+        let route = try route()
+        for speed in [6.0, 9, 12] {
+            var planner = MapPlanner(), ordered: [Set<MapCell>] = [], late = 0, seconds = 0
+            for meters in stride(from: 0, to: route.route.length - 30, by: speed) {
+                let plan = planner.plan(rider(route, at: meters, speed: speed), route: route)
+                ordered.append(Set((plan.now + plan.soon).map(\.place)))
+                seconds += 1
+                if ordered.count > 4, !glass(plan, route, meters, speed: speed).isSubset(of: ordered[ordered.count - 5]) { late += 1 }
+            }
+            XCTAssertLessThanOrEqual(late, seconds / 100, "at \(speed) m/s")
+        }
+    }
+    func testStandingRiderGetsTheSurroundings() throws {
         let route = try route()
         var planner = MapPlanner()
-        var frames: [MapFrame] = [], prepared: Set<MapCell> = [], surprises = 0
-        for meters in stride(from: 0, to: route.route.length, by: 9) {
-            let rider = rider(route, at: meters)
-            let plan = planner.plan(rider, route: route, now: t0 + meters / 9)
-            // While the road still runs up the old map, that one serves until the new one is there.
-            if let last = frames.last, last != plan.frame, Geo.headingGap(rider.heading, Double(last.turn) * 45) > MapPlanner.keep,
-               prepared.isDisjoint(with: plan.now) { surprises += 1 }
-            frames.append(plan.frame)
-            prepared = Set(plan.soon)
-        }
-        let changes = zip(frames, frames.dropFirst()).filter { $0 != $1 }.count
-        XCTAssertGreaterThan(changes, 3)
-        XCTAssertLessThan(changes, 15)
-        XCTAssertEqual(surprises, 0)
+        let still = planner.plan(rider(route, at: 500, speed: 0), route: route)
+        let around = Set(Outline(still.frame.point(route.route.position(at: 500).0), heading: MapPlanner.heading(route.route, 500), room: 40).cells(still.frame, turn: 0))
+        XCTAssertTrue(around.isSubset(of: Set((still.now + still.soon).map(\.place))))
     }
     func testPlanWithoutARoute() {
         var planner = MapPlanner()
-        let plan = planner.plan(MapRider(coord: center, heading: 92, speed: 10), route: nil, now: t0)
-        XCTAssertEqual(plan.frame, MapFrame(zoom: 146, turn: 2))
-        XCTAssertFalse(plan.now.isEmpty)
+        let plan = planner.plan(MapRider(coord: center, heading: 92, speed: 10), route: nil)
+        XCTAssertEqual(plan.frame, MapFrame(zoom: 166))
+        XCTAssertEqual(Set(plan.now.map(\.turn)), [2])
+        // What the glass shows when the ride goes on for some seconds, or bends a little.
+        for (heading, meters) in [(92.0, 90.0), (102, 0), (82, 0)] {
+            let there = Outline(plan.frame.point(Geo.move(center, bearing: 92, meters: meters)), heading: heading).cells(plan.frame, turn: 2)
+            XCTAssertTrue(Set(there).isSubset(of: plan.now + plan.soon))
+        }
+    }
+    func testAFingerPullsTheMapAway() throws {
+        let route = try route()
+        var planner = MapPlanner()
+        let rider = rider(route, at: 500), home = planner.plan(rider, route: route)
+        let away = Geo.move(rider.coord, bearing: 90, meters: 600), spot = MapSpot(flat: MapFrame.flat(away), heading: 30)
+        // The zoom waits until the finger has let go, whatever the speed.
+        var fast = rider
+        fast.speed = 25
+        let plan = planner.plan(fast, route: route, looking: spot)
+        XCTAssertEqual(plan.frame, home.frame)
+        let seen = Outline(plan.frame.point(away), heading: 30).cells(plan.frame, turn: 0)
+        XCTAssertTrue(Set(seen).isSubset(of: Set(plan.now.map(\.place))))
+        XCTAssertLessThanOrEqual(plan.now.count, MapFeed.slots)
+        XCTAssertEqual(planner.plan(fast, route: route).frame.zoom, 150)
     }
 
     func testTilesAlongTheRouteCoverEveryPlan() throws {
         let route = try route()
         let tiles = Set(route.tiles(from: 0, to: .infinity))
         XCTAssertLessThan(tiles.count, 25)
-        var planner = MapPlanner()
-        for meters in stride(from: 0, to: route.route.length, by: 60) {
-            let plan = planner.plan(rider(route, at: meters), route: route, now: t0 + meters / 9)
-            // The far corners of the glass may reach a little further than what is fetched ahead.
-            let missing = Set(plan.now.flatMap(\.tiles)).subtracting(tiles)
-            XCTAssertLessThanOrEqual(missing.count, 1)
+        for speed in [9.0, 25] {
+            var planner = MapPlanner()
+            for meters in stride(from: 0, to: route.route.length, by: 60) {
+                let plan = planner.plan(rider(route, at: meters, speed: speed), route: route)
+                XCTAssertTrue(Set(plan.now.flatMap(\.tiles)).isSubset(of: tiles))
+            }
         }
     }
 
@@ -199,35 +232,54 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 10), SIMD2(0, 10), SIMD2(10, 0)), 0)
         XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 0), SIMD2(12, -5), SIMD2(12, 5)), 2)
         XCTAssertEqual(MapNames.distance(SIMD2(0, 0), SIMD2(10, 0), SIMD2(0, 3), SIMD2(10, 3)), 3)
-        for zoom in [142, 149, 158] {
-            for turn in 0..<8 {
-                let frame = MapFrame(zoom: zoom, turn: turn)
-                let names = MapNames.place(tile, place, frame, map)
-                XCTAssertGreaterThan(names.count, 6, "\(frame)")
-                let ends = names.map { n in (n.middle - SIMD2<Double>(n.along * n.half), n.middle + SIMD2<Double>(n.along * n.half)) }
-                let line = map.points.map(frame.point)
-                var apart = Double.infinity, off = Double.infinity
-                for (i, a) in ends.enumerated() {
-                    XCTAssertGreaterThanOrEqual(names[i].along.x, -0.06, "upside down")
-                    for t in stride(from: 0.0, through: 1, by: 0.05) {
-                        let p = a.0 + (a.1 - a.0) * t
-                        for b in ends[..<i] { apart = min(apart, far(p, b.0, b.1)) }
-                        for (s, e) in zip(line, line.dropFirst()) { off = min(off, far(p, s, e)) }
-                    }
+        for zoom in [150, 156, 166, 172] {
+            let frame = MapFrame(zoom: zoom), names = MapNames.place(tile, place, frame, map)
+            XCTAssertGreaterThan(names.count, 20, "\(frame)")
+            let ends = names.map { n in (n.middle - SIMD2<Double>(n.along * n.half), n.middle + SIMD2<Double>(n.along * n.half)) }
+            let line = map.points.map(frame.point)
+            var apart = Double.infinity, off = Double.infinity
+            for (i, a) in ends.enumerated() {
+                for t in stride(from: 0.0, through: 1, by: 0.05) {
+                    let p = a.0 + (a.1 - a.0) * t
+                    for b in ends[..<i] { apart = min(apart, far(p, b.0, b.1)) }
+                    for (s, e) in zip(line, line.dropFirst()) { off = min(off, far(p, s, e)) }
                 }
-                // Letters of 19 pixels reach 11 to each side, the route 7.5.
-                XCTAssertGreaterThan(apart, 22.8, "\(frame)")
-                XCTAssertGreaterThan(off, 18.8, "\(frame)")
             }
+            // Letters of 23.5 pixels reach 14 to each side, the route 8.5.
+            XCTAssertGreaterThan(apart, 28.2, "\(frame)")
+            XCTAssertGreaterThan(off, 22.6, "\(frame)")
         }
         // Nothing to write on: no names, and no trouble.
-        XCTAssertTrue(MapNames.place(try XCTUnwrap(VectorTile([])), place, MapFrame(zoom: 149, turn: 0), nil).isEmpty)
+        XCTAssertTrue(MapNames.place(try XCTUnwrap(VectorTile([])), place, MapFrame(zoom: 166), nil).isEmpty)
+    }
+    func testNamesAreReadTheRightWayRound() {
+        for turn in 0..<8 {
+            for angle in stride(from: 0.0, to: 360, by: 5) {
+                let a = angle * .pi / 180
+                let name = PlacedName(text: "", size: 20, middle: .zero, along: SIMD2(Float(cos(a)), Float(sin(a))), half: 50).upright(turn)
+                // On the glass, with `turn` pointing up.
+                let h = Double(turn) * .pi / 4, v = SIMD2<Double>(name.along)
+                let x = v.x * cos(h) + v.y * sin(h), y = v.y * cos(h) - v.x * sin(h)
+                XCTAssertTrue(x > 0.37 || abs(x) < 0.39 && y < 0, "turn \(turn), street at \(angle)")
+            }
+        }
+    }
+    /// After a turn only pictures on which a name changes its way round are sent again.
+    func testATurnKeepsMostPictures() throws {
+        let (tile, place, route) = try sample()
+        let map = MapRoute(route), painter = MapPainter(), frame = MapFrame(zoom: 166)
+        let cells = Outline(frame.point(route.position(at: 640).0), heading: 0).cells(frame, turn: 0)
+        func names(_ turn: Int) -> [String] {
+            cells.map { painter.name(MapCell(frame: frame, column: $0.column, row: $0.row, turn: turn), tiles: [place: tile], route: map) }
+        }
+        let kept = (0..<8).map { t in zip(names(t), names((t + 1) & 7)).filter { $0 == $1 }.count }
+        XCTAssertGreaterThan(kept.reduce(0, +), cells.count * 8 / 3, "\(kept) of \(cells.count)")
     }
     func testNamesAreAChoice() throws {
         let (tile, place, route) = try sample()
         let map = MapRoute(route), here = route.position(at: 640).0
         var planner = MapPlanner()
-        let plan = planner.plan(MapRider(coord: here, heading: 0, speed: 8), route: map, now: t0)
+        let plan = planner.plan(MapRider(coord: here, heading: 0, speed: 8), route: map)
         let cell = try XCTUnwrap(plan.now.first { !MapNames().names(in: $0, tiles: [place: tile], route: map).isEmpty })
         var look = BandLook()
         let with = MapPainter(look)
@@ -259,8 +311,8 @@ final class MapTests: XCTestCase {
         let route = try route()
         var planner = MapPlanner(), feed = MapFeed(), page = Page()
         let rider = rider(route, at: 500)
-        let plan = planner.plan(rider, route: route, now: t0)
-        feed.update(plan) { "\($0.column)/\($0.row)" }
+        let plan = planner.plan(rider, route: route)
+        feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
         XCTAssertNil(feed.next(t0))
         XCTAssertNil(feed.pos(rider, route: route))
         var drawn = 0
@@ -294,7 +346,7 @@ final class MapTests: XCTestCase {
         let route = try route()
         var planner = MapPlanner(), feed = MapFeed()
         let rider = rider(route, at: 500)
-        let plan = planner.plan(rider, route: route, now: t0)
+        let plan = planner.plan(rider, route: route)
         feed.update(plan) { "a\($0.column)/\($0.row)" }
         let old = (plan.now + plan.soon).map { "a\($0.column)/\($0.row)" }
         feed.receipt(old)
@@ -305,12 +357,63 @@ final class MapTests: XCTestCase {
         guard case .list(let cells)? = feed.show(rider, route: route, now: t0 + 2)?["cells"] else { return XCTFail("no set") }
         let names = cells.map { c -> String in if case .list(let l) = c, case .text(let s) = l[0] { return s } else { return "" } }
         XCTAssertEqual(names.filter { $0.hasPrefix("b") }.count, 1)
-        XCTAssertEqual(names.count, (plan.now + plan.soon).filter { $0.frame == plan.frame }.count)
+        XCTAssertEqual(names.count, min(Set((plan.now + plan.soon).map(\.place)).count, MapFeed.slots))
+    }
+    func testOnePictureForEachPlace() throws {
+        let route = try route()
+        var planner = MapPlanner(), feed = MapFeed()
+        for meters in stride(from: 0, to: route.route.length, by: 30) {
+            let rider = rider(route, at: meters), plan = planner.plan(rider, route: route)
+            feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
+            feed.receipt((plan.now + plan.soon).map { "\($0.column)/\($0.row)/\($0.turn)" })
+            guard case .list(let cells)? = feed.show(rider, route: route, now: t0 + meters)?["cells"] else { continue }
+            XCTAssertLessThanOrEqual(cells.count, MapFeed.slots)
+            let places = cells.map { c -> [WireValue] in if case .list(let l) = c { return Array(l[1...]) } else { return [] } }
+            for (i, a) in places.enumerated() { XCTAssertFalse(places[..<i].contains(a)) }
+            // The names under the wheels are the right way round.
+            let shown = cells.compactMap { c -> String? in if case .list(let l) = c, case .text(let s) = l[0] { return s } else { return nil } }
+            XCTAssertTrue(Set(plan.now.map { "\($0.column)/\($0.row)/\($0.turn)" }).isSubset(of: shown))
+        }
+    }
+    func testTheMapTurnsWithTheRoad() throws {
+        let route = try route()
+        var planner = MapPlanner(), feed = MapFeed(), angles: [Int] = []
+        for meters in stride(from: 0, to: route.route.length - 40, by: 9) {
+            let rider = rider(route, at: meters), plan = planner.plan(rider, route: route)
+            feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
+            feed.receipt((plan.now + plan.soon).map { "\($0.column)/\($0.row)/\($0.turn)" })
+            let set = feed.show(rider, route: route, now: t0 + meters)
+            var pos = feed.pos(rider, route: route)
+            if case .table(let p)? = set?["pos"] { pos = p }
+            guard let pos, case .int(let a)? = pos["a"], case .list(let to)? = pos["to"] else { return XCTFail("no position at \(meters)") }
+            XCTAssertEqual(a % 5, 0)
+            XCTAssertTrue((0..<360).contains(a))
+            XCTAssertLessThan(Geo.headingGap(Double(a), MapPlanner.heading(route.route, meters + 3.6, speed: 9)), 4)
+            XCTAssertEqual(to.count, 3)
+            angles.append(a)
+        }
+        XCTAssertGreaterThan(Set(angles).count, 8)
+    }
+    func testAFingerIsUnderstood() throws {
+        let route = try route()
+        var planner = MapPlanner(), feed = MapFeed()
+        let rider = rider(route, at: 500, speed: 0), plan = planner.plan(rider, route: route)
+        XCTAssertNil(feed.spot([1, 0, 0, 0]))
+        feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
+        feed.receipt((plan.now + plan.soon).map { "\($0.column)/\($0.row)/\($0.turn)" })
+        let set = try XCTUnwrap(feed.show(rider, route: route, now: t0))
+        guard case .table(let pos)? = set["pos"], case .int(let f)? = set["f"], case .int(let x)? = pos["x"], case .int(let y)? = pos["y"] else { return XCTFail("no place") }
+        let spot = try XCTUnwrap(feed.spot([f, x, y + 100, 355]))
+        XCTAssertEqual(spot.heading, 355)
+        XCTAssertEqual(MapFrame.coord(spot.flat).lat, Geo.move(rider.coord, bearing: 180, meters: 100 * plan.frame.metersPerPixel(at: rider.coord.lat)).lat, accuracy: 1e-5)
+        XCTAssertNil(feed.spot([f + 1, x, y, 0]))
+        XCTAssertNil(feed.spot([f, x]))
+        XCTAssertNil(feed.spot([f, Int.max, y, 0]))
     }
     func testALostPictureIsSentOnceMore() throws {
         let route = try route()
         var planner = MapPlanner(), feed = MapFeed()
-        feed.update(planner.plan(rider(route, at: 500), route: route, now: t0)) { "\($0.column)/\($0.row)" }
+        feed.update(planner.plan(rider(route, at: 500), route: route)) { "\($0.column)/\($0.row)" }
         let (_, name) = try XCTUnwrap(feed.missing())
         feed.drawn(name, [1, 2, 3])
         XCTAssertNotNil(feed.next(t0))
@@ -322,7 +425,7 @@ final class MapTests: XCTestCase {
         let route = try route()
         var planner = MapPlanner(), feed = MapFeed()
         let rider = rider(route, at: 500)
-        let plan = planner.plan(rider, route: route, now: t0)
+        let plan = planner.plan(rider, route: route)
         feed.update(plan) { "\($0.column)/\($0.row)" }
         feed.receipt(["\(plan.now[0].column)/\(plan.now[0].row)"])
         XCTAssertNil(feed.show(rider, route: route, now: t0))
@@ -356,12 +459,17 @@ final class MapTests: XCTestCase {
         // Half a pixel is half the colour, also where a slanted edge crosses the border.
         var half = Raster(side: 8, background: .zero)
         half.fill([SIMD2(-8, 0), SIMD2(8, 8), SIMD2(-8, 8)])
-        half.paint(SIMD3(repeating: 1))
+        half.paint(SIMD3(repeating: 1), shades: 4096)
         XCTAssertEqual(half.pixels.reduce(0) { $0 + $1.x }, 16, accuracy: 0.05)
         var line = Raster(side: 8, background: .zero)
         line.stroke([SIMD2(-3, 4), SIMD2(12, 4)], width: 2)
-        line.paint(SIMD3(repeating: 1))
+        line.paint(SIMD3(repeating: 1), shades: 4096)
         XCTAssertEqual(line.pixels.reduce(0) { $0 + $1.x }, 16, accuracy: 0.05)
+        // Fewer shades pack better: an edge is either there, half there or not at all.
+        var plain = Raster(side: 8, background: .zero)
+        plain.fill([SIMD2(-8, 0), SIMD2(8, 8), SIMD2(-8, 8)])
+        plain.paint(SIMD3(repeating: 1))
+        XCTAssertEqual(Set(plain.pixels.map(\.x)), [0, 0.5, 1])
     }
     func testBrokenTilesAreRefusedQuietly() {
         XCTAssertNil(VectorTile([0xff, 0xff, 0xff]))
@@ -378,7 +486,7 @@ final class MapTests: XCTestCase {
     func testNameFollowsTheRouteAndTheTiles() throws {
         let route = try route()
         var planner = MapPlanner()
-        let cell = planner.plan(rider(route, at: 500), route: route, now: t0).now[0]
+        let cell = planner.plan(rider(route, at: 500), route: route).now[0]
         let painter = MapPainter(), nothing = try XCTUnwrap(VectorTile([]))
         let all = Dictionary(uniqueKeysWithValues: cell.tiles.map { ($0, nothing) })
         let name = painter.name(cell, tiles: all, route: route)

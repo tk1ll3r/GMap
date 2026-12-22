@@ -31,7 +31,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 2
+    static let watchVersion = 3
 
     @Published private(set) var state = State.off
     @Published private(set) var battery: Int?
@@ -85,8 +85,8 @@ final class BandManager: ObservableObject {
     private var riding: Bool { destination != nil }
     /// Tells the page a ride that goes on from a new one.
     private var rideID = ""
-    /// Map pictures the page has, as it last said.
-    private var pageHas: [String] = []
+    /// The page's map, as it last said.
+    private var pageMap = RideWire.Receipt()
     private var page = BandPage()
     private var pageTickedAt = Date.distantPast
     private var wire = RideWire()
@@ -181,6 +181,7 @@ final class BandManager: ObservableObject {
                     beginOnPage()
                 }
                 sendFace(now)
+                renewPage(now)
             }
             mapper.pump()
         }
@@ -364,14 +365,25 @@ final class BandManager: ObservableObject {
         send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
-        if look.map { mapper.opened(pageHas) }
+        if look.map { mapper.opened(pageMap.have) }
+    }
+    /// Pictures fill up the page's memory: close it in good time, before the Band does, and open it again.
+    private func renewPage(_ now: Date) {
+        guard riding, page.isOpen, greetingSince == nil, session?.isHeld == false,
+              BandPage.isFull(pageMap.load, speed: Double(face.kph) / 3.6, toNext: face.progress?.toNext) else { return }
+        Journal.add(.band, "Trang trên vòng đã nhận \(pageMap.load) KB ảnh, đóng rồi mở lại")
+        send(.restart)
+        mapper.closed()
+        begunAt = .distantPast
+        pageMap.load = 0
+        page.close(now)
     }
     private func lookChanged(_ old: BandLook) {
         mapper.change(look)
         guard riding, page.isOpen else { return }
         if look.fields != old.fields { send(.settings, lookInUse.fields) }
         if look.map != old.map {
-            if look.map { mapper.opened(pageHas) } else {
+            if look.map { mapper.opened(pageMap.have) } else {
                 mapper.closed()
                 send(.map, ["k": "off"])
             }
@@ -396,25 +408,28 @@ final class BandManager: ObservableObject {
     }
     private func heard(_ word: RideWire.Word) {
         if case .bye = word {
-            Journal.add(.band, "App trên vòng đóng")
+            let after = begunAt == .distantPast ? "" : " sau \(Int(Date().timeIntervalSince(begunAt))) s, đã nhận \(pageMap.load) KB ảnh"
+            Journal.add(.band, page.isClosing ? "App trên vòng đã đóng để mở lại" : "App trên vòng đóng\(after)")
             mapper.closed()
             greetingSince = nil
             begunAt = .distantPast
-            return page.left()
+            return page.left(Date())
         }
+        // What it said just before it closed.
+        guard !page.isClosing else { return }
         page.heard(Date())
         switch word {
-        case .hello(let version, let have):
-            Journal.add(.band, "App trên vòng chào, bản \(version), có \(have.count) ảnh bản đồ")
-            pageHas = have
+        case .hello(let version, let map):
+            Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ")
+            pageMap = map
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
             if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
-        case .receipt(let have):
-            pageHas = have
-            mapper.receipt(have)
+        case .receipt(let receipt):
+            pageMap = receipt
+            mapper.receipt(receipt)
         case .command, .pong, .bye: break
         }
     }

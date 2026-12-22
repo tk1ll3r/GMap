@@ -43,10 +43,15 @@ struct BandPreview: View {
     private var mapFace: some View {
         ZStack(alignment: .top) {
             ZStack(alignment: .topLeading) {
-                ForEach(sample.cells) { cell in
-                    Image(uiImage: cell.image).resizable().frame(width: 256, height: 256).offset(x: cell.x, y: cell.y)
+                // The pictures have north up, with one pixel of their neighbours all around; the Band turns them.
+                ZStack(alignment: .topLeading) {
+                    ForEach(sample.cells) { cell in
+                        Image(uiImage: cell.image).resizable().frame(width: 258, height: 258).offset(x: cell.x - 1, y: cell.y - 1)
+                    }
                 }
-                icon("\(look.mark.rawValue)-\(sample.angle)", "mark", 48).offset(x: 82, y: 347)
+                .frame(width: 212, height: 520, alignment: .topLeading)
+                .rotationEffect(.degrees(-sample.heading), anchor: UnitPoint(x: MapPlanner.rider.x / 212, y: MapPlanner.rider.y / 520))
+                icon(look.mark.rawValue, "mark", 52).offset(x: MapPlanner.rider.x - 26, y: MapPlanner.rider.y - 26)
             }
             .frame(width: 212, height: 520, alignment: .topLeading)
             VStack(spacing: 8) {
@@ -150,9 +155,10 @@ struct BandSample: @unchecked Sendable {
     struct Cell: Identifiable { let id: Int; let x: CGFloat; let y: CGFloat; let image: UIImage }
     var cells: [Cell] = []
     var fields: [String: WireValue] = [:]
-    var angle = 0
+    var heading = 0.0
     init() {}
 
+    static var route: Route? { ride?.route }
     private static let ride: (route: Route, tile: VectorTile)? = {
         guard let json = Bundle.main.url(forResource: "sample", withExtension: "json"), let pbf = Bundle.main.url(forResource: "sample", withExtension: "pbf"),
               let words = try? Data(contentsOf: json), let bytes = try? Data(contentsOf: pbf),
@@ -176,13 +182,13 @@ struct BandSample: @unchecked Sendable {
 
         var planner = MapPlanner(look)
         let map = MapRoute(route), painter = MapPainter(look), place = VectorTile.Place(at: here)
-        let plan = planner.plan(MapRider(coord: here, heading: p.heading, speed: 8.6, along: p.along, toNext: p.toNext), route: map, now: Date())
+        let rider = MapRider(coord: here, heading: p.heading, speed: 8.6, along: p.along, toNext: p.toNext)
+        let plan = planner.plan(rider, route: map)
         let corner = plan.frame.point(here) - MapPlanner.rider
         cells = plan.now.enumerated().compactMap { i, cell in
             guard let png = painter.paint(cell, tiles: [place: tile], route: map), let image = UIImage(data: Data(png)) else { return nil }
             return Cell(id: i, x: Double(cell.column * MapCell.side) - corner.x, y: Double(cell.row * MapCell.side) - corner.y, image: image)
         }
-        let turned = Geo.normalize(p.heading - Double(plan.frame.turn) * 45)
-        angle = Int((turned / 15).rounded()) * 15 % 360
+        heading = MapPlanner.heading(rider, map)
     }
 }

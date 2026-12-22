@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BandView: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var band: BandManager
     @EnvironmentObject var settings: Settings
     @State private var key = ""
@@ -14,6 +15,9 @@ struct BandView: View {
         Form {
             if band.isSetUp { status } else { steps }
             if band.state == .ready, band.packageURL != nil { app }
+            Section {
+                Button { model.trySample() } label: { Label("Chạy thử 30 km/h", systemImage: "play.circle") }.disabled(model.isRiding)
+            } footer: { Text("Không cần di chuyển: vòng nhận chỉ dẫn và bản đồ của một tuyến mẫu ở Quận 3 như khi đi thật.") }
             Section { NavigationLink { BandLookView() } label: { Label("Mặt vòng và rung", systemImage: "slider.horizontal.3") } }
             fallback
             if band.isSetUp {

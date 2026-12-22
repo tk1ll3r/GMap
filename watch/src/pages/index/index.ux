@@ -8,11 +8,11 @@
     </div>
 
     <!-- With the map: turn on top, speed below, the rider in between. -->
-    <stack class="page" if="{{phase === 'ride' && mapped}}" onclick="ask">
+    <stack class="page" if="{{phase === 'ride' && mapped}}" onclick="tap" ontouchstart="down" ontouchmove="drag" ontouchend="up">
       <stack class="sheet" style="left: {{mx}}px; top: {{my}}px">
-        <image for="{{slots}}" tid="k" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="left: {{$item.x}}px; top: {{$item.y}}px"></image>
+        <image for="{{slots}}" tid="id" class="cell" show="{{$item.src !== ''}}" src="{{$item.src}}" style="{{$item.s}}"></image>
       </stack>
-      <image class="mark" src="/common/mark/{{mark}}-{{ma}}.png"></image>
+      <image class="mark" src="/common/mark/{{mark}}.png" style="{{ms}}"></image>
       <div class="above" style="height: {{above}}px">
         <div class="way" if="{{turn}}">
           <image class="small" src="/common/turn/{{turn}}.png"></image>
@@ -98,19 +98,22 @@ import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
-import { Gatherer, Glide, RIDER, SLOTS, assign, corner, decode, facing, surplus } from '../../common/map.js'
+import { Finger, Gatherer, Glide, HALF, Pace, RIDER, SLOTS, assign, decode, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { VERSION, apply, blank, choices, heights, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
-// The map moves this often; at town speed one step is about a pixel.
-const STEP = 200
 const FOLDER = 'internal://cache/map/'
+// The phone hears of a finger on the map this often.
+const TELL = 500
 
-const empty = () => Array.from({ length: SLOTS }, (_, k) => ({ k, src: '', x: 0, y: 0 }))
+// `id` starts at 1: a list never updates an entry whose `tid` is 0.
+const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
+const empty = () => Array.from({ length: SLOTS }, (_, k) => slot(k))
+const HOME = { x: 0, y: 0, a: 0 }
 
 export default {
-  private: Object.assign(blank(), choices(), heights(blank()), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ma: 0 }),
+  private: Object.assign(blank(), choices(), heights(blank()), { lost: false, asking: false, flash: null, slots: empty(), mx: 0, my: 0, ms: mark(HOME, HOME) }),
 
   onInit() {
     this.heardAt = 0
@@ -119,6 +122,14 @@ export default {
     this.cells = Array(SLOTS).fill(null)
     this.gatherer = new Gatherer()
     this.glide = new Glide()
+    this.finger = new Finger()
+    this.pace = new Pace()
+    this.at = null
+    this.frame = 0
+    this.marked = ''
+    this.toldAt = 0
+    // Characters of pictures so far: memory that only closing the page gives back.
+    this.load = 0
     this.lamp = new Light(brightness)
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
@@ -150,6 +161,10 @@ export default {
     this.lamp.release()
     this.send('BYE')
   },
+  // Swiping right leaves the app, but not in the middle of pulling the map.
+  onBackPress() {
+    return this.mapped && this.finger.moved
+  },
   onDestroy() {
     clearInterval(this.clock)
     this.halt()
@@ -163,7 +178,7 @@ export default {
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
-    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have })
+    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000) })
   },
   send(type, body) {
     const data = body ? { t: type, p: body } : { t: type }
@@ -217,32 +232,37 @@ export default {
       this.mapped = false
       this.halt()
     } else if (p.k === 'tile') {
+      this.load += p.d.length
       const pieces = this.gatherer.add(p)
       if (pieces) this.store(p.id, pieces)
     } else if (p.k === 'pos') {
       this.glide.set(p, Date.now(), false)
       this.move()
     } else if (p.k === 'set') {
-      const cells = assign(p.new ? this.cells.map(() => null) : this.cells, p.cells)
-      const at = corner(p.new ? null : this.corner, p.cells)
-      cells.forEach((c, k) => {
-        if (c === this.cells[k] && at === this.corner) return
-        this.slots.splice(k, 1, c ? { k, src: FOLDER + c[0] + '.png', x: c[1] - at.x, y: c[2] - at.y } : { k, src: '', x: 0, y: 0 })
-      })
+      if (p.new || !this.mapped) {
+        this.at = null
+        this.finger.release()
+      }
+      this.frame = p.f
+      // A picture may have been deleted while this message was on its way: leave its place empty and say so.
+      const there = p.cells.filter((c) => this.have.includes(c[0]))
+      const cells = assign(p.new ? this.cells.map(() => null) : this.cells, there)
+      if (this.at) cells.forEach((c, k) => { if (c !== this.cells[k]) this.slots.splice(k, 1, slot(k, c, this.at)) })
       this.cells = cells
-      this.corner = at
+      this.have = latest(this.have, there.map((c) => c[0]))
       this.glide.set(p.pos, Date.now(), !!p.new || !this.mapped)
       this.mapped = true
       this.move()
+      if (there.length < p.cells.length) this.tell()
     }
   },
   store(id, pieces) {
-    const receipt = () => this.send('RASTER_RECEIPT', { have: this.have })
+    const receipt = () => this.tell()
     file.writeArrayBuffer({
       uri: FOLDER + id + '.png',
       buffer: decode(pieces),
       success: () => {
-        if (!this.have.includes(id)) this.have.push(id)
+        this.have = latest(this.have, [id])
         const old = surplus(this.have, this.cells.map((c) => (c ? c[0] : '')))
         this.have = this.have.filter((name) => !old.includes(name))
         old.forEach((name) => file.delete({ uri: FOLDER + name + '.png' }))
@@ -254,26 +274,80 @@ export default {
       }
     })
   },
-  // Runs only while there is somewhere to glide to.
+  // What the phone has to know about the map: the pictures here, where a finger has pulled it to, and how long a move takes.
+  tell() {
+    const { view } = this.finger
+    this.toldAt = Date.now()
+    this.send('RASTER_RECEIPT', {
+      have: this.have, ms: this.pace.mean, hang: this.cost || 0, load: Math.round(this.load / 1000),
+      look: view ? [this.frame, Math.round(view.x), Math.round(view.y), view.a] : []
+    })
+  },
+  // Runs only while there is somewhere to glide to, or a finger has to be waited for.
   move() {
     if (!this.mapped || !this.glide.path) return
-    if (!this.moving) this.moving = setInterval(() => this.step(), STEP)
+    if (!this.moving) {
+      this.pace.clear()
+      this.moving = setInterval(() => this.beat(), this.pace.wait)
+    }
+    this.step()
+  },
+  beat() {
+    if (this.pace.beat(Date.now())) {
+      this.halt()
+      return this.move()
+    }
     this.step()
   },
   step() {
-    const p = this.glide.at(Date.now())
-    const x = Math.round(RIDER.x - p.x + this.corner.x), y = Math.round(RIDER.y - p.y + this.corner.y)
+    const now = Date.now(), ride = this.glide.at(now)
+    if (this.finger.late(now)) this.home()
+    const view = this.finger.view || ride
+    if (stale(this.at, view)) {
+      this.at = { x: Math.round(view.x), y: Math.round(view.y), a: view.a }
+      this.cells.forEach((c, k) => { if (c || this.slots[k].src) this.slots.splice(k, 1, slot(k, c, this.at)) })
+      this.cost = Date.now() - now
+    }
+    const p = turned(view.x - this.at.x, view.y - this.at.y, this.at.a)
+    const x = Math.round(RIDER.x - HALF - p.x), y = Math.round(RIDER.y - HALF - p.y)
     if (x !== this.mx) this.mx = x
     if (y !== this.my) this.my = y
-    const a = facing(p.a)
-    if (a !== this.ma) this.ma = a
-    if (p.done) this.halt()
+    const m = mark(ride, view), key = m.left + m.top + m.transform
+    if (key !== this.marked) {
+      this.marked = key
+      this.ms = m
+    }
+    if (ride.done && !this.finger.view) this.halt()
   },
   halt() {
     clearInterval(this.moving)
     this.moving = null
   },
 
+  down(e) {
+    this.finger.down(e.touches[0].clientX, e.touches[0].clientY)
+  },
+  drag(e) {
+    if (!this.glide.path) return
+    const now = Date.now()
+    if (!this.finger.drag(e.touches[0].clientX, e.touches[0].clientY, this.glide.at(now), now)) return
+    this.move()
+    if (now - this.toldAt > TELL) this.tell()
+  },
+  up() {
+    if (this.finger.moved) this.tell()
+  },
+  // Back to the ride.
+  home() {
+    this.finger.release()
+    this.tell()
+  },
+  tap() {
+    if (this.finger.moved) return
+    if (!this.finger.view) return this.ask()
+    this.home()
+    this.move()
+  },
   ask() {
     this.asking = true
     clearTimeout(this.asked)
@@ -306,8 +380,8 @@ export default {
 
   /* Without all of this the sheet is squeezed to the size of the glass, and cuts the map off there. */
   .sheet { position: absolute; width: 2560px; height: 2560px; min-width: 2560px; min-height: 2560px; flex-shrink: 0; overflow: visible; }
-  .cell { width: 256px; height: 256px; }
-  .mark { left: 82px; top: 347px; width: 48px; height: 48px; }
+  .cell { width: 258px; height: 258px; }
+  .mark { width: 52px; height: 52px; }
   .above { width: 212px; padding-top: 28px; flex-direction: column; align-items: center; background-color: rgba(0, 0, 0, 0.8); border-bottom-left-radius: 30px; border-bottom-right-radius: 30px; }
   .way { height: 62px; align-items: center; justify-content: center; }
   .small { width: 56px; height: 56px; }

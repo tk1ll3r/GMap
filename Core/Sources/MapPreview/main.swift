@@ -29,14 +29,16 @@ let from = number(4, 0), to = min(number(5, route.length), route.length), speed 
 /// Bytes a second that the link is taken to carry.
 let link = number(7, 15000)
 
-var tiles: [VectorTile.Place: VectorTile] = [:]
+var tiles: [VectorTile.Place: VectorTile] = [:], missing: Set<VectorTile.Place> = []
 let look = arguments.count > 8 ? try JSONDecoder().decode(BandLook.self, from: Data(arguments[8].utf8)) : BandLook()
 let painter = MapPainter(look)
 var planner = MapPlanner(look), feed = MapFeed(), guide = Guide(route), wire = RideWire()
-var have: [String] = [], incoming: [String: String] = [:]
+var have: [String] = [], hung: Set<String> = []
 var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
 var painting = 0.0
+/// Places and pictures that were on the glass at some time, against all that were sent.
+var places: Set<[Int]> = [], wanted: Set<String> = []
 /// The longest time it took to find out the names of the pictures of one plan.
 var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -64,16 +66,25 @@ while meters <= to {
     let (state, _) = guide.update(Fix(coord: coord, accuracy: 5, speed: speed, course: ahead, time: now))
     guard case .onRoute(let p) = state else { print("state", state); break }
     let rider = MapRider(coord: p.coord, heading: ahead, speed: speed, along: p.along, toNext: p.toNext)
-    let plan = planner.plan(rider, route: mapRoute, now: now)
-    for place in Set((plan.now + plan.soon).flatMap(\.tiles)) where tiles[place] == nil {
-        guard let data = try? Data(contentsOf: folder.appendingPathComponent("\(place.zoom)-\(place.x)-\(place.y).pbf")) else {
-            print("missing", place.zoom, place.x, place.y); exit(1)
+    let plan = planner.plan(rider, route: mapRoute)
+    for place in Set((plan.now + plan.soon).flatMap(\.tiles)) where tiles[place] == nil && !missing.contains(place) {
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("\(place.zoom)-\(place.x)-\(place.y).pbf")) {
+            tiles[place] = VectorTile(Bytes(data))
+        } else {
+            // The app, too, goes on without a tile that it cannot get.
+            missing.insert(place)
+            print("missing", place.zoom, place.x, place.y)
         }
-        tiles[place] = VectorTile(Bytes(data))
     }
     let asked = DispatchTime.now().uptimeNanoseconds
     feed.update(plan) { painter.name($0, tiles: tiles, route: mapRoute) }
     naming = max(naming, Double(DispatchTime.now().uptimeNanoseconds - asked) / 1e6)
+    for cell in plan.now {
+        places.insert([cell.frame.zoom, cell.column, cell.row])
+        wanted.insert(painter.name(cell, tiles: tiles, route: mapRoute))
+    }
+    // What came in the last second has been written to file and reported by now.
+    feed.receipt(have)
     // The link carries a second's worth of pictures.
     budget = min(budget + link, link)
     while budget > 0 {
@@ -92,14 +103,17 @@ while meters <= to {
         note(second, message)
         if case .text(let id)? = piece["id"], piece["i"] == .int((plain(piece["n"]!) as! Int) - 1) {
             have.append(id)
-            if have.count > 24 { have.removeFirst() }
-            feed.receipt(have)
+            // As watch/src/common/map.js does it: the oldest goes, but never one that is on the glass.
+            if have.count > 36, let i = have.firstIndex(where: { !hung.contains($0) }) { have.remove(at: i) }
         }
     }
     var shown: [String: WireValue]?
     if let set = feed.show(rider, route: mapRoute, now: now) {
         note(second, wire.message(.map, set))
         if case .table(let pos)? = set["pos"] { shown = set.merging(pos) { $1 } }
+        if case .list(let cells)? = set["cells"] {
+            hung = Set(cells.compactMap { if case .list(let cell) = $0, case .text(let id) = cell[0] { return id } else { return nil } })
+        }
         switches += 1
     }
     if let pos = feed.pos(rider, route: mapRoute) { note(second, wire.message(.map, pos)); shown = pos.merging(shown ?? [:]) { $1 } }
@@ -112,14 +126,13 @@ while meters <= to {
     if let update = wire.update(face.fields(look, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom
-    frame["turn"] = plan.frame.turn
     frame["meters"] = meters
     frame["cells"] = frame["cells"] ?? NSNull()
     frames.append(frame)
     second += 1
     meters += speed
 }
-print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, at most \(naming) ms for the names")
+print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
 try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
 let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
 try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

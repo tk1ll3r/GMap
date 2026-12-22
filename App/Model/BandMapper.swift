@@ -18,8 +18,12 @@ final class BandMapper {
     private var feed = MapFeed()
     private var route: MapRoute?
     private var rider: MapRider?
+    /// Where a finger on the Band has pulled the map to.
+    private var looking: (spot: MapSpot, at: Date)?
     private var isOpen = false
     private var painting = false
+    private var openedAt = Date()
+    private var notedAt = Date.distantPast
 
     /// Tiles in memory, and when others could not be had.
     private var tiles: [VectorTile.Place: VectorTile] = [:]
@@ -52,6 +56,7 @@ final class BandMapper {
         fetching?.cancel()
         isOpen = false
         rider = nil
+        looking = nil
         route = nil
         tiles = [:]
         names = [:]
@@ -66,16 +71,23 @@ final class BandMapper {
     /// The page is there and has these pictures.
     func opened(_ have: [String]) {
         isOpen = true
+        looking = nil
+        openedAt = Date()
+        notedAt = openedAt
         Journal.add(.band, "Bắt đầu gửi bản đồ, vòng đang giữ \(have.count) ảnh\(rider == nil ? ", chưa có vị trí" : "")")
         feed.restart(have: have)
         replan()
     }
     func closed() { isOpen = false }
-    func receipt(_ have: [String]) {
-        feed.receipt(have)
-        Journal.add(.band, "Vòng báo đang giữ \(have.count) ảnh bản đồ")
-        show()
-        pump()
+    func receipt(_ word: RideWire.Receipt) {
+        feed.receipt(word.have)
+        looking = feed.spot(word.look).map { ($0, Date()) }
+        if notedAt.timeIntervalSinceNow < -10 {
+            notedAt = Date()
+            Journal.add(.band, "Bản đồ trên vòng: \(word.have.count) ảnh, đã nhận \(word.load) KB trong \(Int(-openedAt.timeIntervalSinceNow)) s, "
+                + "mỗi bước \(word.ms) ms, xoay hết \(word.hang) ms\(looking == nil ? "" : ", đang kéo bằng tay")")
+        }
+        replan()
     }
     func move(_ rider: MapRider) {
         self.rider = rider
@@ -113,7 +125,9 @@ final class BandMapper {
 
     private func replan() {
         guard isOpen, let rider else { return }
-        let plan = planner.plan(rider, route: route, now: Date())
+        // The page lets go by itself after 13 s and says so; that word may get lost.
+        if let looking, looking.at.timeIntervalSinceNow < -15 { self.looking = nil }
+        let plan = planner.plan(rider, route: route, looking: looking?.spot)
         let places = Set((plan.now + plan.soon).flatMap(\.tiles))
         if tiles.count > 16 { tiles = tiles.filter { places.contains($0.key) } }
         places.forEach(load)

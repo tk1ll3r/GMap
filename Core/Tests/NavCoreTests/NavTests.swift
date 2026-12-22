@@ -49,6 +49,31 @@ final class NavTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(now.count, r.maneuvers.count - 4)
         XCTAssertTrue(now[0].hasPrefix("Rẽ trái vào Lê Thánh Tôn"), now[0])
     }
+    func testTrialRideGoesDownTheRouteAndArrives() throws {
+        let r = try route(), t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var guide = Guide(r), trial = TrialRide(r), last = -1.0, seconds = 0.0
+        while seconds < r.length / TrialRide.speed + 5 {
+            switch guide.update(trial.fix(t0 + seconds)).0 {
+            case .onRoute(let p):
+                XCTAssertEqual(p.along, seconds * TrialRide.speed, accuracy: 30)
+                XCTAssertGreaterThanOrEqual(p.along, last)
+                last = p.along
+            case .arrived:
+                XCTAssertGreaterThan(last, r.length - 60)
+                return
+            case let state: XCTFail("\(state) after \(seconds) s")
+            }
+            XCTAssertFalse(guide.wrongWay)
+            seconds += 1
+        }
+        XCTFail("never arrives")
+    }
+    func testTrialRideWaitsForAnAppThatHasSlept() throws {
+        let r = try route(), t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var trial = TrialRide(r)
+        let a = trial.fix(t0).coord, b = trial.fix(t0 + 600).coord
+        XCTAssertLessThan(Geo.distance(a, b), 20)
+    }
     func testOffRouteNeedsSeveralFixes() throws {
         let r = try route()
         var guide = Guide(r)

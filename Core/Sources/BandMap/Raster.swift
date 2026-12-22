@@ -135,16 +135,17 @@ struct Raster {
         }
     }
 
-    /// Lays everything gathered so far down in one colour.
-    mutating func paint(_ color: SIMD3<Float>, opacity: Float = 1) {
+    /// Lays everything gathered so far down in one colour. Edges come out in one shade between the two colours:
+    /// the eye sees no more of them on this glass, and every further shade makes the picture larger.
+    mutating func paint(_ color: SIMD3<Float>, shades: Float = 2) {
         guard hasArea || hasLines else { return }
         for row in 0..<side {
             var sum: Float = 0
             for column in 0..<side {
                 let i = row * side + column
                 if hasArea { sum += area[row * (side + 2) + column] }
-                let c = max(min(abs(sum), 1), cover[i]) * opacity
-                if c > 0.004 { pixels[i] += (color - pixels[i]) * c }
+                let c = (max(min(abs(sum), 1), cover[i]) * shades).rounded() / shades
+                if c > 0 { pixels[i] += (color - pixels[i]) * c }
             }
         }
         if hasArea { for i in area.indices { area[i] = 0 } }

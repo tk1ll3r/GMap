@@ -14,14 +14,17 @@ public struct BandLook: Codable, Equatable, Sendable {
     }
     public enum Zoom: String, Codable, CaseIterable, Sendable {
         case wide, standard, close
-        var offset: Int { switch self { case .wide: return -5; case .standard: return 0; case .close: return 5 } }
+        /// Tenths of a zoom level, at town speed.
+        var near: Int { switch self { case .wide: return 160; case .standard: return 166; case .close: return 172 } }
     }
+    /// The colours of the map under the route.
+    public enum Paper: String, Codable, CaseIterable, Sendable { case dark, light, plain }
     public enum Mark: String, Codable, CaseIterable, Sendable { case arrow, bike, car, dot }
     public enum Paint: String, Codable, CaseIterable, Sendable {
         case blue, green, purple, orange, white, yellow
         public var hex: UInt32 {
             switch self {
-            case .blue: return 0x2f8bff
+            case .blue: return 0x1e73e8
             case .green: return 0x21c063
             case .purple: return 0xa862ff
             case .orange: return 0xff8a1f
@@ -42,8 +45,9 @@ public struct BandLook: Codable, Equatable, Sendable {
     public var canWrite: Bool { sharpness.side >= 192 }
     public var sharpness = Sharpness.sharp
     public var zoom = Zoom.standard
-    /// Further out when fast or when the turn is far.
+    /// Further out when fast.
     public var autoZoom = true
+    public var paper = Paper.dark
     public var mark = Mark.arrow
     public var route = Paint.blue
     public var arrow = Paint.white
@@ -80,7 +84,7 @@ public struct BandLook: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) { if let v = try? c.decode(T.self, forKey: key) { value = v } }
         read(.shown, &shown); read(.map, &map); read(.names, &names); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
-        read(.mark, &mark); read(.route, &route); read(.arrow, &arrow); read(.scroll, &scroll)
+        read(.paper, &paper); read(.mark, &mark); read(.route, &route); read(.arrow, &arrow); read(.scroll, &scroll)
         read(.buzz, &buzz); read(.before, &before); read(.at, &at); read(.beforePulses, &beforePulses)
         read(.leftPulses, &leftPulses); read(.rightPulses, &rightPulses); read(.speeding, &speeding); read(.margin, &margin)
         read(.cameras, &cameras); read(.cameraMeters, &cameraMeters); read(.saving, &saving); read(.wake, &wake)

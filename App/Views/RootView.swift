@@ -71,6 +71,8 @@ struct RootView: View {
             Button("Thôi", role: .cancel) { model.forgetResume() }
         } message: { Text("Chuyến tới \(model.resumable?.destination.name ?? "") bị ngắt giữa chừng.") }
         .onChange(of: model.searchFor) { if $0 != nil { sheet = .search } }
+        // A trial may start from the page of the Band.
+        .onChange(of: model.isTrial) { if $0 { sheet = nil } }
     }
 
     @ViewBuilder private var top: some View {
@@ -270,6 +272,7 @@ struct RouteCard: View {
                     Label("Bắt đầu", systemImage: "location.north.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                Button { model.tryRide() } label: { Label("Chạy thử 30 km/h, không cần di chuyển", systemImage: "play.circle").font(.subheadline) }
                 RouteDownload(name: trip.destination.name, route: route).id(route.length)
             }
         }

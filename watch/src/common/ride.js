@@ -1,7 +1,7 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 2
+export const VERSION = 3
 
 export function blank() {
   return {
@@ -57,6 +57,9 @@ export function apply(message, ride) {
       }
     case 'ARRIVED':
       return { set: { phase: 'end', title: 'Đã đến nơi', text: p.text || '' }, buzz: { long: true, times: 2 }, quit: 8000 }
+    // Pictures use up memory that only closing the page gives back. The phone opens it again at once.
+    case 'RESTART':
+      return { quit: 20 }
     case 'SESSION_ENDED':
       return { set: { phase: 'end', title: 'Đã dừng', text: '' }, quit: 1500 }
     default:

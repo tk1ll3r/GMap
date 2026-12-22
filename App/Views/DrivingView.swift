@@ -43,6 +43,7 @@ struct DrivingTop: View {
                 Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1).opacity(0.85)
             }
             if let problem = model.problem, !model.rerouting { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+            if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
         }
         .foregroundStyle(.white)
         .padding(16)
@@ -130,7 +131,7 @@ struct DrivingBottom: View {
                 }
                 HStack(spacing: 12) {
                     button(settings.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", settings.voice ? "Tắt tiếng" : "Bật tiếng") { settings.voice.toggle() }
-                    button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true }
+                    if !model.isTrial { button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true } }
                     if model.isDriving { button("plus.circle.fill", "Thêm điểm dừng") { adding = true } }
                     Button(role: .destructive) { stopping = true } label: { Text("Kết thúc").bold().frame(maxWidth: .infinity).padding(.vertical, 6) }
                         .buttonStyle(.borderedProminent).tint(.red)

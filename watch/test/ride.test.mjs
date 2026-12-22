@@ -82,6 +82,7 @@ test('pulses do not run into each other', () => {
   assert.deepEqual(pulses({ long: true, times: 2 }), [[0, 'long'], [900, 'long']])
 })
 test('the end of a ride closes the app', () => {
+  assert.ok(say('RESTART').quit < 100)
   assert.equal(say('ARRIVED', { text: 'Chợ Bến Thành' }).quit, 8000)
   assert.equal(say('SESSION_ENDED').set.phase, 'end')
 })

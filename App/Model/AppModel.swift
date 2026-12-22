@@ -68,6 +68,12 @@ final class AppModel: ObservableObject {
     private var savedAt = Date.distantPast
     /// Drive off as soon as the route is there: going on with a ride, or starting far from the previewed start.
     private var startWhenFound = false
+    /// The ride is only being tried out: `trial` says where the rider is, not the GPS.
+    @Published private(set) var isTrial = false
+    private var trial: TrialRide?
+    private var trialClock: Timer?
+    /// Where the rider really is meanwhile.
+    private var parked: Fix?
     private var links: Set<AnyCancellable> = []
 
     var route: Route? { routes.indices.contains(chosen) ? routes[chosen] : nil }
@@ -84,12 +90,16 @@ final class AppModel: ObservableObject {
     init() {
         let file = Bundle.main.url(forResource: "places", withExtension: "json")
         places = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? PlaceStore(json: $0) } ?? PlaceStore([])
-        location.onFix = { [weak self] in self?.received($0) }
+        location.onFix = { [weak self] in
+            guard let self else { return }
+            self.locationDenied = false
+            if self.isTrial { self.parked = $0 } else { self.received($0) }
+        }
         location.onDenied = { [weak self] in
             self?.locationDenied = true
             self?.loading = false
         }
-        location.onSilence = { [weak self] in self?.lostSignal() }
+        location.onSilence = { [weak self] in if self?.isTrial == false { self?.lostSignal() } }
         location.onHeading = { [weak self] in self?.compass = $0 }
         library.$cameras.sink { [weak self] mine in
             guard let self else { return }
@@ -261,21 +271,50 @@ final class AppModel: ObservableObject {
                 return findRoutes(trip)
             }
         }
-        startWhenFound = false
         library.visited(trip.destination)
-        toldStops = 0
+        Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
+        setOff(trip, route)
+        if let fix { drive(fix, trip) }
+    }
+    private func setOff(_ trip: Trip, _ route: Route) {
+        startWhenFound = false
         clock = RerouteClock()
         begin(route)
         stage = .driving(trip)
         following = true
         savedAt = .distantPast
         rideStarted()
-        Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
         activity.start(trip.destination.name, activityState(nil))
         band.startRide(to: trip.destination.name, route)
         say(route.maneuvers[0].text, urgent: false)
-        if let fix { drive(fix, trip) }
     }
+
+    /// The chosen route at 30 km/h, without moving: phone and Band do what they will do on the road.
+    func tryRide() {
+        guard case .choosing(let trip) = stage, let route else { return }
+        startTrial(Trip(to: trip.destination, stops: trip.stops), route)
+    }
+    /// The same on a route through District 3 that comes with the app.
+    func trySample() {
+        guard !isRiding, let route = BandSample.route, let end = route.points.last else { return }
+        cancelSearch()
+        routes = [route]
+        chosen = 0
+        loadSpeeds()
+        startTrial(Trip(to: SavedPlace(name: "Tuyến mẫu ở Quận 3", address: "", coord: end)), route)
+    }
+    private func startTrial(_ trip: Trip, _ route: Route) {
+        Journal.add(.route, "Chạy thử, \(Int(route.length)) m")
+        parked = fix
+        isTrial = true
+        trial = TrialRide(route)
+        setOff(trip, route)
+        let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.stepTrial() } }
+        RunLoop.main.add(clock, forMode: .common)
+        trialClock = clock
+        stepTrial()
+    }
+    private func stepTrial() { if let next = trial?.fix(Date()) { received(next) } }
     /// Riding without a route.
     func startRoaming() {
         guard stage == .browse else { return }
@@ -336,9 +375,10 @@ final class AppModel: ObservableObject {
         last.arrived = true
         activity.arrive(last)
         band.arrive(trip.destination.name)
+        let end = isTrial ? "Chạy thử xong." : "Đã đến \(trip.destination.name)."
         finish()
         say("Bạn đã đến nơi", urgent: true)
-        message = "Đã đến \(trip.destination.name)."
+        message = end
     }
     private func finish() {
         work?.cancel()
@@ -358,7 +398,13 @@ final class AppModel: ObservableObject {
         stage = .browse
         following = true
         cameraWatch = CameraWatch()
-        ResumeStore.clear()
+        if isTrial {
+            trialClock?.invalidate()
+            trialClock = nil
+            trial = nil
+            isTrial = false
+            fix = parked
+        } else { ResumeStore.clear() }
         location.setDriving(false)
         UIApplication.shared.isIdleTimerDisabled = offline.download != nil
         PhoneNotices.clear()
@@ -372,7 +418,6 @@ final class AppModel: ObservableObject {
     private func received(_ fix: Fix) {
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
-        locationDenied = false
         switch stage {
         case .driving(let trip): drive(fix, trip)
         case .roaming: roam(fix)
@@ -399,7 +444,7 @@ final class AppModel: ObservableObject {
         guard var guide else { return }
         let (state, prompt) = guide.update(fix)
         self.guide = guide
-        if Date().timeIntervalSince(savedAt) >= RideResume.interval {
+        if !isTrial, Date().timeIntervalSince(savedAt) >= RideResume.interval {
             savedAt = Date()
             ResumeStore.save(RideResume(trip: trip.rest(after: guide.stopsPassed), savedAt: savedAt))
         }
@@ -514,6 +559,7 @@ final class AppModel: ObservableObject {
                 routes = [route]
                 chosen = 0
                 stage = .driving(rest)
+                if isTrial { trial = TrialRide(route) }
                 begin(route)
                 band.newRoute(route)
                 loadSpeeds()

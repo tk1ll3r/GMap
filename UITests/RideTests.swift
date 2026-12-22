@@ -227,6 +227,24 @@ final class RideTests: XCTestCase {
         shot("38 thêm vùng")
     }
 
+    /// At 30 km/h without moving: along the chosen route, then along the one that comes with the app.
+    func testATrialRide() {
+        launch()
+        find("Dinh Độc Lập", "Dinh Độc Lập")
+        tap(app.buttons["Chỉ đường"], "directions")
+        tap(app.buttons["Chạy thử 30 km/h, không cần di chuyển"], "trial", wait: 30)
+        XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the trial does not start")
+        Thread.sleep(forTimeInterval: 14)
+        shot("15 chạy thử")
+        end()
+        tap(app.buttons["Kết nối vòng tay"], "band")
+        tap(app.buttons["Chạy thử 30 km/h"], "sample trial")
+        XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the sample trial does not start")
+        Thread.sleep(forTimeInterval: 10)
+        shot("16 chạy thử tuyến mẫu")
+        end()
+    }
+
     func testRoaming() throws {
         launch()
         tap(app.buttons["Chạy không có tuyến"], "roaming")

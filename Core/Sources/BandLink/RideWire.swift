@@ -21,18 +21,33 @@ public struct RideWire: Sendable {
     public enum Kind: String, Sendable {
         case helloAck = "HELLO_ACK", ping = "PING", started = "SESSION_STARTED", update = "NAVIGATION_UPDATE"
         case alert = "ALERT", arrived = "ARRIVED", ended = "SESSION_ENDED", settings = "SETTINGS_UPDATE", map = "MAP_TILE"
+        /// The page closes; the phone opens it again.
+        case restart = "RESTART"
+    }
+    /// What the page says about its map.
+    public struct Receipt: Equatable, Sendable {
+        /// The pictures it has.
+        public var have: [String] = []
+        /// Where a finger has pulled the map to: frame, x, y and direction. Empty while the map follows the ride.
+        public var look: [Int] = []
+        /// Milliseconds from one move to the next, and for turning all the pictures.
+        public var ms = 0, hang = 0
+        /// Thousands of characters of pictures the page has taken in since it was opened.
+        public var load = 0
+        public init(have: [String] = [], look: [Int] = [], ms: Int = 0, hang: Int = 0, load: Int = 0) {
+            self.have = have; self.look = look; self.ms = ms; self.hang = hang; self.load = load
+        }
     }
     /// What the page says.
     public enum Word: Equatable, Sendable {
         /// The page has just opened. It knows nothing of the ride, but may still have map pictures.
-        case hello(version: Int, have: [String])
+        case hello(version: Int, Receipt)
         case pong
         /// The page is closing or the glass has gone dark.
         case bye
         /// A button on the Band: "stop".
         case command(String)
-        /// The map pictures the page has.
-        case receipt([String])
+        case receipt(Receipt)
     }
 
     private var number = 0
@@ -61,13 +76,17 @@ public struct RideWire: Sendable {
         guard let m = open(bytes, depth: 0), let type = m["t"] as? String else { return nil }
         let p = m["p"] as? [String: Any] ?? [:]
         switch type {
-        case "HELLO": return .hello(version: p["v"] as? Int ?? 0, have: p["have"] as? [String] ?? [])
+        case "HELLO": return .hello(version: p["v"] as? Int ?? 0, receipt(p))
         case "PONG": return .pong
         case "BYE": return .bye
         case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
-        case "RASTER_RECEIPT": return .receipt(p["have"] as? [String] ?? [])
+        case "RASTER_RECEIPT": return .receipt(receipt(p))
         default: return nil
         }
+    }
+    private static func receipt(_ p: [String: Any]) -> Receipt {
+        func number(_ key: String) -> Int { p[key] as? Int ?? 0 }
+        return Receipt(have: p["have"] as? [String] ?? [], look: p["look"] as? [Int] ?? [], ms: number("ms"), hang: number("hang"), load: number("load"))
     }
     /// The Band may hand over the object itself, the object as text, or either inside `data`.
     private static func open(_ bytes: Bytes, depth: Int) -> [String: Any]? {

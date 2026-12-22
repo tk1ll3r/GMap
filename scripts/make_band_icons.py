@@ -82,7 +82,7 @@ def straight(name):
 
 
 class Pen:
-    """Draws on a mark in units of the finished 48 x 48 picture, heading up."""
+    """Draws on a mark in units of the finished 52 x 52 picture, heading up."""
     def __init__(self, image):
         self.image = image
 
@@ -100,43 +100,45 @@ class Pen:
         self.box(x - r, y - r, 2 * r, 2 * r, r, fill)
 
 
-DEEP = (6, 38, 77, 255)
+LIGHT, BLUE, DEEP = (89, 159, 240, 255), (30, 115, 232, 255), (24, 78, 150, 255)
+ORANGE, SKIN = (255, 138, 31, 255), (255, 212, 170, 255)
+
+
+def disc(pen):
+    pen.round(26, 26, 25.8, (0, 0, 0, 60))
+    pen.round(26, 26, 25, WHITE)
 
 
 def arrow_mark(pen):
-    for grow, colour in ((4.5, DEEP), (0, WHITE)):
-        tip, wing, notch = 6 - grow * 1.1, 14.5 + grow, 33 + grow
-        pen.shape([(24, tip), (24 + wing, 41 + grow * 0.7), (24, notch), (24 - wing, 41 + grow * 0.7)], colour)
+    disc(pen)
+    pen.shape([(26, 11), (13.5, 40), (26, 34.5)], LIGHT)
+    pen.shape([(26, 11), (38.5, 40), (26, 34.5)], BLUE)
 
 
 def bike_mark(pen):
     """A rider on a motorbike, seen from above."""
-    for g, body, person in ((2.6, DEEP, DEEP), (0, WHITE, (255, 138, 31, 255))):
-        pen.box(21.4 - g, 3 - g, 5.2 + 2 * g, 42 + 2 * g, 2.6 + g, body)
-        pen.box(12 - g, 12 - g, 24 + 2 * g, 3.6 + 2 * g, 1.8 + g, body)
-        pen.box(19 - g, 30 - g, 10 + 2 * g, 12 + 2 * g, 4 + g, body)
-        pen.box(13.5 - g, 19.5 - g, 21 + 2 * g, 9 + 2 * g, 4.5 + g, person)
-    pen.round(24, 23, 5.4, DEEP)
-    pen.round(24, 23, 4, (255, 212, 170, 255))
+    disc(pen)
+    pen.box(23.4, 7, 5.2, 38, 2.6, DEEP)
+    pen.box(15, 14.5, 22, 3.2, 1.6, DEEP)
+    pen.box(21, 32, 10, 11, 4, BLUE)
+    pen.box(16, 21.5, 20, 9, 4.5, ORANGE)
+    pen.round(26, 25, 5.2, DEEP)
+    pen.round(26, 25, 3.6, SKIN)
 
 
 def car_mark(pen):
-    for g, body in ((2.6, DEEP), (0, WHITE)):
-        pen.box(13 - g, 3 - g, 22 + 2 * g, 42 + 2 * g, 7 + g, body)
-        pen.box(10.5 - g, 14 - g, 27 + 2 * g, 3 + 2 * g, 1.5 + g, body)
-    glass = (30, 70, 120, 255)
-    pen.shape([(16, 18), (32, 18), (30, 24), (18, 24)], glass)
-    pen.shape([(18, 35), (30, 35), (32, 40), (16, 40)], glass)
-    pen.box(14.5, 4.5, 5, 3, 1.4, (255, 213, 46, 255))
-    pen.box(28.5, 4.5, 5, 3, 1.4, (255, 213, 46, 255))
+    disc(pen)
+    pen.box(16.5, 8, 19, 36, 6, BLUE)
+    pen.box(14.5, 17, 23, 2.8, 1.4, BLUE)
+    pen.shape([(19, 20), (33, 20), (31, 25), (21, 25)], WHITE)
+    pen.shape([(21, 35), (31, 35), (33, 39), (19, 39)], WHITE)
 
 
 def dot_mark(pen):
-    pen.shape([(24, 0.5), (35, 17), (13, 17)], DEEP)
-    pen.shape([(24, 4.5), (31.5, 16), (16.5, 16)], WHITE)
-    pen.round(24, 26, 14.5, DEEP)
-    pen.round(24, 26, 12.5, WHITE)
-    pen.round(24, 26, 8.5, (47, 139, 255, 255))
+    pen.shape([(26, 1), (38, 17), (14, 17)], WHITE)
+    pen.shape([(26, 5.5), (33.5, 16), (18.5, 16)], BLUE)
+    pen.round(26, 28, 16, WHITE)
+    pen.round(26, 28, 11.5, BLUE)
 
 
 def main():
@@ -182,16 +184,13 @@ def main():
         icon.dot((50, 36), 11, (0, 0, 0, 255))
         icon.save(name)
 
-    # The rider on the map. One picture for every 15 degrees: rotating on the Band turns around a corner
-    # and depends on the firmware.
+    # The rider on the map.
     shutil.rmtree(os.path.join(OUT, "mark"), ignore_errors=True)
     os.makedirs(os.path.join(OUT, "mark"))
     for name, draw in (("arrow", arrow_mark), ("bike", bike_mark), ("car", car_mark), ("dot", dot_mark)):
-        mark = Image.new("RGBA", (48 * FINE, 48 * FINE), (0, 0, 0, 0))
+        mark = Image.new("RGBA", (52 * FINE, 52 * FINE), (0, 0, 0, 0))
         draw(Pen(mark))
-        for angle in range(0, 360, 15):
-            turned = mark.rotate(-angle, resample=Image.BICUBIC).resize((48, 48), Image.LANCZOS)
-            turned.quantize(24, method=Image.Quantize.FASTOCTREE).save(os.path.join(OUT, "mark", f"{name}-{angle}.png"), optimize=True)
+        mark.resize((52, 52), Image.LANCZOS).save(os.path.join(OUT, "mark", name + ".png"), optimize=True)
 
     subprocess.run([sys.executable, os.path.join(HERE, "make_icon.py"), "192", os.path.join(OUT, "logo.png"), "round"], check=True)
 

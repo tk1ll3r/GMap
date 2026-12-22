@@ -1,6 +1,6 @@
 #!/bin/sh
 # Show the Band app on a virtual Band: scripts/band-demo.sh script.js picture.png ["seconds seconds..."]
-# script.js exports `script`, a list of [ms, message]. Needs the running container `band10` (see watch/README.md).
+# script.js exports `script`, a list of [ms, message]. Needs the running container `band10`: scripts/band-emu.sh.
 set -e
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
@@ -22,15 +22,22 @@ await() {
 await 'Startup home app'
 docker cp -q "$work/demo.rpk" band10:/tmp/demo.rpk
 emu push /tmp/demo.rpk /data/quickapp/demo.rpk > /dev/null
+# Pictures of the last demo have the same names; the page would tidy them away while this one writes them.
+emu shell rm -r /data/cache/vn.duongdi.app/map > /dev/null 2>&1 || true
 emu shell pm install /data/quickapp/demo.rpk | grep -v '^$' | tail -1
 sleep 0.5
 emu shell am start vn.duongdi.app > /dev/null
 await 'to phone: {"t":"HELLO"'
-# A picture after each of the given waits: out.png, out-2.png... "tap:X,Y" touches the glass instead.
+# A picture after each of the given waits: out.png, out-2.png... "tap:X,Y" touches the glass instead,
+# "down:X,Y" puts a finger on it or moves it there, and "up:X,Y" takes it off.
 i=1
 for step in ${3:-1}; do
   case "$step" in
-    tap:*) at="${step#tap:}"; emu emu event mouse "${at%,*}" "${at#*,}" 0 1 > /dev/null; sleep 0.1; emu emu event mouse "${at%,*}" "${at#*,}" 0 0 > /dev/null; continue ;;
+    tap:*|down:*|up:*)
+      at="${step#*:}"
+      [ "${step%%:*}" = up ] || emu emu event mouse "${at%,*}" "${at#*,}" 0 1 > /dev/null
+      [ "${step%%:*}" = down ] || { sleep 0.1; emu emu event mouse "${at%,*}" "${at#*,}" 0 0 > /dev/null; }
+      continue ;;
   esac
   sleep "$step"
   emu emu screenrecord screenshot "/tmp/shot$i.png" > /dev/null

@@ -43,7 +43,7 @@ final class PageTests: XCTestCase {
         var page = BandPage()
         _ = page.start(t0)
         page.heard(t0 + 1)
-        page.left()
+        page.left(t0 + 1)
         XCTAssertTrue(steps(&page, from: 2, to: 100).isEmpty)
         XCTAssertEqual(page.needed(t0 + 101), .launch)
         XCTAssertNil(page.needed(t0 + 102))
@@ -60,6 +60,41 @@ final class PageTests: XCTestCase {
         page.heard(t0)
         XCTAssertEqual(page.start(t0 + 60), .launch)
         XCTAssertFalse(page.isOpen)
+    }
+    func testFullPageClosesAndComesBack() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        page.close(t0 + 10)
+        XCTAssertTrue(page.isClosing)
+        XCTAssertFalse(page.isOpen)
+        // Something it said before it closed.
+        page.heard(t0 + 10.1)
+        XCTAssertFalse(page.isOpen)
+        page.left(t0 + 10.2)
+        XCTAssertNil(page.needed(t0 + 10.5))
+        XCTAssertNil(page.tick(t0 + 11))
+        XCTAssertEqual(page.tick(t0 + 12), .launch)
+        XCTAssertNil(page.tick(t0 + 13))
+        page.heard(t0 + 13)
+        XCTAssertTrue(page.isOpen)
+        // Without a goodbye it takes a little longer.
+        page.close(t0 + 20)
+        XCTAssertEqual(steps(&page, from: 21, to: 26).map(\.0), [24])
+        // Outside a ride nobody opens it again.
+        page.stop()
+        page.close(t0 + 30)
+        XCTAssertFalse(page.isClosing)
+    }
+    func testWhenThePageIsFull() {
+        func full(_ kilo: Int, _ speed: Double = 9, _ toNext: Double? = 200) -> Bool { BandPage.isFull(kilo, speed: speed, toNext: toNext) }
+        XCTAssertFalse(full(800, 0, nil))
+        XCTAssertTrue(full(900, 0, 50))
+        XCTAssertFalse(full(1100, 9, 2000))
+        XCTAssertTrue(full(1200, 9, 301))
+        XCTAssertTrue(full(1200, 9, nil))
+        XCTAssertFalse(full(1400, 9, 300))
+        XCTAssertTrue(full(1500, 9, 10))
     }
     func testNothingHappensOutsideARide() {
         var page = BandPage()
@@ -86,11 +121,13 @@ final class PageTests: XCTestCase {
     }
     func testReadsThePage() {
         func read(_ s: String) -> RideWire.Word? { RideWire.read(Bytes(s.utf8)) }
-        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3, have: []))
-        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3,"have":["a"]}}"#), .hello(version: 3, have: ["a"]))
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3, .init()))
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3,"have":["a"],"load":812}}"#), .hello(version: 3, .init(have: ["a"], load: 812)))
         XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
-        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(["1", "2"]))
+        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(.init(have: ["1", "2"])))
+        XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1"],"look":[3,-20,140,355],"ms":104,"hang":7,"load":40}}"#),
+                       .receipt(.init(have: ["1"], look: [3, -20, 140, 355], ms: 104, hang: 7, load: 40)))
         // Some versions wrap the message, or send it as text.
         XCTAssertEqual(read(#"{"data":{"t":"PONG"}}"#), .pong)
         XCTAssertEqual(read(#"{"data":"{\"t\":\"PONG\"}"}"#), .pong)
