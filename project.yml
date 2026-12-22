@@ -39,7 +39,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Đường Đi
+        CFBundleDisplayName: GNavi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: vi
@@ -51,8 +51,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UIAppFonts: [bold.ttf, text.ttf]
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: Đường Đi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
-        NSBluetoothAlwaysUsageDescription: Đường Đi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
+        NSLocationWhenInUseUsageDescription: GNavi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
+        NSBluetoothAlwaysUsageDescription: GNavi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
         NSLocationTemporaryUsageDescriptionDictionary:
           PreciseNavigation: Chỉ đường từng chỗ rẽ cần vị trí chính xác.
         NSSupportsLiveActivities: true
@@ -74,7 +74,7 @@ targets:
     info:
       path: LiveActivity/Info.plist
       properties:
-        CFBundleDisplayName: Đường Đi
+        CFBundleDisplayName: GNavi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: vi
@@ -92,7 +92,7 @@ targets:
     info:
       path: ShareExtension/Info.plist
       properties:
-        CFBundleDisplayName: Đường Đi
+        CFBundleDisplayName: GNavi
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: vi
@@ -127,8 +127,8 @@ targets:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: "2"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 schemes:

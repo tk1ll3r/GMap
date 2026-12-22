@@ -1,7 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// The share button of another map app: hands the link over to Đường Đi, which reads it.
+/// The share button of another map app: hands the link over to GNavi, which reads it.
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     private let label = UILabel()
@@ -13,7 +13,7 @@ final class ShareViewController: UIViewController {
         let symbol = UIImageView(image: UIImage(systemName: "location.north.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 56)))
         symbol.tintColor = .systemGreen
         symbol.contentMode = .center
-        label.text = "Đang mở Đường Đi…"
+        label.text = "Đang mở GNavi…"
         label.font = .preferredFont(forTextStyle: .headline)
         label.adjustsFontForContentSizeCategory = true
         label.textAlignment = .center
@@ -45,7 +45,7 @@ final class ShareViewController: UIViewController {
         guard !text.isEmpty, let url = link.url else { return await finish("Không thấy địa điểm hay liên kết bản đồ trong nội dung này.") }
         if await open(url) { return await finish(nil) }
         UIPasteboard.general.string = text
-        await finish("Đã chép địa điểm. Mở Đường Đi, chạm ô tìm kiếm rồi dán vào.")
+        await finish("Đã chép địa điểm. Mở GNavi, chạm ô tìm kiếm rồi dán vào.")
     }
     /// Shows `problem` long enough to be read, then goes back to the other app.
     private func finish(_ problem: String?) async {

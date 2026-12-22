@@ -18,7 +18,7 @@ final class BandManager: ObservableObject {
             case .keyRejected: return "Khoá không khớp với vòng này. Mở Mi Fitness cho đồng bộ xong rồi chọn lại thư mục."
             case .noAnswer: return "Vòng không trả lời. Vuốt đóng hẳn Mi Fitness rồi thử lại."
             case .radio(.bluetoothOff): return "Bluetooth đang tắt"
-            case .radio(.bluetoothDenied): return "Hãy cho phép Đường Đi dùng Bluetooth trong Cài đặt"
+            case .radio(.bluetoothDenied): return "Hãy cho phép GNavi dùng Bluetooth trong Cài đặt"
             case .radio(.notFound): return "Không thấy vòng. Đưa vòng lại gần iPhone rồi thử lại."
             case .radio(.unsupported): return "Vòng này dùng cách nói chuyện khác, chưa hỗ trợ"
             case .radio(.busy): return "Vòng đang bận với ứng dụng khác. Vuốt đóng hẳn Mi Fitness rồi thử lại."
@@ -31,7 +31,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 1
+    static let watchVersion = 2
 
     @Published private(set) var state = State.off
     @Published private(set) var battery: Int?
@@ -274,7 +274,7 @@ final class BandManager: ObservableObject {
         case .model(let name): model = name
         case .apps(let apps):
             installedVersion = apps.first { $0.package == Self.package }?.version
-            Journal.add(.band, "\(apps.count) ứng dụng trên vòng, Đường Đi bản \(installedVersion.map(String.init) ?? "chưa cài")")
+            Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
             openPage()
         case .appOpened(let package): if package == Self.package { page.heard(Date()) }
         case .appMessage(let package, let bytes):
@@ -289,7 +289,7 @@ final class BandManager: ObservableObject {
             let seconds = Date().timeIntervalSince(installStarted)
             Journal.add(.band, "Cài xong sau \(Int(seconds)) s, đã gửi \(radio.sent) byte")
             installing = nil
-            notice = "Đã cài Đường Đi lên vòng."
+            notice = "Đã cài GNavi lên vòng."
             release(.install)
         case .installFailed(let reason):
             Journal.add(.band, "Cài hỏng: \(reason)")
@@ -483,7 +483,7 @@ final class BandManager: ObservableObject {
         f.dateFormat = "yyyyMMdd'T'HHmmss"
         // One id: each notice replaces the last instead of piling up on the Band.
         session?.dismiss(id: 7001, package: Self.package)
-        session?.notify(id: 7001, title: title, body: body, appName: "Đường Đi", package: Self.package, timestamp: f.string(from: Date()))
+        session?.notify(id: 7001, title: title, body: body, appName: "GNavi", package: Self.package, timestamp: f.string(from: Date()))
     }
     func test() {
         guard state == .ready else { return }
@@ -492,7 +492,7 @@ final class BandManager: ObservableObject {
     }
     /// Left, right and the early one, a few seconds apart. Needs our page, so it is opened first.
     func tryBuzzes() {
-        guard state == .ready, installedVersion != nil else { notice = "Hãy cài app Đường Đi lên vòng trước."; return }
+        guard state == .ready, installedVersion != nil else { notice = "Hãy cài app GNavi lên vòng trước."; return }
         guard !riding else { return send(.alert, BandAlert.trial(.at, left: true).fields(look)) }
         guard trial.isEmpty else { return }
         trial = [.trial(.before, left: false), .trial(.at, left: true), .trial(.at, left: false)]
@@ -502,7 +502,7 @@ final class BandManager: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
                 guard let self, self.trial.count == 3 else { return }
                 self.trial = []
-                self.notice = "Vòng chưa trả lời. Mở Đường Đi trên vòng rồi thử lại."
+                self.notice = "Vòng chưa trả lời. Mở GNavi trên vòng rồi thử lại."
             }
         }
     }

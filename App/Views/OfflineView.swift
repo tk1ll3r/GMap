@@ -40,8 +40,8 @@ struct OfflineView: View {
                 if let problem = roads.problem { Text(problem).font(.footnote).foregroundStyle(.red) }
                 if roads.files.contains(where: { $0.roads != nil }) { Toggle("Luôn tìm đường trên máy", isOn: $settings.ownRoads) }
             } header: { Text("Tìm đường") } footer: {
-                Text("Khi mất mạng hoặc máy chủ không trả lời, Đường Đi tìm đường bằng các tệp này, tên dạng DuongDi-mien-nam-….tar. "
-                     + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục Đường Đi, hoặc chọn tệp đã có trong ứng dụng Tệp.")
+                Text("Khi mất mạng hoặc máy chủ không trả lời, GNavi tìm đường bằng các tệp này, tên dạng GNavi-mien-nam-….tar. "
+                     + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục GNavi, hoặc chọn tệp đã có trong ứng dụng Tệp.")
             }
         }
         .navigationTitle("Khi mất mạng").navigationBarTitleDisplayMode(.inline)

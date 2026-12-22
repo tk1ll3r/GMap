@@ -2,8 +2,8 @@
   <stack class="page">
     <div class="wait" if="{{phase === 'wait'}}">
       <image class="logo" src="/common/logo.png"></image>
-      <text class="head">Đường Đi</text>
-      <text class="soft">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở Đường Đi trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="head">GNavi</text>
+      <text class="soft">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở GNavi trên iPhone' : 'Đang chờ iPhone'}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 

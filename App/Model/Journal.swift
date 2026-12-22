@@ -48,9 +48,9 @@ enum Journal {
             let parts = [previous, current].compactMap { try? Data(contentsOf: $0) }
             guard !parts.isEmpty else { return nil }
             let info = Bundle.main.infoDictionary
-            let head = "Đường Đi \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
+            let head = "GNavi \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
                 + "iOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
-            let out = FileManager.default.temporaryDirectory.appendingPathComponent("duong-di-nhat-ky.txt")
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("gnavi-nhat-ky.txt")
             do { try (Data(head.utf8) + parts.reduce(Data(), +)).write(to: out) } catch { return nil }
             return out
         }

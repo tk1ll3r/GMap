@@ -47,7 +47,7 @@ final class RoadFiles: ObservableObject {
             try? url.setResourceValues(values)
             var roads: RoadData?, problem: String?
             do { roads = try RoadData.read(url) } catch RoadData.Problem.cutShort { problem = "Tệp chưa chép xong hoặc bị thiếu." } catch {
-                problem = "Đây không phải dữ liệu đường của Đường Đi."
+                problem = "Đây không phải dữ liệu đường của GNavi."
             }
             return File(url: url, bytes: facts?.fileSize ?? 0, changed: facts?.contentModificationDate ?? .distantPast, roads: roads, problem: problem)
         }

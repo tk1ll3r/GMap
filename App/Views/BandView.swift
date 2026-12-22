@@ -48,13 +48,13 @@ struct BandView: View {
             Section {
                 step(1, "Ghép vòng với Mi Fitness trên iPhone này, đợi đồng bộ xong.")
                 step(2, "Bấm nút dưới, chọn Trên iPhone, rồi chọn thư mục Mi Fitness.")
-                step(3, "Vuốt đóng hẳn Mi Fitness để vòng nối với Đường Đi.")
+                step(3, "Vuốt đóng hẳn Mi Fitness để vòng nối với GNavi.")
                 Button { picking = true } label: {
                     HStack { Text("Chọn thư mục Mi Fitness"); if reading { Spacer(); ProgressView() } }
                 }.disabled(reading)
                 if let problem { Text(problem).foregroundStyle(.red) }
             } header: { Text("Nối Xiaomi Smart Band") } footer: {
-                Text("Đường Đi chỉ đọc khoá ghép đôi trong thư mục đó. Khoá ở lại trên iPhone này.")
+                Text("GNavi chỉ đọc khoá ghép đôi trong thư mục đó. Khoá ở lại trên iPhone này.")
             }
             Section {
                 SecureField("Dán khoá 32 ký tự", text: $key)
@@ -85,7 +85,7 @@ struct BandView: View {
             if let battery = band.battery { LabeledContent("Pin", value: "\(battery)%") }
             if band.state == .ready { Button("Gửi thử một chỉ dẫn") { band.test() } }
             if let problem { Text(problem).foregroundStyle(.red) }
-        } footer: { Text("Đường Đi chỉ giữ kết nối khi đang mở trang này hoặc đang dẫn đường. Lúc khác vòng thuộc về Mi Fitness.") }
+        } footer: { Text("GNavi chỉ giữ kết nối khi đang mở trang này hoặc đang dẫn đường. Lúc khác vòng thuộc về Mi Fitness.") }
     }
     private var line: String {
         switch band.state {
@@ -102,7 +102,7 @@ struct BandView: View {
             if let p = band.installing {
                 ProgressView(value: p) { Text("Đang cài lên vòng… \(Int(p * 100))%") }
             } else if band.needsInstall {
-                Button(band.installedVersion == nil ? "Cài app Đường Đi lên vòng" : "Cập nhật app trên vòng") { band.install() }
+                Button(band.installedVersion == nil ? "Cài app GNavi lên vòng" : "Cập nhật app trên vòng") { band.install() }
             } else { Label("Đã cài trên vòng", systemImage: "checkmark.circle.fill") }
         } header: { Text("Màn hình dẫn đường") } footer: {
             Text("Khi bắt đầu đi, vòng tự mở app này và hiện chỗ rẽ, tốc độ, giờ đến. Khi chưa cài, vòng nhận từng lần báo rẽ như thông báo.")
@@ -115,7 +115,7 @@ struct BandView: View {
                 guard on else { settings.phoneNotices = false; return }
                 Task { if await PhoneNotices.allow() { settings.phoneNotices = true } else { problem = "Hãy cho phép thông báo trong Cài đặt." } }
             }))
-        } header: { Text("Khi không nối trực tiếp được") } footer: { Text("Cần bật Đường Đi trong mục thông báo của Mi Fitness.") }
+        } header: { Text("Khi không nối trực tiếp được") } footer: { Text("Cần bật GNavi trong mục thông báo của Mi Fitness.") }
     }
 }
 

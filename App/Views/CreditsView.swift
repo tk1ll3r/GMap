@@ -7,7 +7,7 @@ struct CreditsView: View {
             Section("Bản đồ") {
                 source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, địa điểm, trạm xăng, trạm sạc và camera.", "https://www.openstreetmap.org/copyright")
                 source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
-                source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. Đường Đi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối.", "https://openfreemap.org")
+                source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GNavi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối.", "https://openfreemap.org")
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
             }
             Section("Tìm đường, tìm địa điểm") {

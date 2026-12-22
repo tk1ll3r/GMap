@@ -194,7 +194,7 @@ final class AppModel: ObservableObject {
     }
 
     func findRoutes(_ trip: Trip) {
-        guard !locationDenied || trip.start != nil else { message = "Hãy cho phép Đường Đi dùng vị trí trong Cài đặt."; return }
+        guard !locationDenied || trip.start != nil else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
         work?.cancel()
         stage = .choosing(trip)
         routes = []
@@ -279,7 +279,7 @@ final class AppModel: ObservableObject {
     /// Riding without a route.
     func startRoaming() {
         guard stage == .browse else { return }
-        guard !locationDenied else { message = "Hãy cho phép Đường Đi dùng vị trí trong Cài đặt."; return }
+        guard !locationDenied else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
         cancelSearch()
         stage = .roaming
         following = true
