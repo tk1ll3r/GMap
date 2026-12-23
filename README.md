@@ -47,3 +47,11 @@ Không đưa vào đây dữ liệu lấy từ VietMap, Waze hay Mapillary: đi�
 ## Cần sao lưu
 
 `watch/sign/` giữ chứng chỉ ký app trên vòng và không nằm trong git. Mất nó thì bản sau không cài đè lên bản cũ trên vòng được.
+
+## Giấy phép
+
+Mã nguồn của GNavi dùng giấy phép MIT, xem `LICENSE`. Những phần lấy từ nơi khác giữ giấy phép gốc:
+
+- Dữ liệu OpenStreetMap (`places.json`, các ô bản đồ và dữ liệu đường mẫu): © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+- Các kiểu bản đồ và thư viện vẽ bản đồ: xem `App/Resources/licenses.txt`.
+- Phông Roboto trên vòng: SIL Open Font License 1.1, xem `watch/src/common/OFL.txt`.
