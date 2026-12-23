@@ -4,6 +4,12 @@ import Foundation
 /// What one face of the Band has to say at this moment. Empty words take no room.
 public struct BandWords: Equatable, Sendable {
     public var turn = "", distance = "", action = "", street = "", then = "", gap = "", clock = "", trip = "", camera = ""
+    /// What lies ahead on a ride without a route: the picture of its sign, and how far it is.
+    public struct Sign: Equatable, Sendable {
+        public var picture: String, distance: String
+        public init(_ picture: String, _ distance: String) { self.picture = picture; self.distance = distance }
+    }
+    public var signs: [Sign] = []
     /// The street line holds a warning instead of a name.
     public var isNote = false
     public var cameraLimit = 0
@@ -33,11 +39,14 @@ public struct BandLayout: Equatable, Sendable {
     public enum Piece: String, CaseIterable, Sendable {
         case panel, tab, clock, ring, limit, disc, speed, unit, pill, sign, number, camera
         case arrow, distance, action, street, trip, track, chip, then, gap, flash
+        /// Signs ahead, and the distances beside them.
+        case p1, p2, p3, d1, d2, d3
+        public static let rows: [(sign: Piece, distance: Piece)] = [(.p1, .d1), (.p2, .d2), (.p3, .d3)]
         /// Letters and pictures are turned with the reader. Plain shapes only change places.
         var turns: Bool { ![.panel, .tab, .ring, .disc, .pill, .sign, .track, .chip].contains(self) }
     }
     /// What the rider can move and resize.
-    public enum Part: String, CaseIterable, Sendable { case arrow, distance, action, street, speed, limit, camera, clock, trip, bar, then }
+    public enum Part: String, CaseIterable, Sendable { case arrow, distance, action, street, speed, limit, camera, clock, trip, bar, then, ahead }
 
     public struct Box: Equatable, Sendable {
         public var x: Double, y: Double, width: Double, height: Double
@@ -59,6 +68,7 @@ public struct BandLayout: Equatable, Sendable {
     /// The street's name is too long and runs through its line, or takes two lines.
     public private(set) var runs = false, isDouble = false
     private let look: BandLook, face: BandLook.Face
+    var isHud: Bool { face == .hud }
     /// The glass as the reader sees it.
     public var size: SIMD2<Double> { tilt == 0 ? Self.glass : SIMD2(Self.glass.y, Self.glass.x) }
 
@@ -73,6 +83,8 @@ public struct BandLayout: Equatable, Sendable {
         case (.map, false): wideMap(words, isRoute)
         case (.text, true): if isRoute { text(words) } else { roam(words) }
         case (.text, false): if isRoute { wideText(words) } else { wideRoam(words) }
+        case (.hud, true): hud(words)
+        case (.hud, false): wideHud(words)
         }
     }
 
@@ -225,14 +237,89 @@ public struct BandLayout: Equatable, Sendable {
         camera(w, Box(189, 185, 142, 25))
     }
 
+    // MARK: Without a route: the limit, the speed, and the signs ahead
+
+    /// Only the rider's choices decide where everything stands. What comes and goes on the road leaves its place empty.
+    private func hudHas(_ item: BandLook.Item) -> Bool { look.onHud.contains(item) }
+    /// The size at which the signs have been drawn: other sizes blur them, and are left to the rider.
+    static let sign = 60.0
+    private var hudCount: Int { look.topics.isEmpty ? 0 : min(max(look.hudRows, 1), BandLook.mostRows) }
+
+    private mutating func hud(_ w: BandWords) {
+        enum Block { case limit, speed, sign }
+        // Everything has a least height, and grows as far as there is room.
+        var blocks: [(what: Block, least: Double, most: Double)] = []
+        let isFirst = look.hudStyle == .sign
+        if hudHas(.limit), isFirst { blocks.append((.limit, 113, 136)) }
+        if hudHas(.speed) { blocks.append(isFirst ? (.speed, 70, 104) : (.speed, 118, 142)) }
+        if hudHas(.limit), !isFirst { blocks.append((.limit, 72, 104)) }
+        blocks += Array(repeating: (.sign, Self.sign, Self.sign), count: hudCount)
+
+        let top = hudHas(.clock) ? 44.0 : 26, room = (hudHas(.street) || w.isNote ? 434.0 : 476) - top, gaps = Double(max(blocks.count - 1, 1))
+        let least = blocks.reduce(0) { $0 + $1.least }, more = blocks.reduce(0) { $0 + $1.most - $1.least }
+        let grown = min(max(room - least - 5 * gaps, 0) / max(more, 1), 1), gap = min(max((room - least - more * grown) / gaps, 3), 14)
+        var y = top + max(room - least - more * grown - gap * Double(blocks.count - 1), 0) / 2, signs: [SIMD2<Double>] = []
+        for block in blocks {
+            let high = block.least + (block.most - block.least) * grown
+            switch block.what {
+            case .limit: limit(w, SIMD2(106, y + high / 2), high)
+            case .speed: bare(w, Box(6, y, 200, high))
+            case .sign: signs.append(SIMD2(106, y + high / 2))
+            }
+            y += high + gap
+        }
+        rows(w, signs)
+        line(w, look.scroll || w.isNote ? Box(22, 438, 168, 36) : Box(26, 435, 160, 44), most: 23)
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(66, 10, 80, 28, font: 22))]) }
+    }
+    /// Left: what the rider wants large. Right: the signs. The other one stands between them, with the street below it.
+    private mutating func wideHud(_ w: BandWords) {
+        let isFirst = look.hudStyle == .sign, count = hudCount, hasRows = count > 0, isBoth = hudHas(.limit) && hudHas(.speed)
+        let x = isBoth ? (hasRows ? 226.0 : 340) : hasRows ? 154 : 260, y = hudHas(.street) || w.isNote ? 88.0 : 106, wide = hasRows ? 152.0 : 240
+        if isBoth {
+            if isFirst { limit(w, SIMD2(84, 106), 112) } else { bare(w, Box(24, 34, 126, 144)) }
+        }
+        if hudHas(.speed), isFirst || !isBoth { bare(w, Box(x - wide / 2, y - (isBoth ? 46 : 52), wide, isBoth ? 92 : 104)) }
+        if hudHas(.limit), !isFirst || !isBoth { limit(w, SIMD2(x, y), isBoth ? 88 : 104) }
+        line(w, Box(x - wide / 2, 144, wide, 44), most: 23)
+        let step = count > 2 ? 62.0 : 78
+        rows(w, (0..<count).map { SIMD2(386, 106 + (Double($0) - Double(count - 1) / 2) * step) })
+        if !w.clock.isEmpty { put(.clock, [(.clock, Box(x - 40, 8, 80, 26, font: 21))]) }
+    }
+    /// A speed without a disc behind it: the number, and its unit below.
+    private mutating func bare(_ w: BandWords, _ box: Box) {
+        guard let kph = w.kph else { return }
+        let unit = min(max(box.height * 0.2, 17), 24), high = box.height - unit - 2
+        // Between the round corners at the top there is less room for a third digit.
+        let end = Self.glass.x / 2, deep = tilt == 0 ? max(end - box.y - high * 0.1, 0) : 0, room = 2 * (end * end - deep * deep).squareRoot()
+        put(.speed, [(.speed, Box(box.x, box.y, box.width, high, font: fit("\(kph)", .speed, min(box.width, room) - 8, high * 1.16, 30))),
+                     (.unit, Box(box.x + box.width / 2 - 50, box.y + high + 2, 100, unit, font: unit * 0.86))])
+    }
+    /// Signs with their distances, in one column. `at`: the middle of every row there may be.
+    private mutating func rows(_ w: BandWords, _ at: [SIMD2<Double>]) {
+        guard let first = at.first else { return }
+        let high = Self.sign
+        // Pages that cannot draw signs get words.
+        camera(w, Box(first.x - 95, first.y - 15, 190, 30))
+        // Hundreds of metres, whichever they are.
+        let font = high * 0.51, wide = high + 14 + (["400 m", "650 m", "950 m"].map(Letters.width).max() ?? 0) * font
+        let places = at.map { Box($0.x - wide / 2, $0.y - high / 2, wide, high) }
+        let pieces = zip(zip(w.signs, places), Piece.rows).flatMap { row, piece -> [(Piece, Box)] in
+            let (sign, box) = row
+            return [(piece.sign, Box(box.x, box.y, high, high)),
+                    (piece.distance, Box(box.x + high + 8, box.y, Letters.width(sign.distance) * font + 6, high, font: font))]
+        }
+        if !pieces.isEmpty { put(.ahead, pieces, within: Self.around(places)) }
+    }
+
     // MARK: Pieces that look the same everywhere
 
-    private mutating func line(_ w: BandWords, _ box: Box) {
+    private mutating func line(_ w: BandWords, _ box: Box, most: Double = 29) {
         guard !w.street.isEmpty else { return }
         var box = box
         let scale = self.scale(.street), width = min(box.width * scale, size.x - 8) / scale - 2, isTall = box.height > 40
-        let most = min(box.height * 0.78, 29), least = 22.0
-        if let size = Self.fit(w.street, width, isTall ? 29 : most, w.isNote ? 15 : least) { box.font = size } else if look.scroll, !w.isNote {
+        let tall = most, most = min(box.height * 0.78, most), least = min(22, most - 3)
+        if let size = Self.fit(w.street, width, isTall ? tall : most, w.isNote ? 15 : least) { box.font = size } else if look.scroll, !w.isNote {
             box.font = min(most, 27)
             runs = true
         } else {
@@ -288,6 +375,8 @@ public struct BandLayout: Equatable, Sendable {
         case (.map, false): return Box(204, 6, 226, 116, radius: 28)
         case (.text, true): return Box(8, 336, 196, 134, radius: 30)
         case (.text, false): return Box(156, 88, 240, 116, radius: 28)
+        case (.hud, true): return Box(8, 262, 196, 134, radius: 30)
+        case (.hud, false): return Box(290, 48, 206, 116, radius: 28)
         }
     }
 
@@ -305,11 +394,12 @@ public struct BandLayout: Equatable, Sendable {
         let size = min(most, (width / wide * 2).rounded(.down) / 2)
         return size >= least ? size : nil
     }
-    private mutating func put(_ part: Part, _ pieces: [(Piece, Box)]) {
+    /// `within`: the room of a part of which not all may be there. It stays where it is when more of it comes.
+    private mutating func put(_ part: Part, _ pieces: [(Piece, Box)], within: Box? = nil) {
         parts[part, default: []] += pieces.map(\.0)
         let tune = look.tune(part, on: face), scale = Double(tune.size) / 100
         guard tune != BandLook.Tune() else { return pieces.forEach { boxes[$0.0] = $0.1 } }
-        let all = Self.around(pieces.map(\.1)), middle = SIMD2(all.x + all.width / 2, all.y + all.height / 2)
+        let all = within ?? Self.around(pieces.map(\.1)), middle = SIMD2(all.x + all.width / 2, all.y + all.height / 2)
         let to = inSight(part, all, tune)
         moved[part] = to - middle
         for (piece, box) in pieces {
@@ -425,6 +515,15 @@ public struct BandLayout: Equatable, Sendable {
 extension BandWords {
     /// For the page, with the places of everything.
     func fields(_ layout: BandLayout) -> [String: WireValue] {
+        var all = common(layout)
+        if layout.isHud { all["hud"] = 1 }
+        for (sign, piece) in zip(signs, BandLayout.Piece.rows) {
+            all[piece.sign.rawValue] = .text(sign.picture)
+            all[piece.distance.rawValue] = .text(sign.distance)
+        }
+        return all
+    }
+    private func common(_ layout: BandLayout) -> [String: WireValue] {
         ["turn": .text(turn), "dist": .text(distance), "act": .text(action), "street": .text(street), "then": .text(then), "gap": .text(gap),
          "clock": .text(clock), "trip": .text(trip), "cam": .text(camera), "sign": .int(cameraLimit), "warn": .int(isNote ? 1 : 0),
          "kph": .int(kph ?? -1), "limit": .int(limit ?? 0), "over": .int(over ? 1 : 0),

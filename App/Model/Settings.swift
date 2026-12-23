@@ -27,10 +27,13 @@ final class Settings: ObservableObject {
     @Published var tiltedMap: Bool { didSet { store.set(tiltedMap, forKey: "tiltedMap") } }
     /// Routes from the roads on this phone even when there is a network.
     @Published var ownRoads: Bool { didSet { store.set(ownRoads, forKey: "ownRoads") } }
+    /// Limit, speed and signs on the Band while no ride is on, and whether they are read out.
+    @Published var hud: Bool { didSet { store.set(hud, forKey: "hud") } }
+    @Published var hudVoice: Bool { didSet { store.set(hudVoice, forKey: "hudVoice") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true])
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true, "hudVoice": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
         speedWarning = store.bool(forKey: "speedWarning")
@@ -47,6 +50,8 @@ final class Settings: ObservableObject {
         tiltedRide = store.bool(forKey: "tiltedRide")
         tiltedMap = store.bool(forKey: "tiltedMap")
         ownRoads = store.bool(forKey: "ownRoads")
+        hud = store.bool(forKey: "hud")
+        hudVoice = store.bool(forKey: "hudVoice")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 

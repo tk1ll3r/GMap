@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { DIM, Light } from '../src/common/light.js'
 import { apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
@@ -108,5 +109,30 @@ test('the end of a ride closes the app', () => {
   assert.ok(say('RESTART').quit < 100)
   assert.equal(say('ARRIVED', { text: 'Chợ Bến Thành' }).quit, 8000)
   assert.equal(say('SESSION_ENDED').set.phase, 'end')
+})
+test('the phone may say why the ride ends', () => {
+  assert.equal(say('SESSION_ENDED').set.title, 'Đã dừng')
+  const rest = say('SESSION_ENDED', { title: 'HUD đang nghỉ', text: 'Tự bật lại khi xe chạy' })
+  assert.equal(rest.set.title, 'HUD đang nghỉ')
+  assert.ok(rest.quit > say('SESSION_ENDED').quit)
+})
+test('every sign the phone may name has its picture', () => {
+  const there = readdirSync(new URL('../src/common/sign', import.meta.url)).map((f) => f.replace('.png', ''))
+  const signs = ['noLeft', 'noRight', 'noStraight', 'noUTurn', 'onlyLeft', 'onlyRight', 'onlyStraight', 'rail', 'bump', 'camera', 'cameraRed', 'cameraAI']
+  assert.deepEqual(signs.filter((s) => !there.includes(s)), [])
+  assert.equal(there.filter((f) => f.startsWith('limit')).length, 20)
+  assert.equal(there.length, signs.length + 20)
+})
+test('signs ahead come and go with their distances', () => {
+  const state = Object.assign(blank(), say('SESSION_STARTED', { id: 'a' }).set)
+  Object.assign(state, say('NAVIGATION_UPDATE', { hud: 1, p1: 'noLeft', d1: '150 m', box: { p1: [30, 250, 60, 60], d1: [98, 250, 90, 60, 31] } }).set)
+  assert.equal(state.p1, 'noLeft')
+  assert.equal(state.b.d1.fontSize, '31px')
+  Object.assign(state, say('NAVIGATION_UPDATE', { box: {} }).set)
+  assert.equal(state.b.p1, undefined)
+  // Another ride starts without any.
+  Object.assign(state, say('SESSION_STARTED', { id: 'b' }).set)
+  assert.equal(state.hud, 0)
+  assert.equal(state.p1, '')
 })
 test('unknown messages change nothing', () => assert.deepEqual(say('NEW_THING', { a: 1 }), {}))

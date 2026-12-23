@@ -29,7 +29,7 @@ struct BandPreview: View {
         Color.clear.contentShape(Rectangle())
             .frame(width: (turned ? 536 : 228) * scale, height: (turned ? 228 : 536) * scale)
             .accessibilityElement()
-            .accessibilityLabel(face == .map ? "Hình mặt vòng có bản đồ" : "Hình mặt vòng với chữ lớn")
+            .accessibilityLabel(face == .map ? "Hình mặt vòng có bản đồ" : face == .hud ? "Hình mặt vòng HUD" : "Hình mặt vòng với chữ lớn")
             .accessibilityValue(note)
             .overlay {
                 glass(words, layout).rotationEffect(.degrees(turned ? -Double(layout.tilt) : 0)).scaleEffect(scale)
@@ -85,11 +85,12 @@ struct BandPreview: View {
             .mask(alignment: .topLeading) {
                 Rectangle().frame(width: window.size.x, height: window.size.y).offset(x: window.origin.x, y: window.origin.y)
             }
-            icon(look.mark.rawValue, "mark").frame(width: 52, height: 52).rotationEffect(.degrees(Double(window.tilt)))
+            Self.icon(look.mark.rawValue, "mark").frame(width: 52, height: 52).rotationEffect(.degrees(Double(window.tilt)))
                 .offset(x: window.rider.x - 26, y: window.rider.y - 26)
         }
     }
-    private func icon(_ name: String, _ folder: String) -> some View {
+    /// A picture of the Band's own app.
+    static func icon(_ name: String, _ folder: String) -> some View {
         Image(uiImage: Bundle.main.path(forResource: name, ofType: "png", inDirectory: folder).flatMap(UIImage.init) ?? UIImage()).resizable()
     }
 
@@ -118,8 +119,9 @@ struct BandPreview: View {
             if let done = words.done, let box = layout.fill(done) {
                 RoundedRectangle(cornerRadius: box.radius).fill(Color(red: 0.24, green: 0.55, blue: 1)).frame(width: box.width, height: box.height).offset(x: box.x, y: box.y)
             }
-            piece(.arrow, layout) { _ in icon(words.turn, layout.window == nil ? "large" : "turn") }
-            piece(.then, layout) { _ in icon(words.then, "turn") }
+            piece(.arrow, layout) { _ in Self.icon(words.turn, layout.window == nil ? "large" : "turn") }
+            piece(.then, layout) { _ in Self.icon(words.then, "turn") }
+            ForEach(words.signs.indices, id: \.self) { i in piece(BandLayout.Piece.rows[i].sign, layout) { _ in Self.icon(words.signs[i].picture, "sign") } }
         }
     }
     private func letters(_ words: BandWords, _ layout: BandLayout) -> some View {
@@ -140,6 +142,7 @@ struct BandPreview: View {
                     text(words.street, box).fixedSize().frame(width: box.width, height: box.height, alignment: .leading).clipped()
                 } else { text(words.street, box, words.isNote ? Self.amber : .white, lines: layout.isDouble ? 2 : 1) }
             }
+            ForEach(words.signs.indices, id: \.self) { i in piece(BandLayout.Piece.rows[i].distance, layout) { text(words.signs[i].distance, $0) } }
             piece(.trip, layout) { text(words.trip, $0, Self.soft, heavy: false) }
             piece(.gap, layout) { text(words.gap, $0, Self.soft, heavy: false) }
         }
@@ -205,11 +208,20 @@ struct BandSample: @unchecked Sendable {
         face.length = route.length
         return (MapRider(coord: here, heading: p.heading, speed: 8.6, along: p.along, toNext: p.toNext), face)
     }()
+    /// The same for riding without a route.
+    private static let hud: BandFace = {
+        var face = BandFace()
+        face.kph = 52
+        face.limit = 60
+        face.road = "Nguyễn Huệ"
+        face.ahead = BandFace.sampleAhead
+        return face
+    }()
     /// The time in the picture stands still: 10:24.
     private static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0) ?? .current; return c }()
     private static let now = Date(timeIntervalSince1970: 10 * 3600 + 24 * 60)
     static func words(_ look: BandLook, on side: BandLook.Face) -> BandWords {
-        (moment?.face ?? BandFace()).words(look, on: side, now: now, calendar: calendar)
+        (side == .hud ? hud : moment?.face ?? BandFace()).words(look, on: side, now: now, calendar: calendar)
     }
 
     // MARK: Its map
@@ -221,6 +233,11 @@ struct BandSample: @unchecked Sendable {
         var look = look
         look.untune(.map)
         look.untune(.text)
+        (look.onHud, look.hudRows) = (BandLook().onHud, BandLook().hudRows)
+        for style in BandLook.HudStyle.allCases.reversed() {
+            look.hudStyle = style
+            look.untune(.hud)
+        }
         return look
     }
     @MainActor static func draw(_ look: BandLook, priority: TaskPriority = .userInitiated) async -> BandSample {

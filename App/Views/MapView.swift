@@ -238,9 +238,7 @@ struct MapView: UIViewRepresentable {
                     point(stop.coord, ["image": "stop\(i + 1)"])
                 }), style)
             }
-            // On the route the arrow sticks to the road instead of wobbling with GPS.
-            let position = model.progress?.coord ?? model.fix?.coord
-            let heading = model.heading
+            let position = model.place, heading = model.heading
             if let position { set("rider", point(position, ["heading": heading]), style) }
             moveCamera(map, position, heading)
         }

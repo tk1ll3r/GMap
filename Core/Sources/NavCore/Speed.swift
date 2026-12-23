@@ -25,11 +25,11 @@ public enum SpeedRules {
             "filters": ["action": "include", "attributes": attributes],
         ] as [String: Any])
     }
-    /// The same question about the last few places of a ride without a route.
-    public static func request(trail: [Coord], vehicle: Vehicle) throws -> Data {
+    /// The same question about a stretch of road: the last few places of a ride without a route, and where the road leads from there.
+    public static func request(stretch: [Coord], vehicle: Vehicle) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
-            "shape": trail.map { ["lat": $0.lat, "lon": $0.lon] }, "costing": vehicle.costing, "shape_match": "map_snap",
-            "filters": ["action": "include", "attributes": attributes + ["edge.names"]],
+            "shape": stretch.map { ["lat": $0.lat, "lon": $0.lon] }, "costing": vehicle.costing, "shape_match": "map_snap",
+            "filters": ["action": "include", "attributes": attributes + ["edge.names", "shape"]],
         ] as [String: Any])
     }
     private static let attributes = [
@@ -37,7 +37,7 @@ public enum SpeedRules {
         "edge.density", "edge.lane_count", "edge.traversability",
     ]
 
-    private struct Reply: Decodable { let edges: [Edge] }
+    private struct Reply: Decodable { let edges: [Edge]; let shape: String? }
     private struct Edge: Decodable {
         let names: [String]?
         let begin_shape_index: Int
@@ -76,20 +76,26 @@ public enum SpeedRules {
         }
     }
 
-    /// The road at the end of a trail, from the answer to `request(trail:)`.
-    public static func road(_ data: Data, vehicle: Vehicle) throws -> Road {
-        guard let edge = try? JSONDecoder().decode(Reply.self, from: data).edges.last else { throw RouteError.badData }
-        return Road(name: edge.names?.first.map(StreetName.clean), limit: edge.limit(vehicle).map { SpeedSection(from: 0, to: .infinity, limit: $0.value, posted: $0.posted) })
+    /// From the answer to `request(stretch:)`.
+    public static func stretch(_ data: Data, vehicle: Vehicle) throws -> Stretch {
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: data), let shape = reply.shape, let points = Geo.decodePolyline6(shape),
+              points.count >= 2, !reply.edges.isEmpty else { throw RouteError.badData }
+        let track = Track(points)
+        let names = reply.edges.compactMap { e in
+            track.along.indices.contains(e.begin_shape_index) ? (track.along[e.begin_shape_index], e.names?.first.map(StreetName.clean) ?? "") : nil
+        }
+        return Stretch(track: track, sections: sections(reply.edges, track.along, vehicle), names: names)
     }
-
     public static func sections(_ data: Data, route: Route, vehicle: Vehicle) throws -> [SpeedSection] {
         guard let edges = try? JSONDecoder().decode(Reply.self, from: data).edges else { throw RouteError.badData }
+        return sections(edges, route.along, vehicle)
+    }
+    private static func sections(_ edges: [Edge], _ along: [Double], _ vehicle: Vehicle) -> [SpeedSection] {
         var result: [SpeedSection] = []
         for e in edges {
-            guard route.along.indices.contains(e.begin_shape_index), route.along.indices.contains(e.end_shape_index),
-                  e.begin_shape_index < e.end_shape_index else { continue }
-            guard let (value, posted) = e.limit(vehicle) else { continue }
-            let from = route.along[e.begin_shape_index], to = route.along[e.end_shape_index]
+            guard along.indices.contains(e.begin_shape_index), along.indices.contains(e.end_shape_index), e.begin_shape_index < e.end_shape_index,
+                  let (value, posted) = e.limit(vehicle) else { continue }
+            let from = along[e.begin_shape_index], to = along[e.end_shape_index]
             if let last = result.last, last.limit == value, last.posted == posted, abs(last.to - from) < 1 {
                 result[result.count - 1] = SpeedSection(from: last.from, to: to, limit: value, posted: posted)
             } else {
@@ -100,37 +106,25 @@ public enum SpeedRules {
     }
 }
 
-/// The road under the wheels, for riding without a route.
-public struct Road: Equatable, Sendable {
-    public let name: String?
-    public let limit: SpeedSection?
-}
-
-/// Decides when to ask about the road while riding without a route: seldom, because each question goes to a public server.
-public struct RoadProbe {
-    private var trail: [Coord] = []
-    private var asked: (at: Date, coord: Coord)?
-    public init() {}
-
-    /// The last stretch ridden when it is time to ask, otherwise nil. `newRoad`: the map says that the street has changed.
-    public mutating func update(_ fix: Fix, newRoad: Bool) -> [Coord]? {
-        guard fix.accuracy <= 30, (fix.speed ?? 0) >= 2 else { return nil }
-        if let last = trail.last {
-            let step = Geo.distance(last, fix.coord)
-            guard step >= 12 else { return nil }
-            // After a gap the old points say nothing about this road.
-            if step > 200 { trail = [] }
-        }
-        trail = Array((trail + [fix.coord]).suffix(5))
-        guard trail.count >= 3 else { return nil }
-        if let asked {
-            let seconds = fix.time.timeIntervalSince(asked.at)
-            guard newRoad && seconds >= 8 || seconds >= 20 && Geo.distance(asked.coord, fix.coord) >= 400 else { return nil }
-        }
-        asked = (fix.time, fix.coord)
-        return trail
+/// A stretch of road as Valhalla knows it: its line, its limits and the names of its streets.
+public struct Stretch: Equatable, Sendable {
+    public let track: Track
+    public let sections: [SpeedSection]
+    private let names: [Name]
+    private struct Name: Equatable, Sendable { let from: Double, name: String }
+    init(track: Track, sections: [SpeedSection], names: [(Double, String)]) {
+        self.track = track
+        self.sections = sections
+        self.names = names.map(Name.init)
+    }
+    public func limit(at along: Double) -> SpeedSection? { sections.last { $0.from <= along && along <= $0.to } }
+    public func name(at along: Double) -> String? { names.last { $0.from <= along }?.name.nonEmpty }
+    /// Where a posted limit begins that differs from the one before.
+    public var posts: [(limit: Int, at: Double)] {
+        zip(sections, sections.dropFirst()).compactMap { $1.posted && $1.limit != $0.limit ? ($1.limit, $1.from) : nil }
     }
 }
+private extension String { var nonEmpty: String? { isEmpty ? nil : self } }
 
 /// Decides when to warn about speeding: after 3 seconds over the limit, then once a minute while it lasts.
 public struct SpeedWatch {
@@ -160,8 +154,10 @@ public struct LimitAhead {
     public mutating func update(along: Double, speed: Double, sections: [SpeedSection]) -> SpeedSection? {
         guard let now = sections.first(where: { $0.from <= along && along < $0.to }),
               let next = sections.first(where: { $0.from > along }), next.posted, next.limit < now.limit,
-              next.from - along <= min(max(speed * 10, 100), 300), next.from != told else { return nil }
+              next.from - along <= Self.lead(speed), next.from != told else { return nil }
         told = next.from
         return next
     }
+    /// Metres ahead at which a lower limit is told. `speed`: metres per second.
+    static func lead(_ speed: Double) -> Double { min(max(speed * 10, 100), 300) }
 }

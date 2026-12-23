@@ -71,9 +71,7 @@ public struct PlaceStore: Sendable {
     public let sources: [PlaceSource]
     /// The widest `reach` of all.
     let reach: Double
-    private var grid: [Cell: [Int]] = [:]
-    private struct Cell: Hashable { let x: Int; let y: Int }
-    private static let cell = 0.05
+    private let grid: PlaceGrid
 
     private struct File: Decodable { let date: String; let sources: [PlaceSource]?; let places: [Row] }
     private struct Row: Decodable {
@@ -85,7 +83,7 @@ public struct PlaceStore: Sendable {
         self.date = date
         self.sources = sources
         reach = places.map(\.reach).max() ?? Place.usualReach
-        for (i, p) in places.enumerated() { grid[Self.cell(p.coord), default: []].append(i) }
+        grid = PlaceGrid(places.map(\.coord))
     }
     public init(json: Data) throws {
         let file = try JSONDecoder().decode(File.self, from: json)
@@ -98,24 +96,8 @@ public struct PlaceStore: Sendable {
         }, date: file.date, sources: sources)
     }
 
-    private static func cell(_ c: Coord) -> Cell {
-        Cell(x: Int((c.lon / cell).rounded(.down)), y: Int((c.lat / cell).rounded(.down)))
-    }
-
     public func near(_ c: Coord, meters: Double, kinds: Set<PlaceKind>) -> [(place: Place, meters: Double)] {
-        let dLat = meters / Geo.metersPerDegree
-        let dLon = dLat / max(cos(c.lat * .pi / 180), 0.1)
-        let low = Self.cell(Coord(c.lat - dLat, c.lon - dLon)), high = Self.cell(Coord(c.lat + dLat, c.lon + dLon))
-        var found: [(place: Place, meters: Double)] = []
-        for x in low.x...high.x {
-            for y in low.y...high.y {
-                for i in grid[Cell(x: x, y: y)] ?? [] where kinds.contains(all[i].kind) {
-                    let d = Geo.distance(c, all[i].coord)
-                    if d <= meters { found.append((all[i], d)) }
-                }
-            }
-        }
-        return found.sorted { $0.meters < $1.meters }
+        grid.near(c, meters: meters).filter { kinds.contains(all[$0.index].kind) }.map { (all[$0.index], $0.meters) }.sorted { $0.meters < $1.meters }
     }
 }
 
@@ -131,31 +113,26 @@ public struct CameraAlert: Equatable, Sendable {
 }
 
 /// Cameras along a route, or ahead of a free ride. Each one is announced once per trip.
-public struct CameraWatch {
+public struct CameraWatch: Sendable {
     private var onRoute: [(place: Place, at: Double)] = []
     private var announced: Set<String> = []
     public init() {}
 
-    public mutating func setRoute(_ route: Route, cameras: PlaceStore) {
+    public mutating func setRoute(_ route: Route, cameras: PlaceStore) { onRoute = Self.along(route.points, route.along, cameras: cameras) }
+    /// The cameras beside a line, and how far along it they are. `along`: metres of its points from the first.
+    static func along(_ points: [Coord], _ along: [Double], cameras: PlaceStore) -> [(place: Place, at: Double)] {
         var best: [String: (place: Place, at: Double, off: Double)] = [:]
-        for i in 0..<(route.points.count - 1) {
-            let a = route.points[i], b = route.points[i + 1]
-            let length = route.along[i + 1] - route.along[i]
+        for i in points.indices.dropLast() {
+            let a = points[i], b = points[i + 1], length = along[i + 1] - along[i]
+            guard length > 0 else { continue }
             let mid = Coord((a.lat + b.lat) / 2, (a.lon + b.lon) / 2)
             for (camera, _) in cameras.near(mid, meters: length / 2 + cameras.reach + 5, kinds: [.camera]) {
-                let p = Geo.offset(a, camera.coord), d = Geo.offset(a, b)
-                let square = d.x * d.x + d.y * d.y
-                guard square > 0 else { continue }
-                let t = min(max((p.x * d.x + p.y * d.y) / square, 0), 1)
-                let ex = p.x - t * d.x, ey = p.y - t * d.y
-                let off = (ex * ex + ey * ey).squareRoot()
-                guard off <= camera.reach, Self.faces(camera, travel: Geo.bearing(a, b)) else { continue }
-                if best[camera.id].map({ off < $0.off }) ?? true {
-                    best[camera.id] = (camera, route.along[i] + t * length, off)
-                }
+                let (off, part) = Geo.nearest(camera.coord, from: a, to: b)
+                guard off <= camera.reach, faces(camera, travel: Geo.bearing(a, b)) else { continue }
+                if best[camera.id].map({ off < $0.off }) ?? true { best[camera.id] = (camera, along[i] + part * length, off) }
             }
         }
-        onRoute = best.values.map { ($0.place, $0.at) }.sorted { $0.at < $1.at }
+        return best.values.map { ($0.place, $0.at) }.sorted { $0.at < $1.at }
     }
 
     /// `heading` is the direction the camera watches traffic going. Unknown means warn anyway.
@@ -185,9 +162,10 @@ public struct CameraWatch {
         }.map { CameraAlert(camera: $0.place, meters: $0.meters) }
     }
 
+    /// Metres ahead at which a camera is told. `speed`: metres per second.
+    static func lead(_ speed: Double) -> Double { min(max(speed * 15, 150), 500) }
     private mutating func decide(_ alert: CameraAlert, speed: Double) -> (CameraAlert, announce: Bool)? {
-        let lead = min(max(speed * 15, 150), 500)
-        guard alert.meters <= lead else { return nil }
+        guard alert.meters <= Self.lead(speed) else { return nil }
         // Too late to be useful: show it, but do not start speaking.
         let speak = alert.meters > 40 && announced.insert(alert.camera.id).inserted
         return (alert, speak)

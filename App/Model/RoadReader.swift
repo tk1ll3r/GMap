@@ -2,53 +2,65 @@ import BandMap
 import Foundation
 import NavCore
 
-/// Riding without a route: the street's name comes from the map, its speed limit from Valhalla.
+/// Riding without a route: gets what `RoadScout` asks for, the squares of the map around the rider and the limits of the road.
 @MainActor
 final class RoadReader {
-    private(set) var name: String?
-    private(set) var limit: SpeedSection?
-    private var probe = RoadProbe()
-    /// The street the limit belongs to.
-    private var askedName: String?
-    private var tile: (place: VectorTile.Place, tile: VectorTile)?
-    private var loading: VectorTile.Place?
-    private var work: Task<Void, Never>?
+    private var things = (cameras: PlaceStore([]), signs: RoadSignStore([]), vehicle: Vehicle.motorbike)
+    private lazy var scout = fresh()
+    private var tiles: [VectorTile.Place: VectorTile] = [:]
+    private var loading: Set<VectorTile.Place> = []
+    private var failedAt: [VectorTile.Place: Date] = [:]
+    /// Questions about limits, counted, and the newest one with an answer.
+    private var asked = 0, answered = 0
+    /// The map of this place could not be loaded.
+    private(set) var isBlind = false
 
-    func update(_ fix: Fix, vehicle: Vehicle) {
-        read(fix)
-        guard let trail = probe.update(fix, newRoad: name != askedName) else { return }
-        let asked = name
-        askedName = name
-        work?.cancel()
-        work = Task {
-            guard let road = try? await Services.road(trail, vehicle: vehicle), !Task.isCancelled else { return }
-            limit = road.limit
-            // The map may have nothing here: no tile yet, or a street without a name on it.
-            if asked == nil, let found = road.name { name = found; askedName = found }
-        }
+    var street: String? { scout.street }
+    var limit: SpeedSection? { scout.limit }
+    func ahead(_ topics: Set<RoadTopic>) -> [Ahead] { scout.ahead(topics) }
+    /// What has to be said now; nil most of the time.
+    func say(_ fix: Fix, _ topics: Set<RoadTopic>) -> String? { scout.say(fix, topics) }
+
+    func use(cameras: PlaceStore, signs: RoadSignStore, vehicle: Vehicle) {
+        // Limits differ from vehicle to vehicle: what is still on its way is of no use.
+        if vehicle != things.vehicle { answered = asked }
+        things = (cameras, signs, vehicle)
+        scout.change(cameras: cameras, signs: signs, vehicle: vehicle, now: Date())
+    }
+    func update(_ fix: Fix) {
+        let wants = scout.update(fix, tiles: tiles)
+        if tiles.count > 9 { tiles = tiles.filter { wants.tiles.contains($0.key) } }
+        for place in wants.tiles { load(place) }
+        let here = VectorTile.Place(at: fix.coord)
+        isBlind = tiles[here] == nil && failedAt[here] != nil
+        if let stretch = wants.stretch { ask(stretch) }
     }
     func stop() {
-        work?.cancel()
-        name = nil
-        limit = nil
-        askedName = nil
-        tile = nil
-        probe = RoadProbe()
+        answered = asked
+        scout = fresh()
+        tiles = [:]
     }
+    private func fresh() -> RoadScout { RoadScout(cameras: things.cameras, signs: things.signs, vehicle: things.vehicle) }
 
-    private func read(_ fix: Fix) {
-        let place = VectorTile.Place(at: fix.coord)
-        if let tile, tile.place == place {
-            // Standing still says nothing about the direction, so the last name stays.
-            if (fix.speed ?? 0) >= 1.5, fix.accuracy <= 40, let found = tile.tile.street(at: fix.coord, heading: fix.course) { name = found }
-        } else if loading != place {
-            loading = place
-            Task {
-                let found = await TileStore.shared.tile(place)
-                guard loading == place else { return }
-                loading = nil
-                tile = found.map { (place, $0) }
-            }
+    private func ask(_ stretch: [Coord]) {
+        asked += 1
+        let number = asked, vehicle = things.vehicle
+        Task {
+            let found = try? await Services.stretch(stretch, vehicle: vehicle)
+            // A slow answer still helps, unless a newer one has overtaken it.
+            guard number > answered else { return }
+            answered = number
+            scout.learn(found, now: Date())
+        }
+    }
+    private func load(_ place: VectorTile.Place) {
+        guard tiles[place] == nil, !loading.contains(place), failedAt[place].map({ $0.timeIntervalSinceNow < -30 }) ?? true else { return }
+        loading.insert(place)
+        Task {
+            let tile = await TileStore.shared.tile(place)
+            loading.remove(place)
+            tiles[place] = tile
+            failedAt[place] = tile == nil ? Date() : nil
         }
     }
 }

@@ -75,13 +75,18 @@ struct NavigateView: View {
         case .roaming: RoamingTop()
         default:
             if model.locationDenied {
-                Button { PhoneSettings.open() } label: {
-                    Label("Bật quyền vị trí để chỉ đường", systemImage: "location.slash.fill").font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
-                        .foregroundStyle(.black).padding(.horizontal, 16).padding(.vertical, 12).background(.orange, in: RoundedRectangle(cornerRadius: 22))
-                }
-                .buttonStyle(Pressable())
+                notice("Bật quyền vị trí để chỉ đường", "location.slash.fill") { PhoneSettings.open() }
+            } else if model.isRough {
+                notice("Bật vị trí chính xác. Vị trí gần đúng lệch vài cây số, không chỉ đường được", "scope") { model.askPrecise() }
             }
         }
+    }
+    private func notice(_ words: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(words, systemImage: symbol).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                .foregroundStyle(.black).padding(.horizontal, 16).padding(.vertical, 12).background(.orange, in: RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(Pressable())
     }
     @ViewBuilder private func panel(_ height: CGFloat) -> some View {
         switch model.stage {
@@ -114,7 +119,7 @@ struct NavigateView: View {
             RoundButton(text: "3D", label: "Nhìn nghiêng", isOn: isTilted) {
                 if model.isRiding { settings.tiltedRide.toggle() } else { settings.tiltedMap.toggle() }
             }
-            RoundButton(symbol: settings.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Đọc chỉ dẫn", isOn: settings.voice) { settings.voice.toggle() }
+            RoundButton(symbol: model.isSpoken ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Đọc chỉ dẫn", isOn: model.isSpoken) { model.isSpoken.toggle() }
         }
     }
     private var isTilted: Bool { model.isRiding ? settings.tiltedRide : settings.tiltedMap }
@@ -332,7 +337,11 @@ struct RouteCard: View {
             }
             .pickerStyle(.segmented)
             if model.loading {
-                HStack(spacing: 10) { ProgressView(); Text(model.fix == nil ? "Đang chờ GPS…" : "Đang tìm đường…") }.frame(maxWidth: .infinity, minHeight: 90)
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(!model.isWaitingForPlace ? "Đang tìm đường…" : model.isRough ? "Đang chờ vị trí chính xác…" : "Đang chờ GPS…")
+                }
+                .frame(maxWidth: .infinity, minHeight: 90)
             }
             if !model.routes.isEmpty { SideRow { ForEach(Array(model.routes.enumerated()), id: \.offset) { choice($0, $1) } } }
             if let route = model.route {
@@ -365,6 +374,11 @@ struct RouteCard: View {
         return trip.stops.isEmpty ? from + " · Thêm điểm dừng" : from + " · \(trip.stops.count) điểm dừng"
     }
     private func notes(_ r: Route) -> String {
+        guard settings.vehicle == .car else {
+            // Two wheels pay no toll, and an expressway in their route is a stretch with a lane for them.
+            let n = [r.hasFerry ? "Có phà" : nil, r.hasHighway ? "Có làn xe máy ở cao tốc" : nil].compactMap { $0 }
+            return n.isEmpty ? "Không qua phà" : n.joined(separator: " · ")
+        }
         let n = [r.hasToll ? "Có thu phí" : nil, r.hasHighway ? "Có cao tốc" : nil, r.hasFerry ? "Có phà" : nil].compactMap { $0 }
         return n.isEmpty ? "Không thu phí" : n.joined(separator: " · ")
     }

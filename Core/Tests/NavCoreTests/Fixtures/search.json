@@ -1,0 +1,95 @@
+{
+ "Suối Tiên": [
+  ["Suối Tiên", "place", "village", 11.00965, 107.04991],
+  ["Suối Tiên", "highway", "bus_stop", 10.86607, 106.8022],
+  ["Khu du lịch Suối Tiên", "tourism", "theme_park", 10.86189, 106.80259],
+  ["Suối Tiên", "waterway", "stream", 10.95381, 108.25772],
+  ["Bến xe Suối Tiên", "railway", "station", 10.87954, 106.81409],
+  ["Bến xe Suối Tiên", "railway", "stop", 10.87961, 106.81407],
+  ["Bến xe Suối Tiên", "railway", "stop", 10.87957, 106.81417],
+  ["suối tiên", "amenity", "restaurant", 10.95125, 108.25634],
+  ["Suối Tiên", "waterway", "river", 21.86389, 104.44777],
+  ["Suối Tiên", "waterway", "stream", 21.06006, 105.41944]
+ ],
+ "Đại học Bách Khoa": [
+  ["Đại học Bách Khoa - Cơ sở Dĩ An", "amenity", "school", 10.87974, 106.80619],
+  ["Đại học Bách Khoa", "highway", "bus_stop", 10.774, 106.66146],
+  ["Đại học Bách Khoa", "highway", "bus_stop", 10.7713, 106.65783],
+  ["Đại học Bách Khoa", "highway", "bus_stop", 10.77254, 106.65765],
+  ["Đại học Bách Khoa (cổng sau)", "highway", "bus_stop", 10.77306, 106.66108],
+  ["Đại học Bách Khoa - Cơ sở Dĩ An", "amenity", "university", 10.87992, 106.8047],
+  ["Đại học Bách khoa - ĐHQG", "highway", "bus_stop", 10.88005, 106.80713],
+  ["Đại học Bách khoa Hà Nội", "amenity", "university", 21.00553, 105.84359],
+  ["Trường Đại học Bách khoa, Đại học Quốc gia Thành phố Hồ Chí Minh", "amenity", "university", 10.77335, 106.65963],
+  ["Đại học Bách Khoa", "highway", "bus_stop", 21.00673, 105.84504]
+ ],
+ "Long Thành": [
+  ["Long Thành", "place", "suburb", 10.78147, 106.95428],
+  ["Long Thành", "place", "neighbourhood", 10.63727, 106.73888],
+  ["Long Thành", "place", "town", 10.78052, 106.95232],
+  ["Cầu vượt Nút giao Long Thành", "bridge", "yes", 10.76652, 106.97066],
+  ["Cầu vượt Nút giao Long Thành", "bridge", "yes", 10.76694, 106.97075],
+  ["Cầu vượt Nút giao Long Thành", "bridge", "yes", 10.76763, 106.97402],
+  ["Cầu vượt Nút giao Long Thành", "bridge", "yes", 10.76683, 106.97214],
+  ["Cầu vượt Nút giao Long Thành", "bridge", "yes", 10.7673, 106.9744],
+  ["Huyện Long Thành", "boundary", "historic", 10.76131, 107.02064],
+  ["Đường cao tốc Thành phố Hồ Chí Minh – Long Thành – Dầu Giây", "bridge", "yes", 10.87238, 107.12285]
+ ],
+ "Chợ Đà Lạt": [
+  ["Chợ Đà Lạt", "amenity", "marketplace", 11.94352, 108.43721],
+  ["Chợ Đà Lạt", "amenity", "marketplace", 11.94344, 108.43718],
+  ["Chợ Đà Lạt mới", "building", "yes", 11.94392, 108.43803],
+  ["Sữa chua Đà Lạt", "amenity", "restaurant", 10.75259, 106.6659],
+  ["Chợ đêm Da Lat", "amenity", "marketplace", 11.9415, 108.43727],
+  ["Bùng binh Chợ Mới", "tourism", "artwork", 11.94025, 108.43761],
+  ["Chợ Phiên Quán - Trọn vẹn Ẩm Thực cao nguyên", "amenity", "restaurant", 11.965, 108.44597],
+  ["Trạm xe buýt cho tuyến ngoại thành", "highway", "bus_stop", 11.93781, 108.42979],
+  ["Núi Cho Pr Line", "natural", "peak", 11.86738, 108.5473],
+  ["Chợ Mỹ Thành", "amenity", "marketplace", 11.94262, 108.42807]
+ ],
+ "Vincom": [
+  ["Vincom Center", "building", "yes", 10.79484, 106.72174],
+  ["Vincom", "shop", "mall", 10.95763, 106.84342],
+  ["Vincom", "shop", "mall", 10.53446, 106.41024],
+  ["Vincom Quận 2", "shop", "mall", 10.7883, 106.76575],
+  ["Vincom Plaza", "landuse", "retail", 10.82695, 106.68924],
+  ["Vincom Plaza Ba Tháng Hai", "building", "yes", 10.77575, 106.68064],
+  ["Vincom Center Đồng Khởi", "building", "commercial", 10.77816, 106.70189],
+  ["Vincom Center Đồng Khởi - 72 Lê Thánh Tôn", "highway", "bus_stop", 10.77782, 106.70225],
+  ["Vincom Plaza Ba Tháng Hai", "shop", "mall", 10.77627, 106.68082],
+  ["Vincom Megamall Thảo Điền", "shop", "mall", 10.80237, 106.74088]
+ ],
+ "Đà Lạt": [
+  ["Đà Lạt", "place", "city", 11.94024, 108.43758],
+  ["Đà Lạt Ơi", "amenity", "restaurant", 10.79099, 106.66856],
+  ["Đà Lạt", "tourism", "artwork", 11.93705, 108.4298],
+  ["Thành phố Đà Lạt", "boundary", "historic", 11.90826, 108.45721],
+  ["đà lạt Milk", "tourism", "museum", 11.73931, 108.43799],
+  ["Sữa chua Đà Lạt", "amenity", "restaurant", 10.75259, 106.6659],
+  ["Ôlong Đà Lạt", "amenity", "fast_food", 10.74856, 106.61722],
+  ["Cửa Hàng Đà Lạt Pizza", "amenity", "restaurant", 10.84842, 106.77088]
+ ],
+ "Lê Văn Việt": [
+  ["Lê Văn Việt", "highway", "secondary", 10.84891, 106.77414],
+  ["Lê Văn Việt", "highway", "secondary", 10.84676, 106.77746],
+  ["Lê Văn Việt", "highway", "secondary", 10.84508, 106.78658]
+ ],
+ "chợ Bến Thành": [
+  ["Chợ Bến Thành", "amenity", "marketplace", 10.77253, 106.69804],
+  ["Chợ Bến Thành", "highway", "bus_stop", 10.77262, 106.69929],
+  ["Chợ Đũi", "place", "neighbourhood", 10.77341, 106.6896],
+  ["Giáo xứ Chợ Đũi", "landuse", "religious", 10.76883, 106.68909],
+  ["Bến xe Chợ Lớn", "highway", "residential", 10.75121, 106.65187],
+  ["Chợ Dân Sinh", "amenity", "marketplace", 10.76655, 106.69799],
+  ["Bến xe Chợ Lớn", "highway", "bus_stop", 10.75362, 106.65255],
+  ["Chợ Bến Cát", "highway", "bus_stop", 10.82995, 106.68818]
+ ],
+ "Hồ Tràm": [
+  ["Rạch Rỗng Tràm", "waterway", "stream", 10.88752, 106.66419],
+  ["Trạm bơm lưu vực Nhiêu Lộc - Thị Nghè", "landuse", "industrial", 10.78841, 106.71051],
+  ["Công viên Đặng Thùy Trâm", "leisure", "park", 10.83334, 106.69963],
+  ["Trạm trung chuyển số 1 Tống Văn Trân", "landuse", "industrial", 10.76947, 106.64361],
+  ["Hẻm 1 Đặng Thùy Trâm", "highway", "residential", 10.82557, 106.70245],
+  ["Hẻm 1/46 Đặng Thùy Trâm", "highway", "residential", 10.82575, 106.70158]
+ ]
+}

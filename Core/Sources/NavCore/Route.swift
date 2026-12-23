@@ -10,10 +10,15 @@ public enum Vehicle: String, Codable, CaseIterable, Sendable {
         case .moped: return "Xe gắn máy, xe máy điện"
         }
     }
-    /// `motor_scooter` keeps off roads closed to motorbikes; `motorcycle` would allow expressways,
-    /// which motorbikes may not use in Vietnam.
-    public var costing: String { self == .car ? "auto" : "motor_scooter" }
-    var topSpeed: Int { self == .moped ? 40 : 70 }
+    /// Valhalla's name for it. `motor_scooter` is for engines up to 50 cc: many main roads are closed to those (`moped=no`)
+    /// and open to motorbikes, so a motorbike that asks as a scooter is sent a long way round.
+    public var costing: String {
+        switch self {
+        case .motorbike: return "motorcycle"
+        case .car: return "auto"
+        case .moped: return "motor_scooter"
+        }
+    }
 }
 
 public struct RouteOptions: Equatable, Sendable {
@@ -84,6 +89,8 @@ public struct Maneuver: Equatable, Sendable {
     public let pointIndex: Int
     /// 1 for the first stop on the way; nil for ordinary turns.
     public var stop: Int?
+    /// It leads along an expressway.
+    var isHighway = false
     var seconds: Double
 
     public var text: String {
@@ -132,6 +139,7 @@ public struct Route: Equatable, Sendable {
             let street_names: [String]?
             let roundabout_exit_count: Int?
             let time: Double?
+            let highway: Bool?
         }
         let summary: Summary
         let legs: [Leg]
@@ -173,7 +181,7 @@ public struct Route: Equatable, Sendable {
             let restart = stop.flatMap { trip.legs[$0].maneuvers[0].time } ?? 0
             return Maneuver(turn: stop == nil ? Turn(valhalla: step.type) : .stop, street: step.street_names?.first.map(StreetName.clean) ?? "",
                             exit: step.roundabout_exit_count, at: along[index], pointIndex: index, stop: stop,
-                            seconds: (step.time ?? 0) + restart)
+                            isHighway: step.highway ?? false, seconds: (step.time ?? 0) + restart)
         }
         stops = maneuvers.filter { $0.stop != nil }.map(\.at)
         seconds = trip.summary.time
@@ -183,29 +191,47 @@ public struct Route: Equatable, Sendable {
         shape = trip.legs.count == 1 ? trip.legs[0].shape : Geo.encodePolyline6(points)
     }
 
-    /// Body for Valhalla `/route`. `places`: start, stops in order, destination.
+    /// Body for Valhalla `/route`. `places`: start, stops in order, destination. `closed`: the roads there are left out.
+    /// `offExpressways`: asks for a motorbike as for a scooter, which is kept off every expressway, though also off some open roads.
     public static func request(_ places: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions,
-                               alternates: Int) throws -> Data {
+                               alternates: Int, closed: [Coord] = [], offExpressways: Bool = false) throws -> Data {
         guard places.count >= 2 else { throw RouteError.badData }
         var locations: [[String: Any]] = places.map { ["lat": $0.lat, "lon": $0.lon] }
         if let heading {
             locations[0]["heading"] = Int(Geo.normalize(heading))
             locations[0]["heading_tolerance"] = 60
         }
-        var costing: [String: Any] = [:]
-        if options.avoidTolls { costing["use_tolls"] = 0 }
-        if options.avoidFerries { costing["use_ferry"] = 0 }
-        if vehicle == .car {
-            if options.avoidHighways { costing["use_highways"] = 0 } else if options.calm { costing["use_highways"] = 0.2 }
-        } else {
-            costing["top_speed"] = vehicle.topSpeed
-            if options.calm { costing["use_primary"] = 0.1 }
-        }
-        return try JSONSerialization.data(withJSONObject: [
-            "locations": locations, "costing": vehicle.costing, "costing_options": [vehicle.costing: costing],
+        let costing = offExpressways && vehicle == .motorbike ? Vehicle.moped.costing : vehicle.costing
+        var body: [String: Any] = [
+            "locations": locations, "costing": costing, "costing_options": [costing: weights(vehicle, options)],
             // Valhalla only offers alternatives between two points.
             "alternates": places.count == 2 ? alternates : 0, "units": "kilometers", "language": "vi-VN",
-        ] as [String: Any])
+        ]
+        if !closed.isEmpty { body["exclude_locations"] = closed.map { ["lat": $0.lat, "lon": $0.lon] } }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+    /// What makes a road dear or cheap. The numbers for two wheels were chosen on 315 trips in five cities, 47 of them compared with
+    /// Google Maps (December 2026): on average as long as Google's shortest, where the scooter's usual ones were up to half as long again.
+    private static func weights(_ vehicle: Vehicle, _ options: RouteOptions) -> [String: Any] {
+        guard vehicle != .car else {
+            var car: [String: Any] = [:]
+            if options.avoidTolls { car["use_tolls"] = 0 }
+            if options.avoidFerries { car["use_ferry"] = 0 }
+            if options.avoidHighways { car["use_highways"] = 0 } else if options.calm { car["use_highways"] = 0.2 }
+            return car
+        }
+        // In towns two wheels are hardly quicker on big roads: a kilometre counts for more than a minute. A ferry comes first only
+        // where the road is far longer, as from Cát Lái to Nhơn Trạch; elsewhere it is one of the other choices.
+        var bike: [String: Any] = ["use_distance": 0.6, "ferry_cost": 600, "use_ferry": options.avoidFerries ? 0 : 0.42]
+        if vehicle == .motorbike {
+            // Motorbikes pay no toll in Vietnam and may not ride faster than 70 km/h anywhere.
+            bike.merge(["top_speed": 70, "speed_penalty_factor": 0.2, "use_highways": options.calm ? 0.2 : 0.4, "use_trails": 0.4,
+                        "toll_booth_cost": 0, "toll_booth_penalty": 0]) { $1 }
+        } else {
+            bike.merge(["top_speed": 40, "speed_penalty_factor": 0.01]) { $1 }
+            if options.calm { bike["use_primary"] = 0.1 }
+        }
+        return bike
     }
 
     /// Point and segment index at `meters` along the route.

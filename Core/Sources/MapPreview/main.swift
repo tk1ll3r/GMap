@@ -20,6 +20,10 @@ import NavCore
 // MapPreview roam <options as JSON> <street> [metres to a camera]
 //
 // Prints what the page is told on a ride without a route: with the map, and without.
+//
+// MapPreview hud <options as JSON> <street> [version of the page]
+//
+// The same for the face with the signs ahead.
 let arguments = CommandLine.arguments
 if arguments.count == 3, arguments[1] == "styles" {
     for style in MapStyle.allCases {
@@ -44,6 +48,16 @@ if arguments.count >= 4, arguments[1] == "roam" {
         var wire = RideWire()
         if let message = wire.update(face.fields(look, on: side)) { print(String(decoding: message, as: UTF8.self)) }
     }
+    exit(0)
+}
+if arguments.count >= 4, arguments[1] == "hud" {
+    let look = try JSONDecoder().decode(BandLook.self, from: Data(arguments[2].utf8))
+    var face = BandFace(), wire = RideWire()
+    face.road = arguments[3]
+    face.kph = 52
+    face.limit = 60
+    face.ahead = BandFace.sampleAhead
+    if let message = wire.update(face.fields(look, on: .hud, pictures: arguments.count < 5 || arguments[4] != "5")) { print(String(decoding: message, as: UTF8.self)) }
     exit(0)
 }
 let folder = URL(fileURLWithPath: arguments[1]), out = URL(fileURLWithPath: arguments[3])

@@ -98,16 +98,22 @@ struct WatchView: View {
         .padding(.leading, 4)
         link
         if band.isListed, band.needsInstall || band.installing != nil { InstallCard() }
-        HStack(spacing: 12) {
-            NavigationLink { BandLookView() } label: { BandPreview(look: settings.band, scale: 0.44) }.buttonStyle(Pressable())
-                .accessibilityHidden(true)
-            VStack(spacing: 12) {
-                fact(band.isCharging ? "battery.100.bolt" : "battery.100", band.isCharging ? .green : .gray, band.isCharging ? "Pin, đang sạc" : "Pin",
-                     band.battery.map { "\($0)%" } ?? "—")
-                NavigationLink { BandLookView() } label: { fact("paintbrush.fill", .orange, nil, "Tuỳ chỉnh giao diện", opens: true) }.buttonStyle(Pressable())
+        if settings.hud { HudPicture() } else {
+            HStack(spacing: 12) {
+                NavigationLink { BandLookView() } label: { BandPreview(look: settings.band, scale: 0.44) }.buttonStyle(Pressable())
+                    .accessibilityHidden(true)
+                VStack(spacing: 12) {
+                    fact(battery.symbol, battery.colour, battery.label, battery.value)
+                    NavigationLink { BandLookView() } label: { fact("paintbrush.fill", .orange, nil, "Tuỳ chỉnh giao diện", opens: true) }.buttonStyle(Pressable())
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        HudCard()
+        if settings.hud {
+            FactCard(symbol: battery.symbol, colour: battery.colour, label: battery.label, value: battery.value)
+            customize
+        }
         NavigationLink { BandAppsView() } label: {
             FactCard(symbol: "square.grid.2x2.fill", colour: .blue, label: "Ứng dụng", value: band.facts.apps.map { "\($0.count)" } ?? "—", opens: true)
         }
@@ -125,6 +131,16 @@ struct WatchView: View {
                 Button { band.choose(watch) } label: { row(watch) }.buttonStyle(Pressable())
             }
         }
+    }
+    private var battery: (symbol: String, colour: Color, label: String, value: String) {
+        (band.isCharging ? "battery.100.bolt" : "battery.100", band.isCharging ? .green : .gray, band.isCharging ? "Pin, đang sạc" : "Pin",
+         band.battery.map { "\($0)%" } ?? "—")
+    }
+    private var customize: some View {
+        NavigationLink { BandLookView() } label: {
+            FactCard(symbol: "paintbrush.fill", colour: .orange, label: "Chữ, bản đồ, độ sáng, rung", value: "Tuỳ chỉnh giao diện", opens: true)
+        }
+        .buttonStyle(Pressable())
     }
     /// Fills the height beside the picture.
     private func fact(_ symbol: String, _ colour: Color, _ label: String?, _ value: String, opens: Bool = false) -> some View {
@@ -199,6 +215,8 @@ struct WatchView: View {
     }
     private func leave() {
         isLeft = true
+        // Otherwise it would have the Band back at once.
+        settings.hud = false
         band.letGo()
     }
     private var room: String {
@@ -218,10 +236,7 @@ struct WatchView: View {
         Text("Nối Xiaomi Smart Band để xem bản đồ, chỗ rẽ, tốc độ và camera khi đang đi. Vòng rung trước mỗi lần rẽ.")
             .foregroundStyle(.secondary).multilineTextAlignment(.center)
         Button("Nối vòng tay") { setUp = .pair }.buttonStyle(MainButton()).padding(.top, 6)
-        NavigationLink { BandLookView() } label: {
-            FactCard(symbol: "paintbrush.fill", colour: .orange, label: "Chữ, bản đồ, độ sáng, rung", value: "Tuỳ chỉnh giao diện", opens: true)
-        }
-        .buttonStyle(Pressable())
+        customize
         trial
     }
 }

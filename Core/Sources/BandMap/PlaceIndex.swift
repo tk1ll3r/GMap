@@ -51,10 +51,7 @@ public struct PlaceIndex: Sendable {
             .sorted { $0.1 < $1.1 }.prefix(most).map(\.0)
     }
 
-    static func plain(_ text: String) -> String {
-        let letters = text.lowercased().replacingOccurrences(of: "đ", with: "d").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        return letters.split { !$0.isLetter && !$0.isNumber }.reduce("") { $0 + " " + $1 }
-    }
+    static func plain(_ text: String) -> String { SearchOrder.plain(text) }
 
     // MARK: On disk: a line for each place
 

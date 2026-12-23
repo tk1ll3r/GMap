@@ -88,6 +88,18 @@ final class RideTests: XCTestCase {
         return meters
     }
 
+    /// Điện Biên Phủ from Lê Quý Đôn to Pasteur, both on the list of the police.
+    private let lastCamera = Coord(10.782395, 106.689669), nextCamera = Coord(10.78436, 106.691657)
+    private var cameraAhead: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Camera AI sau'")).firstMatch }
+    private func rideToTheCamera() {
+        let (from, to) = (lastCamera, nextCamera)
+        for step in 0..<18 {
+            let done = (100 + 9 * Double(step)) / Geo.distance(from, to)
+            stand(Coord(from.lat + (to.lat - from.lat) * done, from.lon + (to.lon - from.lon) * done), course: Geo.bearing(from, to), speed: 9)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+    }
+
     private var search: XCUIElement { app.buttons["Tìm địa điểm hoặc địa chỉ"] }
     /// Opens the search, types and takes the first result that fits.
     private func find(_ words: String, _ part: String, pictures: Bool = false) {
@@ -268,9 +280,7 @@ final class RideTests: XCTestCase {
     /// A camera on the map says who published it, one ahead is shown, and one on the road can be saved.
     func testCameras() {
         launch()
-        // Điện Biên Phủ from Lê Quý Đôn to Pasteur, both on the list of the police.
-        let last = Coord(10.782395, 106.689669), next = Coord(10.78436, 106.691657)
-        stand(next)
+        stand(nextCamera)
         Thread.sleep(forTimeInterval: 6)
         let card = text("Phòng CSGT TP.HCM")
         // The camera is where the rider stands: in the middle of what the panel leaves free.
@@ -289,13 +299,8 @@ final class RideTests: XCTestCase {
         slide(to: roam, beside: app.buttons["Nhà"])
         roam.tap()
         XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 5))
-        let ahead = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Camera AI sau'")).firstMatch
-        for step in 0..<18 {
-            let done = (100 + 9 * Double(step)) / Geo.distance(last, next)
-            stand(Coord(last.lat + (next.lat - last.lat) * done, last.lon + (next.lon - last.lon) * done), course: Geo.bearing(last, next), speed: 9)
-            Thread.sleep(forTimeInterval: 0.9)
-        }
-        XCTAssertTrue(ahead.exists, "the camera ahead is not shown")
+        rideToTheCamera()
+        XCTAssertTrue(cameraAhead.exists, "the camera ahead is not shown")
         shot("51 camera phía trước")
         tap(app.buttons["Đánh dấu camera"], "mark a camera")
         let red = app.buttons["Camera đèn đỏ"]
@@ -359,6 +364,8 @@ final class RideTests: XCTestCase {
         tap(letters, "face without a map")
         shot("25 mặt vòng, chữ", after: 1)
         XCTAssertTrue(letters.isSelected, "the other face is not chosen")
+        tap(app.buttons["HUD"].firstMatch, "face without a route")
+        shot("25b mặt vòng, HUD", after: 1)
         back()
         for name in ["Ứng dụng", "Phần mềm"] {
             scroll(to: line(name))
@@ -397,6 +404,51 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(app.buttons["Nối vòng tay"].waitForExistence(timeout: 5), "the Band is not forgotten")
     }
 
+    /// Riding without a route: the switch in the tab of the Band, the choices of its face, a ride past a camera, and off again.
+    func testTheHud() {
+        launch(["-sampleBand", "6"])
+        tab("Đồng hồ")
+        let hud = app.switches["HUD khi không dẫn đường"].firstMatch, cameras = app.switches["Camera phạt nguội"].firstMatch
+        scroll(to: hud)
+        shot("60 HUD tắt", after: 1)
+        tap(hud, "switch of the HUD")
+        XCTAssertTrue(cameras.waitForExistence(timeout: 5), "the HUD does not go on")
+        app.swipeDown()
+        shot("61 HUD bật", after: 1)
+        tap(app.buttons["HUD là gì"], "explanation")
+        XCTAssertTrue(text("tự bật lại khi xe chạy").waitForExistence(timeout: 5), "nothing is explained")
+        tap(app.buttons["Ẩn giải thích"], "explanation, close")
+        let look = app.buttons["Giao diện HUD"]
+        scroll(to: look)
+        shot("62 HUD, lựa chọn")
+        tap(look, "look of the HUD")
+        XCTAssertTrue(app.buttons["HUD"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["HUD"].firstMatch.isSelected, "another face is open")
+        shot("63 giao diện HUD", after: 1)
+        for (i, name) in ["Kiểu", "Thông tin"].enumerated() {
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label != %@", name, name)).firstMatch
+            scroll(to: card)
+            tap(card, name)
+            shot("63\(Character(UnicodeScalar(97 + i)!)) HUD, \(name)", after: 1)
+            back()
+        }
+        back()
+
+        tab("Dẫn đường")
+        rideToTheCamera()
+        XCTAssertTrue(cameraAhead.exists, "the HUD does not see the camera")
+        shot("64 HUD bật, đang chạy")
+        XCUIDevice.shared.press(.home)
+        rideToTheCamera()
+        shot("65 HUD, app chạy nền")
+        app.activate()
+
+        tab("Đồng hồ")
+        scroll(to: hud)
+        tap(hud, "switch of the HUD")
+        XCTAssertTrue(cameras.waitForNonExistence(timeout: 5), "the HUD does not go off")
+    }
+
     func testOtherScreens() {
         launch()
         tap(app.buttons["Trạm xăng"], "fuel")
@@ -429,7 +481,7 @@ final class RideTests: XCTestCase {
 
     /// White ground, letters of the usual size.
     func testByDay() {
-        launch(["-sampleBand", "5"], size: "L", look: "light")
+        launch(["-sampleBand", "6"], size: "L", look: "light")
         shot("40 dẫn đường, sáng", after: 6)
         tab("Đồng hồ")
         shot("41 đồng hồ, sáng", after: 1)

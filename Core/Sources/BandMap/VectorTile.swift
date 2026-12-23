@@ -23,6 +23,8 @@ public struct VectorTile: Sendable {
         /// Rings of an area, or lines. The square is 0...1 on both axes, y down.
         let parts: [[SIMD2<Float>]]
         let low: SIMD2<Float>, high: SIMD2<Float>
+        /// Of a road: 1 when traffic goes the way the points do, -1 when it goes against them, 0 for both ways.
+        var oneWay = 0
     }
     struct Street: Sendable {
         let name: String
@@ -52,7 +54,7 @@ public struct VectorTile: Sendable {
                     streets.append(Street(name: StreetName.clean(street), rank: Self.rank(about["class"]), parts: parts, low: low, high: high))
                 } else if let kind = Self.kind(name, about), kind.isArea == (type == 3),
                           let (parts, low, high) = Self.lines(geometry, scale, closed: kind.isArea) {
-                    shapes.append(Shape(kind: kind, parts: parts, low: low, high: high))
+                    shapes.append(Shape(kind: kind, parts: parts, low: low, high: high, oneWay: about["oneway"].flatMap(Int.init) ?? 0))
                 }
             }
         }
@@ -182,7 +184,7 @@ public struct VectorTile: Sendable {
             }
             return out
         }
-        private static let wanted: Set = ["class", "subclass", "brunnel", "ramp", "name", "name:vi", "ref"]
+        private static let wanted: Set = ["class", "subclass", "brunnel", "ramp", "oneway", "name", "name:vi", "ref"]
     }
 
     /// Unpacks the pen moves of one feature.

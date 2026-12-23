@@ -66,14 +66,18 @@ private struct RoutePage: View {
                     .pickerStyle(.inline).labelsHidden()
             }
             Section {
-                Toggle("Tránh trạm thu phí", isOn: $settings.avoidTolls)
-                Toggle("Tránh cao tốc", isOn: $settings.avoidHighways)
+                if settings.vehicle == .car {
+                    Toggle("Tránh trạm thu phí", isOn: $settings.avoidTolls)
+                    Toggle("Tránh cao tốc", isOn: $settings.avoidHighways)
+                }
                 Toggle("Tránh phà", isOn: $settings.avoidFerries)
                 Toggle("Ít đường lớn", isOn: $settings.calmRoads)
-            } footer: { Text("Áp dụng từ lần tìm đường sau.") }
+            } footer: { Text(settings.vehicle == .car ? "Áp dụng từ lần tìm đường sau." : Self.bike) }
         }
         .navigationTitle("Tuyến đường").navigationBarTitleDisplayMode(.inline)
     }
+    private static let bike = "Áp dụng từ lần tìm đường sau. Xe máy không trả phí cầu đường và không được đưa vào cao tốc, trừ đoạn có làn riêng. "
+        + "Đường qua phà chỉ đứng đầu khi đường bộ xa hơn nhiều."
 }
 
 private struct VoicePage: View {
@@ -111,7 +115,7 @@ private struct WarningPage: View {
             Section("Giới hạn tốc độ") {
                 Group {
                     Text("Số ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app.")
-                    Text("Khi chạy không có tuyến, vài vị trí gần nhất được gửi tới máy chủ Valhalla để hỏi giới hạn của đường đang đi, trừ khi máy đã có dữ liệu đường.")
+                    Text("Khi đi không có tuyến hoặc bật HUD, chỗ bạn đang đi và khoảng 1 km đường phía trước được gửi tới máy chủ Valhalla để hỏi giới hạn tốc độ, trừ khi máy đã có dữ liệu đường.")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
             }

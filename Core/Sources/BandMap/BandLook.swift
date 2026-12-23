@@ -4,10 +4,26 @@ import NavCore
 
 /// What the rider has chosen for the Band: what it shows, how the map looks, when it buzzes, how bright it is.
 public struct BandLook: Codable, Equatable, Sendable {
-    /// The Band has two faces: large letters, and the map with a panel below it.
-    public enum Face: String, Codable, CaseIterable, Sendable { case text, map }
-    /// What a face may show besides the arrow and the distance to the turn.
-    public enum Item: String, Codable, CaseIterable, Sendable { case street, action, speed, limit, camera, clock, eta, time, far, bar, steps }
+    /// The Band has three faces: large letters, the map with a panel below it, and the one for riding without a route:
+    /// the limit, the speed, and the signs and cameras ahead.
+    public enum Face: String, Codable, CaseIterable, Sendable {
+        case text, map, hud
+        /// What it may show besides the arrow and the distance to the turn.
+        public var items: [Item] {
+            self == .hud ? [.limit, .speed, .camera, .bans, .hazards, .street, .clock]
+                : [.street, .action, .speed, .limit, .camera, .clock, .eta, .time, .far, .bar, .steps]
+        }
+    }
+    /// `bans`: signs that forbid a turn. `hazards`: level crossings and speed bumps.
+    public enum Item: String, Codable, CaseIterable, Sendable {
+        case street, action, speed, limit, camera, clock, eta, time, far, bar, steps, bans, hazards
+        /// What it tells about the road ahead.
+        public var topic: RoadTopic? {
+            switch self { case .limit: return .limit; case .camera: return .camera; case .bans: return .turn; case .hazards: return .hazard; default: return nil }
+        }
+    }
+    /// What stands on top of the face for riding without a route: the sign with the limit, or the speed.
+    public enum HudStyle: String, Codable, CaseIterable, Sendable { case sign, speed }
     /// These share one line.
     static let tripItems: Set<Item> = [.eta, .time, .far]
     /// How the Band is read: upright like a watch, or across the wrist while the hand is on the handlebar.
@@ -53,6 +69,13 @@ public struct BandLook: Codable, Equatable, Sendable {
 
     public var onText: Set<Item> = [.street, .action, .speed, .limit, .camera, .clock, .eta, .far, .bar]
     public var onMap: Set<Item> = [.street, .speed, .limit, .camera, .clock]
+    public var onHud = Set(Face.hud.items)
+    public var hudStyle = HudStyle.sign
+    /// So many signs and cameras ahead, the nearest first.
+    public var hudRows = 3
+    public static let mostRows = 3
+    /// What the rider wants to be told about on the road ahead.
+    public var topics: Set<RoadTopic> { Set(onHud.compactMap(\.topic)) }
     /// Off: large letters only, nothing to load.
     public var map = true
     /// The map only near turns, large letters in between.
@@ -61,19 +84,17 @@ public struct BandLook: Codable, Equatable, Sendable {
     public static let farTurn = 1000.0, nearTurn = 500.0, comingTurn = 700.0
     public var wrist = Wrist.upright
     private var tunes: [String: Tune] = [:]
-    private func key(_ part: BandLayout.Part, _ face: Face) -> String { face.rawValue + (wrist == .upright ? "." : ".wide.") + part.rawValue }
+    private func key(_ part: BandLayout.Part, _ face: Face) -> String {
+        face.rawValue + (face == .hud && hudStyle != .sign ? "-" + hudStyle.rawValue : "") + (wrist == .upright ? "." : ".wide.") + part.rawValue
+    }
     public func tune(_ part: BandLayout.Part, on face: Face) -> Tune { tunes[key(part, face)] ?? Tune() }
     public mutating func tune(_ part: BandLayout.Part, on face: Face, to tune: Tune) { tunes[key(part, face)] = tune == Tune() ? nil : tune }
     public func isTuned(_ face: Face) -> Bool { BandLayout.Part.allCases.contains { tune($0, on: face) != Tune() } }
     public mutating func untune(_ face: Face) { BandLayout.Part.allCases.forEach { tune($0, on: face, to: Tune()) } }
-    public func shows(_ item: Item, on face: Face) -> Bool { (face == .map ? onMap : onText).contains(item) }
+    private static func items(_ face: Face) -> WritableKeyPath<BandLook, Set<Item>> { switch face { case .text: return \.onText; case .map: return \.onMap; case .hud: return \.onHud } }
+    public func shows(_ item: Item, on face: Face) -> Bool { self[keyPath: Self.items(face)].contains(item) }
     public mutating func show(_ item: Item, on face: Face, _ on: Bool) {
-        switch (face, on) {
-        case (.map, true): onMap.insert(item)
-        case (.map, false): onMap.remove(item)
-        case (.text, true): onText.insert(item)
-        case (.text, false): onText.remove(item)
-        }
+        if on { self[keyPath: Self.items(face)].insert(item) } else { self[keyPath: Self.items(face)].remove(item) }
     }
     /// Street names on the map itself.
     public var names = true
@@ -105,6 +126,8 @@ public struct BandLook: Codable, Equatable, Sendable {
     public func shown(_ kph: Int) -> Int { kph < 3 ? 0 : max(kph + trim, 0) }
     public var cameras = true
     public var cameraMeters = 500
+    /// A buzz for the signs ahead on a ride without a route. In town there is one at every other corner.
+    public var signs = false
 
     /// Percent; nil leaves it to the Band.
     public var brightness: Int?
@@ -127,12 +150,13 @@ public struct BandLook: Codable, Equatable, Sendable {
             onText = old
             onMap = old
         }
+        read(.onHud, &onHud); read(.hudStyle, &hudStyle); read(.hudRows, &hudRows)
         read(.onText, &onText); read(.onMap, &onMap); read(.nearTurns, &nearTurns); read(.wrist, &wrist); read(.tunes, &tunes); read(.trim, &trim)
         read(.map, &map); read(.names, &names); read(.sharpness, &sharpness); read(.zoom, &zoom); read(.autoZoom, &autoZoom)
         read(.paper, &paper); read(.mark, &mark); read(.route, &route); read(.arrow, &arrow); read(.scroll, &scroll)
         read(.buzz, &buzz); read(.before, &before); read(.at, &at); read(.beforePulses, &beforePulses)
         read(.leftPulses, &leftPulses); read(.rightPulses, &rightPulses); read(.speeding, &speeding); read(.margin, &margin)
-        read(.cameras, &cameras); read(.cameraMeters, &cameraMeters); read(.saving, &saving); read(.wake, &wake)
+        read(.cameras, &cameras); read(.cameraMeters, &cameraMeters); read(.signs, &signs); read(.saving, &saving); read(.wake, &wake)
         brightness = try? c.decode(Int.self, forKey: .brightness)
     }
 
@@ -185,6 +209,32 @@ public struct TurnBuzz: Sendable {
         if told == nil, look.before > 0, p.toNext <= Double(look.before) {
             told = .before
             return .before
+        }
+        return nil
+    }
+}
+
+/// One buzz for every camera and sign on the road ahead, at the distances the rider chose.
+public struct AheadBuzz: Sendable {
+    /// Metres before a sign.
+    static let sign = 200.0
+    private var told: [String] = []
+    public init() {}
+
+    public mutating func update(_ ahead: [Ahead], look: BandLook) -> BandAlert? {
+        for thing in ahead where thing.meters > 40 && !told.contains(thing.id) {
+            let alert: BandAlert
+            switch thing.what {
+            case .camera(let place):
+                guard look.cameras, thing.meters <= Double(look.cameraMeters) else { continue }
+                alert = .camera(place.camera, Say.short(thing.meters))
+            case .sign(let kind):
+                guard look.signs, thing.meters <= Self.sign else { continue }
+                alert = .sign(kind.title, Say.short(thing.meters))
+            case .limit: continue
+            }
+            told = told.suffix(30) + [thing.id]
+            return alert
         }
         return nil
     }

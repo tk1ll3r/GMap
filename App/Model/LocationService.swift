@@ -9,9 +9,19 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// The first place may be a few minutes old: good enough to show the map and look for routes until the GPS is warm.
     private static let firstMayBe = 300.0
 
+    enum Mode {
+        /// Only while the app is on screen.
+        case idle
+        /// Without a ride, but ready for the next one: with the screen off it only notices that the phone is somewhere else.
+        case rest
+        /// As exact as it gets, also with the screen off.
+        case ride
+    }
+    private(set) var mode = Mode.idle
     private let manager = CLLocationManager()
     private var filter = FixFilter()
-    private var driving = false
+    private var driving: Bool { mode == .ride }
+    private var isOnScreen = true
     /// CLBackgroundActivitySession, which iOS 16 does not have.
     private var background: AnyObject?
     private var watchdog: Timer?
@@ -22,6 +32,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var onFix: (Fix) -> Void = { _ in }
     var onDenied: () -> Void = {}
+    /// Whether the iPhone gives this app only a rough place: kilometres wide, of no use on a road.
+    var onRough: (Bool) -> Void = { _ in }
     var onSilence: () -> Void = {}
     /// Where the top of the phone points, for when standing still.
     var onHeading: (Double) -> Void = { _ in }
@@ -40,25 +52,41 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// iOS takes the question away when the phone is locked or a call comes in, and does not bring it back by itself.
     func askAgain() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } }
 
-    /// Keeps GPS running with the screen off, only during a ride. Has to be called while the app is on screen.
-    func setDriving(_ on: Bool) {
-        driving = on
-        manager.desiredAccuracy = on ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
-        manager.allowsBackgroundLocationUpdates = on
-        manager.showsBackgroundLocationIndicator = on
+    /// From `idle` it has to be called while the app is on screen: iOS lets nobody begin in the background.
+    func set(_ next: Mode) {
+        guard next != mode else { return }
+        let isTurn = mode == .idle || next == .idle
+        mode = next
+        tune()
+        manager.allowsBackgroundLocationUpdates = next != .idle
+        manager.showsBackgroundLocationIndicator = next != .idle
+        if #available(iOS 17.0, *), isTurn {
+            (background as? CLBackgroundActivitySession)?.invalidate()
+            background = next == .idle ? nil : CLBackgroundActivitySession()
+        }
         watchdog?.invalidate()
         watchdog = nil
-        if #available(iOS 17.0, *) {
-            (background as? CLBackgroundActivitySession)?.invalidate()
-            background = on ? CLBackgroundActivitySession() : nil
-        }
-        guard on else { return }
+        guard driving else { return }
         lastFix = Date()
         watchdog = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.checkSilence() }
-        if manager.accuracyAuthorization == .reducedAccuracy {
-            manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "PreciseNavigation") { error in
-                Journal.add(.gps, "Xin vị trí chính xác: \(error?.localizedDescription ?? "được")")
-            }
+    }
+    /// The app has come onto the screen or left it, and with it the only one who looks at the compass.
+    func setOnScreen(_ on: Bool) {
+        guard on != isOnScreen else { return }
+        isOnScreen = on
+        tune()
+        if !on { manager.stopUpdatingHeading() } else if located, CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+    }
+    /// Exact places cost the most battery. Without a distance filter iOS keeps the app awake at 100 m, too.
+    private func tune() {
+        manager.desiredAccuracy = driving ? kCLLocationAccuracyBestForNavigation : mode == .idle || isOnScreen ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+    }
+    /// Asks for the exact place for as long as the app is in use. `done`: whether it is given now.
+    func askPrecise(_ done: @escaping (Bool) -> Void = { _ in }) {
+        guard manager.accuracyAuthorization == .reducedAccuracy else { return done(true) }
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "PreciseNavigation") { [weak self] error in
+            Journal.add(.gps, "Xin vị trí chính xác: \(error?.localizedDescription ?? "đã hỏi")")
+            DispatchQueue.main.async { done(self?.manager.accuracyAuthorization == .fullAccuracy) }
         }
     }
     private func checkSilence() {
@@ -84,6 +112,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Journal.add(.gps, "Quyền \(manager.authorizationStatus.rawValue), chính xác \(manager.accuracyAuthorization == .fullAccuracy)")
+        onRough(manager.accuracyAuthorization == .reducedAccuracy)
         begin()
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

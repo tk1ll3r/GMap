@@ -56,7 +56,15 @@ enum Services {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        return try await load(request)
+        let started = Date()
+        do {
+            let (data, status) = try await load(request)
+            Journal.add(.route, "Hỏi máy chủ: \(path), \(Int(-started.timeIntervalSinceNow * 1000)) ms, \(status)")
+            return (data, status)
+        } catch {
+            Journal.add(.route, "Hỏi máy chủ: \(path), \(Int(-started.timeIntervalSinceNow * 1000)) ms, \(error.localizedDescription)")
+            throw error
+        }
     }
     /// Gives up after so many seconds.
     static func within<T>(_ seconds: Double, _ ask: @escaping () async throws -> T) async throws -> T {
@@ -73,22 +81,52 @@ enum Services {
     }
 
     struct Found { let routes: [Route]; /** Found on this phone. */ let own: Bool }
-    /// `points`: start, stops in order, destination. The server knows the newest roads; when it does not answer in time,
-    /// the roads on this phone do.
-    static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions,
-                       alternates: Int) async throws -> Found {
-        let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates)
+    /// `points`: start, stops in order, destination. Motorbikes are kept off the expressways that are closed to them.
+    /// `closed`: the roads there are left out. `hurry`: the rider is on the move, and every second counts.
+    static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions, alternates: Int,
+                       closed: [Coord] = [], hurry: Bool = false) async throws -> Found {
+        func ask(offExpressways: Bool) async throws -> Found {
+            let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates,
+                                         closed: closed, offExpressways: offExpressways)
+            return try await find(body, points, hurry: hurry)
+        }
+        let found = try await ask(offExpressways: false)
+        guard vehicle == .motorbike else { return found }
+        let open = found.routes.filter { Expressways.bundled.allows($0) }
+        if open.count < found.routes.count { Journal.add(.route, "Bỏ \(found.routes.count - open.count) tuyến đi vào cao tốc cấm xe máy") }
+        guard open.isEmpty else { return Found(routes: open, own: found.own) }
+        return try await ask(offExpressways: true)
+    }
+    /// The server knows the newest roads; when it does not answer in time, the roads on this phone do. In a hurry these come first.
+    private static func find(_ body: Data, _ points: [Coord], hurry: Bool) async throws -> Found {
         func parse(_ data: Data, own: Bool) throws -> Found {
             do { return Found(routes: try Route.parse(data), own: own) } catch { throw ServiceError.noRoute }
         }
-        guard await LocalRouter.shared.knows(points) else { return try parse(await post("route", body).0, own: false) }
-        if !prefersOwn {
-            do { return try parse(try await within(alternates == 0 ? 3 : 6) { try await post("route", body).0 }, own: false) } catch is CancellationError {
-                throw CancellationError()
-            } catch {}
+        func own() async throws -> Found {
+            guard let (data, _) = await LocalRouter.shared.ask("route", body, for: points) else { throw ServiceError.offline }
+            return try parse(data, own: true)
         }
-        guard let (data, _) = await LocalRouter.shared.ask("route", body, for: points) else { throw ServiceError.offline }
-        return try parse(data, own: true)
+        guard await LocalRouter.shared.knows(points) else {
+            // After so many seconds on the road the answer would fit another place.
+            let data = hurry ? try await within(8, { try await post("route", body).0 }) : try await post("route", body).0
+            return try parse(data, own: false)
+        }
+        if prefersOwn { return try await own() }
+        if hurry, let found = try? await own() { return found }
+        do { return try parse(try await within(6, { try await post("route", body).0 }), own: false) } catch is CancellationError {
+            throw CancellationError()
+        } catch {}
+        return try await own()
+    }
+    /// One route for a rider who has left the old one: on ahead if that costs little, else back.
+    static func onward(_ points: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions, leaving: Leaving) async throws -> Found {
+        let first = try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, hurry: true)
+        var all = first.routes
+        if Onward.shouldAskAgain(all, leaving), let more = try? await within(4, {
+            try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, closed: [leaving.refused], hurry: true)
+        }) { all += more.routes }
+        try Task.checkCancellation()
+        return Found(routes: Onward.best(all, leaving).map { [$0] } ?? [], own: first.own)
     }
 
     /// Limits come from the phone's own roads where there are any: at once, and nobody else learns where the rider is.
@@ -105,11 +143,11 @@ enum Services {
         return try SpeedRules.sections(data, route: route, vehicle: vehicle)
     }
 
-    /// The road at the end of the last few places of a ride.
-    static func road(_ trail: [Coord], vehicle: Vehicle) async throws -> Road {
-        let (data, status) = try await trace(SpeedRules.request(trail: trail, vehicle: vehicle), trail)
+    /// The limits and the names of a stretch of road.
+    static func stretch(_ places: [Coord], vehicle: Vehicle) async throws -> Stretch {
+        let (data, status) = try await trace(SpeedRules.request(stretch: places, vehicle: vehicle), places)
         guard status == 200 else { throw ServiceError.busy }
-        return try SpeedRules.road(data, vehicle: vehicle)
+        return try SpeedRules.stretch(data, vehicle: vehicle)
     }
 
     /// Where a short map link leads. Only the redirect is read; the page behind it is never opened.
@@ -132,11 +170,11 @@ enum Services {
         struct Feature: Decodable { let geometry: Point; let properties: Properties }
         struct Point: Decodable { let coordinates: [Double] }
         struct Properties: Decodable {
-            let name, housenumber, street, locality, district, city, state, country: String?
+            let name, housenumber, street, locality, district, city, state, country, osm_key, osm_value: String?
         }
         let features: [Feature]
     }
-    private static func places(_ path: String, _ query: [URLQueryItem]) async throws -> [SavedPlace] {
+    private static func places(_ path: String, _ query: [URLQueryItem]) async throws -> [SearchHit] {
         var parts = URLComponents(url: photon.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         // Names as they are written there: without this Photon follows the phone's language, which it knows only in English.
         parts.queryItems = query + [URLQueryItem(name: "lang", value: "default")]
@@ -149,23 +187,28 @@ enum Services {
             var seen = Set<String>()
             let address = [line, p.locality, p.district, p.city, p.state].compactMap { $0 }.map(CityName.vietnamese)
                 .filter { !$0.isEmpty && $0 != p.name && seen.insert($0).inserted }.joined(separator: ", ")
-            return SavedPlace(name: p.name ?? (line.isEmpty ? address : line), address: address,
-                              coord: Coord(f.geometry.coordinates[1], f.geometry.coordinates[0]))
+            // A bus stop has the name of the place it serves.
+            let kind = p.osm_value == "bus_stop" ? "Trạm xe buýt" : ""
+            let place = SavedPlace(name: p.name ?? (line.isEmpty ? address : line), address: [kind, address].filter { !$0.isEmpty }.joined(separator: ", "),
+                                   coord: Coord(f.geometry.coordinates[1], f.geometry.coordinates[0]))
+            return SearchHit(place, key: p.osm_key ?? "", value: p.osm_value ?? "")
         }
     }
-    static func search(_ text: String, near: Coord?) async throws -> [SavedPlace] {
-        var query = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "limit", value: "15"),
+    /// As the server ranks them; `SearchOrder` knows what a rider wants to see first.
+    static func search(_ text: String, near: Coord?) async throws -> [SearchHit] {
+        let query = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "limit", value: "30"),
                      // Vietnam: min lon, min lat, max lon, max lat.
-                     URLQueryItem(name: "bbox", value: "102.1,8.3,109.6,23.4")]
-        if let near {
-            // Two decimals (about 1 km) rank results well enough without sending the exact position.
-            query.append(URLQueryItem(name: "lat", value: String(format: "%.2f", near.lat)))
-            query.append(URLQueryItem(name: "lon", value: String(format: "%.2f", near.lon)))
-        }
-        return try await places("api/", query)
+                     URLQueryItem(name: "bbox", value: "102.1,8.3,109.6,23.4")] + SearchOrder.useless.map { URLQueryItem(name: "osm_tag", value: "!" + $0) }
+        guard let near else { return try await places("api/", query) }
+        // Two decimals (about 1 km) rank results well enough without sending the exact position.
+        let here = [URLQueryItem(name: "lat", value: String(format: "%.2f", near.lat)), URLQueryItem(name: "lon", value: String(format: "%.2f", near.lon))]
+        let found = try await places("api/", query + here)
+        // Next to a place the server gives up too early on names from elsewhere: from the city it does not know Hồ Tràm.
+        guard !SearchOrder.isFound(text, in: found), let all = try? await places("api/", query), SearchOrder.isFound(text, in: all) else { return found }
+        return all
     }
     static func name(of c: Coord) async -> SavedPlace? {
-        try? await places("reverse", [URLQueryItem(name: "lat", value: "\(c.lat)"), URLQueryItem(name: "lon", value: "\(c.lon)")]).first
+        try? await places("reverse", [URLQueryItem(name: "lat", value: "\(c.lat)"), URLQueryItem(name: "lon", value: "\(c.lon)")]).first?.place
     }
 }
 

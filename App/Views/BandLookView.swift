@@ -1,25 +1,29 @@
 import BandMap
 import SwiftUI
 
-/// The Band's two faces: a picture of the chosen one, and a card for everything that can be changed about it.
+/// The Band's faces: a picture of the chosen one, and a card for everything that can be changed about it.
 struct BandLookView: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var band: BandManager
+    /// The face for riding without a route is being changed. Of the other two, the one that is chosen here is the one for a route.
+    @State var isHud = false
     @State private var asking = false
 
     private var look: BandLook { settings.band }
+    private var face: BandLook.Face { isHud ? .hud : look.map ? .map : .text }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("Mặt vòng", selection: $settings.band.map) {
-                    Text("Chữ").tag(false)
-                    Text("Bản đồ").tag(true)
+                Picker("Mặt vòng", selection: Binding(get: { face }, set: { isHud = $0 == .hud; if $0 != .hud { settings.band.map = $0 == .map } })) {
+                    Text("Chữ").tag(BandLook.Face.text)
+                    Text("Bản đồ").tag(BandLook.Face.map)
+                    Text("HUD").tag(BandLook.Face.hud)
                 }
                 .pickerStyle(.segmented)
                 HStack(spacing: 14) {
                     // The picture leads to where its pieces can be moved.
-                    NavigationLink { BandTuneView() } label: { BandPreview(look: look, scale: 0.72) }.buttonStyle(Pressable()).accessibilityHidden(true)
+                    NavigationLink { BandTuneView(face: face) } label: { BandPreview(look: look, face: face, scale: 0.72) }.buttonStyle(Pressable()).accessibilityHidden(true)
                     VStack(spacing: 10) { subjects }.frame(maxWidth: .infinity)
                 }
                 NavigationLink { SavingPage() } label: {
@@ -28,7 +32,7 @@ struct BandLookView: View {
                 .buttonStyle(Pressable())
                 Button("Về mặc định", role: .destructive) { asking = true }.font(.body).frame(minHeight: 44)
                     .disabled(look == BandLook())
-                    .confirmationDialog("Đưa cả hai mặt vòng về mặc định?", isPresented: $asking, titleVisibility: .visible) {
+                    .confirmationDialog("Đưa cả ba mặt vòng về mặc định?", isPresented: $asking, titleVisibility: .visible) {
                         Button("Về mặc định", role: .destructive) { settings.band = BandLook() }
                     }
             }
@@ -48,13 +52,14 @@ struct BandLookView: View {
     }
 
     @ViewBuilder private var subjects: some View {
-        if look.map { subject("map.fill", .blue, "Bản đồ", look.paper.title + ", " + look.zoom.title.lowercased()) { MapPage() } }
-        subject("textformat.size", .orange, "Cỡ & vị trí", look.isTuned(look.map ? .map : .text) ? "Đã sửa" : "Mặc định") { BandTuneView() }
-        subject("clock.fill", .cyan, "Thông tin", "\(look.facts) mục") { FactsPage() }
-        subject("gauge.with.needle", .red, "Tốc độ", look.speedWords) { SpeedPage() }
+        if face == .map { subject("map.fill", .blue, "Bản đồ", look.paper.title + ", " + look.zoom.title.lowercased()) { MapPage() } }
+        if isHud { subject("rectangle.3.group.fill", .blue, "Kiểu", look.hudStyle.title) { HudPage() } }
+        subject("textformat.size", .orange, "Cỡ & vị trí", look.isTuned(face) ? "Đã sửa" : "Mặc định") { BandTuneView(face: face) }
+        subject("clock.fill", .cyan, "Thông tin", "\(look.facts(on: face)) mục") { FactsPage(face: face) }
+        subject("gauge.with.needle", .red, "Tốc độ", look.speedWords(on: face)) { SpeedPage(face: face) }
         subject("sun.max.fill", .orange, "Độ sáng", look.brightness.map { "\($0)%" } ?? "Theo vòng") { LightPage() }
         subject("waveform", .pink, "Rung", look.buzzes ? "Bật" : "Tắt") { BuzzPage() }
-        subject("applewatch.side.right", .indigo, "Tay đeo", look.wrist.title) { WristPage() }
+        subject("applewatch.side.right", .indigo, "Tay đeo", look.wrist.title) { WristPage(face: face) }
     }
     private func subject<Page: View>(_ symbol: String, _ colour: Color, _ title: String, _ value: String, @ViewBuilder _ page: () -> Page) -> some View {
         NavigationLink { page() } label: {
@@ -78,7 +83,8 @@ struct BandLookView: View {
 /// One subject: the picture stays in sight while its choices are changed.
 private struct LookPage<Content: View>: View {
     let title: String
-    var isPictured = true
+    /// The picture to go with it; nil for choices that cannot be seen.
+    var face: BandLook.Face?
     @ViewBuilder let content: Content
     @EnvironmentObject private var settings: Settings
     @Environment(\.verticalSizeClass) private var height
@@ -86,7 +92,7 @@ private struct LookPage<Content: View>: View {
     var body: some View {
         let layout = height == .compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
-            if isPictured { BandPreview(look: settings.band, scale: 0.44, isLevel: true).padding(10).frame(maxWidth: height == .compact ? nil : .infinity) }
+            if let face { BandPreview(look: settings.band, face: face, scale: 0.44, isLevel: true).padding(10).frame(maxWidth: height == .compact ? nil : .infinity) }
             Form { content }
         }
         .background(Color.ground)
@@ -97,7 +103,7 @@ private struct LookPage<Content: View>: View {
 private struct MapPage: View {
     @EnvironmentObject var settings: Settings
     var body: some View {
-        LookPage(title: "Bản đồ") {
+        LookPage(title: "Bản đồ", face: .map) {
             Section {
                 Picker("Mức phóng", selection: $settings.band.zoom) { ForEach(BandLook.Zoom.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Toggle("Tự thu xa khi đi nhanh", isOn: $settings.band.autoZoom)
@@ -114,37 +120,59 @@ private struct MapPage: View {
     }
 }
 
+private struct HudPage: View {
+    @EnvironmentObject var settings: Settings
+    var body: some View {
+        LookPage(title: "Kiểu", face: .hud) {
+            Section {
+                Picker("Phần to nhất", selection: $settings.band.hudStyle) { ForEach(BandLook.HudStyle.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            } header: { Text("Phần to nhất") } footer: { Text("Cỡ và vị trí được nhớ riêng cho từng kiểu.") }
+            Section {
+                Stepper("Số biển báo: \(settings.band.hudRows)", value: $settings.band.hudRows, in: 1...BandLook.mostRows)
+            } footer: { Text("Biển báo và camera phía trước, gần nhất nằm trên cùng. Bớt dòng thì phần còn lại to hơn.") }
+        }
+    }
+}
+
 private struct FactsPage: View {
     @EnvironmentObject var settings: Settings
+    let face: BandLook.Face
     private static let words: [BandLook.Item] = [.street, .action, .steps, .camera], trip: [BandLook.Item] = [.clock, .eta, .time, .far, .bar]
-    private var face: BandLook.Face { settings.band.map ? .map : .text }
+    private static let signs: [BandLook.Item] = [.limit, .camera, .bans, .hazards], others: [BandLook.Item] = [.speed, .street, .clock]
     var body: some View {
-        LookPage(title: "Thông tin") {
-            Section { ForEach(Self.words, id: \.self) { toggle($0) } } header: { Text("Chỗ rẽ và đường đi") } footer: {
-                Text(settings.band.map ? "Chọn riêng cho mặt bản đồ. Mặt chữ giữ lựa chọn của nó." : "Chọn riêng cho mặt chữ. Mặt bản đồ giữ lựa chọn của nó.")
-            }
-            Section { ForEach(Self.trip, id: \.self) { toggle($0) } } header: { Text("Thời gian và quãng đường") } footer: {
-                Text("Giờ đến, thời gian và quãng đường còn lại nằm chung một dòng. Bật cả ba thì chúng thay nhau mỗi 5 giây.")
+        LookPage(title: "Thông tin", face: face) {
+            if face == .hud {
+                Section { toggles(Self.signs) } header: { Text("Biển báo và camera") } footer: { Text("Mục nào tắt thì vòng không hiện và iPhone cũng không đọc.") }
+                Section { toggles(Self.others) }
+            } else {
+                Section { toggles(Self.words) } header: { Text("Chỗ rẽ và đường đi") } footer: {
+                    Text(face == .map ? "Chọn riêng cho mặt bản đồ. Mặt chữ giữ lựa chọn của nó." : "Chọn riêng cho mặt chữ. Mặt bản đồ giữ lựa chọn của nó.")
+                }
+                Section { toggles(Self.trip) } header: { Text("Thời gian và quãng đường") } footer: {
+                    Text("Giờ đến, thời gian và quãng đường còn lại nằm chung một dòng. Bật cả ba thì chúng thay nhau mỗi 5 giây.")
+                }
             }
             Section { Toggle("Cuộn tên đường dài", isOn: $settings.band.scroll) } footer: { Text("Khi tắt, tên dài xuống tối đa hai dòng.") }
         }
     }
-    private func toggle(_ item: BandLook.Item) -> some View { ItemToggle(item: item, face: face) }
+    private func toggles(_ items: [BandLook.Item]) -> some View { ForEach(items, id: \.self) { ItemToggle(item: $0, face: face) } }
 }
-private struct ItemToggle: View {
+struct ItemToggle: View {
     let item: BandLook.Item
     let face: BandLook.Face
+    var title: String?
     @EnvironmentObject var settings: Settings
     var body: some View {
-        Toggle(item.title, isOn: Binding(get: { settings.band.shows(item, on: face) }, set: { settings.band.show(item, on: face, $0) }))
+        Toggle(title ?? item.title, isOn: Binding(get: { settings.band.shows(item, on: face) }, set: { settings.band.show(item, on: face, $0) }))
     }
 }
 
 private struct SpeedPage: View {
     @EnvironmentObject var settings: Settings
-    private var face: BandLook.Face { settings.band.map ? .map : .text }
+    let face: BandLook.Face
     var body: some View {
-        LookPage(title: "Tốc độ") {
+        LookPage(title: "Tốc độ", face: face) {
             Section {
                 ItemToggle(item: .speed, face: face)
                 ItemToggle(item: .limit, face: face)
@@ -167,7 +195,7 @@ private struct SpeedPage: View {
 private struct LightPage: View {
     @EnvironmentObject var settings: Settings
     var body: some View {
-        LookPage(title: "Độ sáng", isPictured: false) {
+        LookPage(title: "Độ sáng") {
             Section {
                 Toggle("Theo vòng", isOn: Binding(get: { settings.band.brightness == nil }, set: { settings.band.brightness = $0 ? nil : 70 }))
                 if let level = settings.band.brightness {
@@ -187,7 +215,7 @@ private struct BuzzPage: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var band: BandManager
     var body: some View {
-        LookPage(title: "Rung", isPictured: false) {
+        LookPage(title: "Rung") {
             Section {
                 Toggle("Rung ở chỗ rẽ", isOn: $settings.band.buzz)
                 if settings.band.buzz {
@@ -208,7 +236,10 @@ private struct BuzzPage: View {
             Section {
                 Toggle("Rung khi sắp tới camera", isOn: $settings.band.cameras)
                 meters("Báo camera khi còn", $settings.band.cameraMeters, [200, 300, 500, 800, 1000])
-            } footer: { Text("Khoảng cách này cũng là lúc camera hiện lên mặt vòng.") }
+            } footer: { Text("Khoảng cách này cũng là lúc camera hiện lên mặt chữ và mặt bản đồ. Mặt HUD hiện camera từ 1 km.") }
+            Section {
+                Toggle("Rung khi sắp tới biển báo", isOn: $settings.band.signs)
+            } footer: { Text("Chỉ có ở mặt HUD, một nhịp ngắn khi còn 200 m. Trong phố có nhiều biển cấm rẽ nên vòng sẽ rung khá thường xuyên.") }
         }
     }
     private func meters(_ title: String, _ value: Binding<Int>, _ choices: [Int]) -> some View {
@@ -221,8 +252,9 @@ private struct BuzzPage: View {
 
 private struct WristPage: View {
     @EnvironmentObject var settings: Settings
+    let face: BandLook.Face
     var body: some View {
-        LookPage(title: "Tay đeo") {
+        LookPage(title: "Tay đeo", face: face) {
             Section {
                 Picker("Hướng mặt vòng", selection: $settings.band.wrist) { ForEach(BandLook.Wrist.allCases, id: \.self) { Text($0.about).tag($0) } }
                     .pickerStyle(.inline).labelsHidden()
@@ -234,7 +266,7 @@ private struct WristPage: View {
 private struct SavingPage: View {
     @EnvironmentObject var settings: Settings
     var body: some View {
-        LookPage(title: "Tiết kiệm pin", isPictured: false) {
+        LookPage(title: "Tiết kiệm pin") {
             Section {
                 Toggle("Chỉ hiện bản đồ gần chỗ rẽ", isOn: $settings.band.nearTurns).disabled(!settings.band.map)
             } footer: { Text("Còn hơn 1 km tới chỗ rẽ thì vòng chuyển sang mặt chữ và ngừng tải ảnh. Bản đồ trở lại từ 500 m.") }
@@ -245,10 +277,13 @@ private struct SavingPage: View {
                     Picker("Sáng lại khi còn", selection: $settings.band.wake) { ForEach([100, 200, 300, 500], id: \.self) { Text("\($0) m").tag($0) } }
                 }
             } header: { Text("Màn hình khi còn xa chỗ rẽ") } footer: {
-                switch settings.band.saving {
-                case .none: Text("Màn hình vòng sáng suốt chuyến đi.")
-                case .dim: Text("Màn hình giảm sáng giữa hai chỗ rẽ, sáng lại khi gần tới hoặc khi có cảnh báo. Dưới nắng có thể khó nhìn.")
-                case .rest: Text("Màn hình tắt giữa hai chỗ rẽ, giơ tay để xem. Hãy bật nâng cổ tay để sáng màn hình trong cài đặt của vòng. Nếu vòng không tự sáng lại được, app chuyển sang giảm sáng tới hết chuyến.")
+                VStack(alignment: .leading, spacing: 6) {
+                    switch settings.band.saving {
+                    case .none: Text("Màn hình vòng sáng suốt chuyến đi.")
+                    case .dim: Text("Màn hình giảm sáng giữa hai chỗ rẽ, sáng lại khi gần tới hoặc khi có cảnh báo. Dưới nắng có thể khó nhìn.")
+                    case .rest: Text("Màn hình tắt giữa hai chỗ rẽ, giơ tay để xem. Hãy bật nâng cổ tay để sáng màn hình trong cài đặt của vòng. Nếu vòng không tự sáng lại được, app chuyển sang giảm sáng tới hết chuyến.")
+                    }
+                    if settings.band.saving != .none { Text("Trên mặt HUD, biển báo và camera được tính như chỗ rẽ.") }
                 }
             }
         }
@@ -259,19 +294,19 @@ private struct SavingPage: View {
 private struct BandTuneView: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.verticalSizeClass) private var height
+    let face: BandLook.Face
     /// While a finger is on the glass. The Band hears of it when the finger is gone.
     @State private var draft: BandLook?
     @State private var held: (part: BandLayout.Part, tune: BandLook.Tune)?
     @State private var part: BandLayout.Part?
 
     private var look: BandLook { draft ?? settings.band }
-    private var face: BandLook.Face { look.map ? .map : .text }
 
     var body: some View {
         let isSide = height == .compact
         let layout = isSide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 14))
         layout {
-            BandPreview(look: look, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part, note: place) { drag($0, $1, $2) }
+            BandPreview(look: look, face: face, scale: isSide ? 0.5 : look.wrist == .upright ? 0.74 : 0.66, isLevel: true, marked: part, note: place) { drag($0, $1, $2) }
             ScrollView { controls.padding(.horizontal, 16).padding(.bottom, 20) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -310,10 +345,17 @@ private struct BandTuneView: View {
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Kéo từng phần trên hình để dời chỗ. Chạm vào một phần để đổi cỡ.")
-                Text(look.map ? "Chỉnh ở đây chỉ đổi mặt bản đồ." : "Chỉnh ở đây chỉ đổi mặt chữ.").foregroundStyle(.secondary)
+                Text(only).foregroundStyle(.secondary)
                 chooser
             }
             .font(.callout).card()
+        }
+    }
+    private var only: String {
+        switch face {
+        case .text: return "Chỉnh ở đây chỉ đổi mặt chữ."
+        case .map: return "Chỉnh ở đây chỉ đổi mặt bản đồ."
+        case .hud: return "Chỉnh ở đây chỉ đổi mặt HUD."
         }
     }
     /// For small pieces, and for those who cannot see the picture.
@@ -385,17 +427,17 @@ private struct BandTuneView: View {
 }
 
 extension BandLook {
-    /// How many facts the chosen face shows besides the turn itself and the speed.
-    var facts: Int { (map ? onMap : onText).subtracting([.speed, .limit]).count }
-    var speedWords: String {
-        switch (shows(.speed, on: map ? .map : .text), shows(.limit, on: map ? .map : .text)) {
+    /// How many facts a face shows besides the turn itself and the speed.
+    func facts(on face: Face) -> Int { face.items.filter { $0 != .speed && $0 != .limit && shows($0, on: face) }.count }
+    func speedWords(on face: Face) -> String {
+        switch (shows(.speed, on: face), shows(.limit, on: face)) {
         case (true, true): return "Kèm giới hạn"
         case (true, false): return "Đang hiện"
         case (false, true): return "Chỉ giới hạn"
         case (false, false): return "Ẩn"
         }
     }
-    var buzzes: Bool { buzz || speeding || cameras }
+    var buzzes: Bool { buzz || speeding || cameras || signs }
     var savingWords: String {
         switch (map && nearTurns, saving) {
         case (false, .none): return "Tắt"
@@ -419,8 +461,13 @@ extension BandLook.Item {
         case .far: return "Quãng đường còn lại"
         case .bar: return "Thanh tiến độ"
         case .steps: return "Chỗ rẽ sau đó"
+        case .bans: return "Biển cấm rẽ, quay đầu"
+        case .hazards: return "Đường sắt, gờ giảm tốc"
         }
     }
+}
+extension BandLook.HudStyle {
+    var title: String { switch self { case .sign: return "Biển giới hạn"; case .speed: return "Tốc độ" } }
 }
 extension BandLayout.Part {
     var title: String {
@@ -436,6 +483,7 @@ extension BandLayout.Part {
         case .trip: return "Quãng đường, giờ đến"
         case .bar: return "Thanh tiến độ"
         case .then: return "Chỗ rẽ sau đó"
+        case .ahead: return "Biển báo phía trước"
         }
     }
 }

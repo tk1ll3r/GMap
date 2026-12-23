@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Draw the turn arrows for the Band: scripts/make_band_icons.py. Needs Pillow."""
+"""Draw the turn arrows, the traffic signs and the rider's marks for the Band: scripts/make_band_icons.py. Needs Pillow."""
 import math
 import os
 import shutil
 import subprocess
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "watch", "src", "common")
@@ -144,7 +144,124 @@ def dot_mark(pen):
     pen.round(26, 28, 11.5, BLUE)
 
 
+# MARK: Traffic signs, on a square of 60 x 60: BandLayout.sign
+
+SIGN = 60
+RED, INK, SIGN_BLUE, YELLOW = (226, 38, 29, 255), (17, 17, 17, 255), (30, 100, 214, 255), (255, 213, 46, 255)
+TURNS = {"Left": [(38, 47), (38, 26), (20, 26)], "Right": [(22, 47), (22, 26), (40, 26)], "Straight": [(30, 48), (30, 19)],
+         "UTurn": [(38.5, 47), (38.5, 17.5), (22.5, 17.5), (22.5, 37)]}
+
+
+class Sign(Pen):
+    def __init__(self):
+        super().__init__(Image.new("RGBA", (SIGN * FINE, SIGN * FINE), (0, 0, 0, 0)))
+
+    def path(self, points, width, fill, radius=5):
+        """A thick line with an arrow head on its last point."""
+        (ax, ay), (bx, by) = points[-2], points[-1]
+        far = math.dist((ax, ay), (bx, by))
+        ux, uy = (bx - ax) / far, (by - ay) / far
+        path = rounded(points[:-1] + [(bx + ux, by + uy)], radius) if len(points) > 2 else points
+        for (px, py), (qx, qy) in zip(path, path[1:]):
+            long = math.dist((px, py), (qx, qy)) or 1
+            nx, ny = (py - qy) / long * width / 2, (qx - px) / long * width / 2
+            self.shape([(px + nx, py + ny), (qx + nx, qy + ny), (qx - nx, qy - ny), (px - nx, py - ny)], fill)
+        for x, y in path[1:-1]:
+            self.round(x, y, width / 2, fill)
+        head = width * 1.25
+        self.shape([(bx - uy * head, by + ux * head), (bx + ux * head * 1.35, by + uy * head * 1.35), (bx + uy * head, by - ux * head)], fill)
+
+    def ring(self):
+        self.round(30, 30, 30, RED)
+        self.round(30, 30, 23.5, WHITE)
+
+    def text(self, words, x, y, size, fill):
+        font = ImageFont.truetype(os.path.join(OUT, "bold.ttf"), int(size * FINE))
+        ImageDraw.Draw(self.image).text((x * FINE, y * FINE), words, font=font, fill=fill, anchor="mm")
+
+    def camera(self, x, y, wide, fill=RED):
+        high = wide * 0.66
+        self.box(x - wide * 0.2, y - high * 0.72, wide * 0.4, high * 0.4, wide * 0.06, fill)
+        self.box(x - wide / 2, y - high / 2, wide, high, wide * 0.12, fill)
+        self.round(x, y + high * 0.02, wide * 0.21, WHITE)
+        self.round(x, y + high * 0.02, wide * 0.115, fill)
+
+    def warning(self):
+        """The yellow triangle with its red edge."""
+        for inside, r, fill in ((0, 3.5, RED), (6.2, 1, YELLOW)):
+            top, low, half = 6 + inside * 2, 53.5 - inside, 26.5 - inside * 1.73
+            corners = [(30, top), (30 + half, low), (30 - half, low)]
+            self.shape(corners, fill)
+            for (px, py), (qx, qy) in zip(corners, corners[1:] + corners[:1]):
+                for i in range(41):
+                    self.round(px + (qx - px) * i / 40, py + (qy - py) * i / 40, r, fill)
+
+    def save(self, name):
+        small = self.image.resize((SIGN, SIGN), Image.LANCZOS)
+        # Two dozen colours look the same and take a third of the room.
+        small.quantize(28, method=Image.Quantize.FASTOCTREE).convert("RGBA").save(os.path.join(OUT, "sign", name + ".png"), optimize=True)
+
+
+def signs():
+    shutil.rmtree(os.path.join(OUT, "sign"), ignore_errors=True)
+    os.makedirs(os.path.join(OUT, "sign"))
+    for turn, path in TURNS.items():
+        ban = Sign()
+        ban.ring()
+        ban.path(path, 6.6, INK)
+        # Over the arrow, from corner to corner.
+        x = 13.2 if turn != "Right" else 46.8
+        nx, ny = (1.8, -1.8) if turn != "Right" else (1.8, 1.8)
+        ban.shape([(x + nx, 13.2 + ny), (60 - x + nx, 46.8 + ny), (60 - x - nx, 46.8 - ny), (x - nx, 13.2 - ny)], RED)
+        ban.save("no" + turn)
+        if turn == "UTurn":
+            continue
+        order = Sign()
+        order.round(30, 30, 30, WHITE)
+        order.round(30, 30, 27.5, SIGN_BLUE)
+        order.path(path, 7, WHITE)
+        order.save("only" + turn)
+    for name in ("camera", "cameraRed", "cameraAI"):
+        eye = Sign()
+        eye.ring()
+        if name == "camera":
+            eye.camera(30, 31, 31)
+        elif name == "cameraRed":
+            eye.camera(23, 31, 23)
+            eye.box(37.5, 17, 11, 27, 3.5, INK)
+            for y, colour in ((22, (255, 82, 68, 255)), (30.5, (255, 205, 60, 255)), (39, (64, 200, 100, 255))):
+                eye.round(43, y, 3.4, colour)
+        else:
+            eye.camera(30, 24, 25)
+            eye.text("AI", 30, 42.5, 16, INK)
+        eye.save(name)
+    for limit in list(range(5, 81, 5)) + [90, 100, 110, 120]:
+        there = Sign()
+        there.ring()
+        there.text(str(limit), 30, 30.5, 27 if limit < 100 else 21.5, INK)
+        there.save(f"limit{limit}")
+    rail = Sign()
+    rail.warning()
+    # An engine from the side: chimney, boiler, cab and wheels.
+    rail.box(21, 25.5, 4.4, 9, 0.8, INK)
+    rail.box(17.5, 32, 21, 8.5, 2, INK)
+    rail.box(32.5, 24.5, 9, 16, 1.2, INK)
+    rail.box(34.6, 27.4, 4.8, 4.6, 0.6, YELLOW)
+    for x in (21.5, 29.5, 38):
+        rail.round(x, 42.2, 3.3, INK)
+    rail.save("rail")
+    bump = Sign()
+    bump.warning()
+    bump.box(14.5, 40.5, 31, 4, 1, INK)
+    for x in (23, 37):
+        layer = Image.new("RGBA", bump.image.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).pieslice([(x - 6.4) * FINE, 31 * FINE, (x + 6.4) * FINE, 52 * FINE], 180, 360, fill=INK)
+        bump.image.alpha_composite(layer)
+    bump.save("bump")
+
+
 def main():
+    signs()
     for folder in SIZES:
         shutil.rmtree(os.path.join(OUT, folder), ignore_errors=True)
         os.makedirs(os.path.join(OUT, folder))

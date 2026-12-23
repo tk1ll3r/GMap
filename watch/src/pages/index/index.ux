@@ -32,6 +32,9 @@
         <div class="done" if="{{fill}}" style="{{fill}}"></div>
         <image if="{{b.arrow}}" src="/common/{{mapped ? 'turn' : 'large'}}/{{turn}}.png" style="{{b.arrow}}"></image>
         <image if="{{b.then}}" src="/common/turn/{{then}}.png" style="{{b.then}}"></image>
+        <image if="{{b.p1}}" src="/common/sign/{{p1}}.png" style="{{b.p1}}"></image>
+        <image if="{{b.p2}}" src="/common/sign/{{p2}}.png" style="{{b.p2}}"></image>
+        <image if="{{b.p3}}" src="/common/sign/{{p3}}.png" style="{{b.p3}}"></image>
       </stack>
       <stack class="layer">
         <text class="bold" if="{{b.clock}}" style="{{b.clock}}">{{clock}}</text>
@@ -46,6 +49,9 @@
         <text class="{{warn ? 'warn' : 'name'}}" if="{{b.street && !run}}" style="{{b.street}}">{{street}}</text>
         <text class="soft" if="{{b.trip}}" style="{{b.trip}}">{{trip}}</text>
         <text class="soft" if="{{b.gap}}" style="{{b.gap}}">{{gap}}</text>
+        <text class="bold" if="{{b.d1}}" style="{{b.d1}}">{{d1}}</text>
+        <text class="bold" if="{{b.d2}}" style="{{b.d2}}">{{d2}}</text>
+        <text class="bold" if="{{b.d3}}" style="{{b.d3}}">{{d3}}</text>
       </stack>
     </stack>
 
@@ -60,8 +66,8 @@
     </div>
 
     <div class="ask" if="{{asking}}">
-      <text class="head">Dừng chỉ đường?</text>
-      <text class="button end" onclick="stop">Dừng</text>
+      <text class="head">{{hud ? 'Tắt HUD?' : 'Dừng chỉ đường?'}}</text>
+      <text class="button end" onclick="stop">{{hud ? 'Tắt' : 'Dừng'}}</text>
       <text class="button" onclick="unask">Đi tiếp</text>
     </div>
   </stack>

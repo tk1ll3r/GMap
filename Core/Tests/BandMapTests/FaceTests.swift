@@ -31,6 +31,25 @@ final class FaceTests: XCTestCase {
         return try Route.parse(Data(contentsOf: file))[0]
     }
 
+    func testOneBuzzForEverythingAhead() {
+        var look = BandLook(), buzz = AheadBuzz()
+        let camera = Place(id: "c", kind: .camera, coord: Coord(10.77, 106.7), name: "", camera: .red)
+        func see(_ sign: Double, _ far: Double) -> BandAlert? {
+            buzz.update([Ahead(.sign(.noLeft), meters: sign, id: "s"), Ahead(.limit(50), meters: 210, id: "l"), Ahead(.camera(camera), meters: far, id: "c")], look: look)
+        }
+        XCTAssertNil(see(300, 700))
+        XCTAssertNil(see(150, 550), "signs only for those who want it")
+        XCTAssertEqual(see(90, 490), .camera(.red, "500 m"))
+        XCTAssertNil(see(80, 480), "once")
+        look.signs = true
+        XCTAssertEqual(see(70, 470), .sign("Cấm rẽ trái", "70 m"))
+        XCTAssertNil(see(60, 460))
+        (look, buzz) = (BandLook(), AheadBuzz())
+        look.cameras = false
+        XCTAssertNil(see(90, 100))
+        look.cameras = true
+        XCTAssertNil(see(90, 30), "too late")
+    }
     func testFaceOfARealRide() throws {
         let route = try route()
         var guide = Guide(route)
@@ -214,5 +233,97 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(Say.brief(20), "1 phút")
         XCTAssertEqual(Say.brief(59 * 60), "59 phút")
         XCTAssertEqual(Say.brief(65 * 60), "1:05 giờ")
+    }
+
+    // MARK: Without a route: the signs ahead
+
+    private func hud() -> BandFace {
+        var face = BandFace()
+        (face.kph, face.limit, face.road) = (52, 60, "Nguyễn Huệ")
+        face.ahead = BandFace.sampleAhead
+        return face
+    }
+    func testTheSignsAhead() throws {
+        var look = BandLook(), face = hud()
+        let w = face.words(look, on: .hud)
+        XCTAssertEqual(w.signs, [.init("noLeft", "150 m"), .init("camera", "400 m"), .init("noUTurn", "650 m")])
+        XCTAssertEqual([w.street, w.turn, w.camera], ["Nguyễn Huệ", "", ""])
+        XCTAssertEqual([w.kph, w.limit], [52, 60])
+        XCTAssertFalse(w.isNote)
+        // Only what the rider wants to be told, and no more rows than chosen.
+        look.show(.camera, on: .hud, false)
+        XCTAssertEqual(look.topics, [.limit, .turn, .hazard])
+        XCTAssertEqual(face.words(look, on: .hud).signs.map(\.picture), ["noLeft", "noUTurn", "rail"], "the next one moves up")
+        look.show(.bans, on: .hud, false)
+        XCTAssertEqual(face.words(look, on: .hud).signs.map(\.picture), ["rail", "limit40"])
+        look.show(.bans, on: .hud, true)
+        look.hudRows = 1
+        XCTAssertEqual(face.words(look, on: .hud).signs.count, 1)
+        look.show(.camera, on: .hud, true)
+        XCTAssertEqual(look.onMap, BandLook().onMap, "the other faces keep their own choices")
+        // Pages up to version 5 have no pictures of signs.
+        let old = face.words(look, on: .hud, pictures: false)
+        XCTAssertEqual(old.signs, [])
+        XCTAssertEqual(old.camera, "Cấm rẽ trái 150 m")
+        // Warnings, and a street without a name.
+        face.road = nil
+        face.note = .gps(nil)
+        XCTAssertTrue(face.words(look, on: .hud).isNote)
+        face.road = ""
+        XCTAssertEqual(face.words(look, on: .hud).street, "")
+        face.problem = "Mất tín hiệu GPS"
+        XCTAssertEqual(face.words(look, on: .hud).street, "Mất tín hiệu GPS")
+        look.show(.street, on: .hud, false)
+        XCTAssertEqual(face.words(look, on: .hud).street, "Mất tín hiệu GPS", "a warning needs no permission")
+    }
+    func testTheHudForThePage() throws {
+        var look = BandLook()
+        let f = hud().fields(look, on: .hud)
+        XCTAssertEqual([f["hud"], f["p1"], f["d1"], f["p3"], f["turn"]], [1, "noLeft", "150 m", "noUTurn", ""])
+        guard case .table(let box) = f["box"] else { return XCTFail() }
+        XCTAssertEqual(Set(box.keys), ["clock", "ring", "limit", "speed", "unit", "p1", "p2", "p3", "d1", "d2", "d3", "street", "flash"])
+        guard case .list(let sign) = box["p1"] else { return XCTFail() }
+        XCTAssertEqual(Array(sign[2...3]), [60, 60], "as large as it was drawn")
+        XCTAssertNil(hud().fields(look, on: .text)["hud"])
+        // Every picture that may be named.
+        XCTAssertEqual(Ahead.What.pictures.count, 32)
+        XCTAssertNil(Ahead.What.limit(37).picture)
+        // A buzz is enough: the sign is on the glass already.
+        XCTAssertEqual(BandAlert.camera(.red, "200 m").fields(look, on: .hud), ["buzz": "short", "times": 1])
+        XCTAssertNotNil(BandAlert.camera(.red, "200 m").fields(look, on: .map)["title"])
+        // Both ways to lay it out keep their own places.
+        look.tune(.ahead, on: .hud, to: .init(x: 5))
+        XCTAssertTrue(look.isTuned(.hud))
+        look.hudStyle = .speed
+        XCTAssertFalse(look.isTuned(.hud))
+        let big = BandLayout(hud().words(look, on: .hud), look, on: .hud), usual = BandLayout(hud().words(BandLook(), on: .hud), on: .hud)
+        XCTAssertGreaterThan(try XCTUnwrap(big.boxes[.speed]).font, try XCTUnwrap(usual.boxes[.speed]).font * 1.4)
+        XCTAssertLessThan(try XCTUnwrap(big.boxes[.speed]).y, try XCTUnwrap(big.boxes[.ring]).y)
+    }
+    func testSignsStayWhereTheyAre() throws {
+        // Whether one is known or three: the first row is always in the same place, also when the rider has moved and enlarged them.
+        for tune in [BandLook.Tune(), .init(x: 4, y: 12, size: 90), .init(y: -8, size: 110)] {
+            for wrist in BandLook.Wrist.allCases {
+                var look = BandLook(), one = hud()
+                look.wrist = wrist
+                look.tune(.ahead, on: .hud, to: tune)
+                let all = BandLayout(hud().words(look, on: .hud), look, on: .hud)
+                one.ahead = [one.ahead[0]]
+                let single = BandLayout(one.words(look, on: .hud), look, on: .hud)
+                XCTAssertEqual(single.boxes[.p1], all.boxes[.p1])
+                XCTAssertNil(single.boxes[.p2])
+                one.ahead = []
+                XCTAssertEqual(BandLayout(one.words(look, on: .hud), look, on: .hud).boxes[.ring], all.boxes[.ring])
+            }
+        }
+    }
+    func testHudChoicesAreKept() throws {
+        var look = BandLook()
+        look.show(.hazards, on: .hud, false)
+        (look.hudStyle, look.hudRows) = (.speed, 2)
+        look.tune(.speed, on: .hud, to: .init(size: 120))
+        XCTAssertEqual(try JSONDecoder().decode(BandLook.self, from: JSONEncoder().encode(look)), look)
+        // Written before there was such a face.
+        XCTAssertEqual(try JSONDecoder().decode(BandLook.self, from: Data(#"{"map":false}"#.utf8)).onHud, Set(BandLook.Face.hud.items))
     }
 }

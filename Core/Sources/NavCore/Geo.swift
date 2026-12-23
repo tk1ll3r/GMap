@@ -43,6 +43,16 @@ public enum Geo {
         return (o.x * o.x + o.y * o.y).squareRoot()
     }
 
+    /// The nearest place to `c` on the straight line from `a` to `b`: metres away from it, and the part of the line before it, 0...1.
+    public static func nearest(_ c: Coord, from a: Coord, to b: Coord) -> (meters: Double, part: Double) {
+        let p = offset(c, a), q = offset(c, b)
+        let dx = q.x - p.x, dy = q.y - p.y, square = dx * dx + dy * dy
+        let t = square > 0 ? min(max(-(p.x * dx + p.y * dy) / square, 0), 1) : 0
+        let x = p.x + t * dx, y = p.y + t * dy
+        return ((x * x + y * y).squareRoot(), t)
+    }
+    static func away(_ c: Coord, from a: Coord, to b: Coord) -> Double { nearest(c, from: a, to: b).meters }
+
     /// Degrees clockwise from north, 0..<360.
     public static func bearing(_ a: Coord, _ b: Coord) -> Double {
         let o = offset(a, b)

@@ -31,7 +31,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 5
+    static let watchVersion = 6
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -108,6 +108,7 @@ final class BandManager: ObservableObject {
     private var turnBuzz = TurnBuzz()
     private var speedWatch = SpeedWatch()
     private var warnedCamera: String?
+    private var aheadBuzz = AheadBuzz()
     private var light = BandLight()
     private var isDark = false
     /// The page was opened to light the glass, and has not answered yet.
@@ -122,6 +123,12 @@ final class BandManager: ObservableObject {
 
     private var destination: String?
     private var riding: Bool { destination != nil }
+    /// The ride is only the HUD, which makes way for everything else.
+    private var isHud = false
+    /// The page on the Band answers and shows the HUD.
+    @Published private(set) var showsHud = false
+    /// The last word of a ride stays on the glass for a while: only then the HUD may come.
+    private var hudAfter = Date.distantPast
     /// Tells the page a ride that goes on from a new one.
     private var rideID = ""
     /// The page's map, as it last said.
@@ -154,7 +161,7 @@ final class BandManager: ObservableObject {
         #endif
     }
     #if targetEnvironment(simulator)
-    /// A simulator has no Bluetooth. Launched with -sampleBand 5 it shows a made-up Band with version 5 of our app, for pictures.
+    /// A simulator has no Bluetooth. Launched with -sampleBand 6 it shows a made-up Band with version 6 of our app, for pictures.
     private func pretend(_ version: Int) {
         guard version > 0 else { return }
         let key = String(repeating: "0f", count: 16)
@@ -195,7 +202,8 @@ final class BandManager: ObservableObject {
     var watch: PairedWatch? { watches.first { $0.id == chosen } ?? (watches.count == 1 ? watches[0] : nil) }
     private func nameWatch() { if let watch { facts.name = watch.title } }
     func choose(_ watch: PairedWatch) {
-        guard watch.id != self.watch?.id, !riding else { return }
+        guard watch.id != self.watch?.id, !riding || isHud else { return }
+        endHud()
         PairingStore.chosen = watch.id
         chosen = watch.id
         facts = Facts()
@@ -208,6 +216,7 @@ final class BandManager: ObservableObject {
         return true
     }
     func forget() {
+        endHud()
         disconnect()
         PairingStore.forget()
         knownID = nil
@@ -241,6 +250,8 @@ final class BandManager: ObservableObject {
     /// The user wants Mi Fitness to have the Band.
     func letGo() {
         release(.screen)
+        // The last word of a ride has a second to get there.
+        if !riding { needs.remove(.ride) }
         if needs.isEmpty { disconnect() }
     }
     func retryNow() {
@@ -272,6 +283,8 @@ final class BandManager: ObservableObject {
                 }
                 if let sent = settling, now.timeIntervalSince(sent.since) >= 4 { settle(tries: sent.tries + 1) }
                 if check == .asking, now.timeIntervalSince(checkSince) > 45 { checked(.silent) }
+                let isUp = isHud && page.isOpen && begunAt != .distantPast
+                if showsHud != isUp { showsHud = isUp }
                 sendFace(now)
                 renewPage(now)
             }
@@ -340,6 +353,7 @@ final class BandManager: ObservableObject {
         isCharging = false
         removing = nil
         if check == .asking { check = .silent }
+        if showsHud { showsHud = false }
     }
 
     private func failed(_ trouble: Trouble) {
@@ -448,15 +462,20 @@ final class BandManager: ObservableObject {
 
     /// `route` nil: riding without one.
     func startRide(to name: String, _ route: Route?) {
-        destination = name
-        rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
         mapper.start(route)
+        begin(name)
+    }
+    private func begin(_ name: String, hud: Bool = false) {
+        destination = name
+        isHud = hud
+        rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
         face = BandFace()
         wire = RideWire()
         turnBuzz = TurnBuzz()
         speedWatch = SpeedWatch()
         light = BandLight()
         warnedCamera = nil
+        aheadBuzz = AheadBuzz()
         isDark = false
         wakeAsked = nil
         cannotWake = false
@@ -464,7 +483,11 @@ final class BandManager: ObservableObject {
         renewedAt = .distantPast
         check = .never
         hold(.ride)
-        openPage()
+        guard page.isActive else { return openPage() }
+        // The HUD has had the page until now: it only has to hear of the new ride.
+        greetingSince = nil
+        begunAt = .distantPast
+        if page.isOpen, session?.isHeld == false { beginOnPage() } else { perform(page.needed(Date())) }
     }
     private func openPage() {
         guard riding, !page.isActive, state == .ready, isListed, installedVersion != nil else { return }
@@ -484,7 +507,7 @@ final class BandManager: ObservableObject {
         send(.started, ["to": .text(destination), "id": .text(rideID)])
         faceSentAt = .distantPast
         sendFace(Date())
-        mapper.opened(pageMap.have, version: pageVersion)
+        if !isHud { mapper.opened(pageMap.have, version: pageVersion) }
     }
     /// Tells the page what the rider has chosen, again if need be: pages from version 5 on confirm it.
     private func settle(tries: Int) {
@@ -579,6 +602,35 @@ final class BandManager: ObservableObject {
         }
     }
 
+    /// Limit, speed and signs ahead while no ride is on. To be called again and again as long as they are wanted: they make way for
+    /// rides, installations and trials, and come back by themselves.
+    func showHud(_ face: BandFace) {
+        let now = Date()
+        if !riding {
+            guard installing == nil, removing == nil, trial.isEmpty, check != .asking, now >= hudAfter else { return }
+            begin("HUD", hud: true)
+        }
+        guard isHud else { return }
+        self.face = face
+        self.face.speeding = face.limit.map { face.kph > $0 + look.margin } ?? false
+        if state == .ready, !isDark, let step = page.rides(now, speed: Double(face.kph) / 3.6) { perform(step) }
+        warnSpeed(now)
+        if let next = aheadBuzz.update(face.ahead, look: look) { alert(next) }
+        shade(now)
+        sendFace(now)
+    }
+    /// `title` and `text`: what the page says before it closes.
+    func endHud(_ title: String = "Đã tắt HUD", _ text: String = "") {
+        guard isHud else { return }
+        finishRide(.ended, ["title": .text(title), "text": .text(text)])
+    }
+    /// Once the HUD has left the glass, when it is there.
+    private func afterHud(_ go: @escaping (BandManager) -> Void) {
+        guard isHud else { return go(self) }
+        endHud()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in if let self { go(self) } }
+    }
+
     /// `camera`: the next one, near or not.
     func show(_ face: BandFace, camera: CameraAlert?) {
         self.face = face
@@ -597,15 +649,18 @@ final class BandManager: ObservableObject {
         if let p = face.progress, let moment = turnBuzz.update(p, look: look) {
             alert(moment == .before ? .turnAhead(p.next.text) : .turnNow(p.next.turn, p.next.text), title: Say.short(p.toNext))
         }
-        if look.speeding, speedWatch.update(kph: Double(face.kph), limit: face.limit, margin: Double(look.margin), now: now), let limit = face.limit {
-            alert(.speeding(limit))
-        }
+        warnSpeed(now)
         if look.cameras, let camera, camera.meters > 40, warnedCamera != camera.camera.id {
             warnedCamera = camera.camera.id
             alert(.camera(camera.camera.camera, Say.short(camera.meters)))
         }
     }
-    /// Dark between turns, when the rider wants to save the Band's battery.
+    private func warnSpeed(_ now: Date) {
+        if look.speeding, speedWatch.update(kph: Double(face.kph), limit: face.limit, margin: Double(look.margin), now: now), let limit = face.limit {
+            alert(.speeding(limit))
+        }
+    }
+    /// Dark between turns, when the rider wants to save the Band's battery. The HUD has signs and cameras in their place.
     private func shade(_ now: Date) {
         if let asked = wakeAsked {
             if page.isOpen { wakeAsked = nil } else if state == .ready, now.timeIntervalSince(asked) > 6 {
@@ -614,7 +669,8 @@ final class BandManager: ObservableObject {
                 Journal.add(.band, "Vòng không tự sáng lại, từ giờ chỉ giảm sáng")
             }
         }
-        let bright = light.isBright(lookInUse, toNext: face.progress?.toNext, problem: face.problem != nil || face.speeding, now: now)
+        let next = isHud ? face.ahead.first?.meters ?? .infinity : face.progress?.toNext
+        let bright = light.isBright(lookInUse, toNext: next, problem: face.problem != nil || face.speeding, now: now)
         guard bright == isDark else { return }
         isDark = !bright
         guard bright, lookInUse.saving == .rest, state == .ready else { return }
@@ -630,16 +686,18 @@ final class BandManager: ObservableObject {
         // Before the greeting the page would take the numbers for the whole story and never ask for the map.
         guard riding, page.isOpen, greetingSince == nil, let session, !session.isHeld else { return }
         guard atOnce || session.urgentBacklog == 0 && now.timeIntervalSince(faceSentAt) >= 0.9 else { return }
-        var fields = face.fields(look, on: mapper.isShowing ? .map : .text, now: now)
+        // Pages before version 6 have no pictures of signs, and get words.
+        var fields = face.fields(look, on: side, pictures: (pageVersion > 0 ? pageVersion : installedVersion ?? 0) >= 6, now: now)
         fields["dark"] = .int(isDark ? 1 : 0)
         guard let message = wire.update(fields) else { return }
         faceSentAt = now
         session.message(Self.package, message)
     }
+    private var side: BandLook.Face { isHud ? .hud : mapper.isShowing ? .map : .text }
     func alert(_ alert: BandAlert, title: String? = nil) {
         guard riding else { return }
         light.alerted(Date())
-        if page.isOpen { return send(.alert, alert.fields(look)) }
+        if page.isOpen { return send(.alert, alert.fields(look, on: side)) }
         // Without our page, turns and warnings arrive as ordinary notifications.
         notify(title ?? alert.title, alert.text)
         perform(page.needed(Date()))
@@ -654,7 +712,10 @@ final class BandManager: ObservableObject {
             // The page still shows the ride: tell it as soon as the Band is back.
             farewell = (kind, payload, Date().addingTimeInterval(60))
         }
+        // As long as the page takes to close.
+        hudAfter = Date().addingTimeInterval(kind == .arrived ? 9 : isHud ? 5 : 3)
         destination = nil
+        isHud = false
         page.stop()
         mapper.stop()
         settling = nil
@@ -699,7 +760,7 @@ final class BandManager: ObservableObject {
     /// Left, right and the early one, a few seconds apart. Needs our page, so it is opened first.
     func tryBuzzes() {
         guard state == .ready, installedVersion != nil else { notice = "Hãy cài app GNavi lên vòng trước."; return }
-        guard !riding else { return send(.alert, BandAlert.trial(.at, left: true).fields(look)) }
+        guard !riding || isHud else { return send(.alert, BandAlert.trial(.at, left: true).fields(look)) }
         guard trial.isEmpty else { return }
         trial = [.trial(.before, left: false), .trial(.at, left: true), .trial(.at, left: false)]
         trialNext = .distantPast
@@ -724,10 +785,10 @@ final class BandManager: ObservableObject {
 
     /// Opens our page to see whether it answers. Some Bands first have to learn which apps this phone has; that takes a while.
     func checkPage() {
-        guard !riding, state == .ready, isListed, installedVersion != nil, check != .asking else { return }
+        guard !riding || isHud, state == .ready, isListed, installedVersion != nil, check != .asking else { return }
         check = .asking
         checkSince = Date()
-        if let step = page.start(Date()) { perform(step) } else { checked(.works) }
+        afterHud { me in if let step = me.page.start(Date()) { me.perform(step) } else { me.checked(.works) } }
     }
     private func checked(_ result: Check) {
         check = result
@@ -736,18 +797,19 @@ final class BandManager: ObservableObject {
     }
 
     func remove(_ package: String) {
-        guard state == .ready, removing == nil, installing == nil, !riding else { return }
+        guard state == .ready, removing == nil, installing == nil, !riding || isHud else { return }
         removing = package
-        session?.remove(package)
+        afterHud { $0.session?.remove(package) }
     }
 
     func install() {
-        guard state == .ready, installing == nil, !riding, let url = packageURL, let data = try? Data(contentsOf: url) else { return }
+        guard state == .ready, installing == nil, !riding || isHud, let url = packageURL, let data = try? Data(contentsOf: url) else { return }
         hold(.install)
         installTrouble = nil
         installing = 0
         installStarted = Date()
-        session?.install(package: Self.package, version: Self.watchVersion, bytes: Bytes(data))
+        // The link may be lost in the meantime.
+        afterHud { if $0.installing != nil { $0.session?.install(package: Self.package, version: Self.watchVersion, bytes: Bytes(data)) } }
     }
 }
 

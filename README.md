@@ -38,11 +38,38 @@ Chép vào iPhone: cắm cáp, mở ứng dụng Tệp của Ubuntu, chọn “D
 
 Phiên bản Valhalla trong script phải trùng với phiên bản bên trong app (`Valhalla` trong `project.yml`).
 
+## HUD khi không dẫn đường
+
+Công tắc nằm trong tab Đồng hồ. Khi bật, vòng hiện giờ, tốc độ, biển giới hạn, tên đường và ba biển báo hoặc camera gần nhất phía trước, không cần chọn nơi đến. Trong cùng thẻ đó chọn được loại xe, tay đeo, loại biển muốn báo và có đọc thành tiếng hay không. Trang Giao diện HUD chỉnh cỡ, màu và những phần hiện trên mặt vòng.
+
+HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng yên hai giờ thì HUD ngủ, mở app là chạy tiếp. Lúc HUD bật, app dùng GPS cả khi tắt màn hình.
+
+Đoạn đường phía trước đoán từ ô bản đồ: app đi thẳng theo con đường đang chạy, tối đa 1,2 km. Rẽ sang đường khác thì đoán lại.
+
+## Máy chủ
+
+GNavi không có máy chủ riêng. App hỏi thẳng các dịch vụ công cộng dùng dữ liệu OpenStreetMap:
+
+- `valhalla1.openstreetmap.de`: tìm đường và giới hạn tốc độ. Khi HUD bật, app gửi vị trí và khoảng 1 km đường phía trước.
+- `photon.komoot.io`: tìm địa điểm. Vị trí gửi kèm được làm tròn còn khoảng 1 km.
+- `tiles.openfreemap.org`: ô bản đồ.
+- `s3.amazonaws.com/elevation-tiles-prod`: độ cao, chỉ khi bật bản đồ địa hình.
+
+Địa chỉ của hai dịch vụ đầu nằm trong `App/Model/Services.swift`, đổi ở đó nếu muốn dùng máy chủ của mình. Có tệp dữ liệu đường trên iPhone (phần trên) thì app tự tìm đường khi máy chủ không trả lời.
+
 ## Trạm xăng, trạm sạc và camera
 
 `python3 scripts/update_places.py` tạo lại `App/Resources/places.json`. Trạm xăng, trạm sạc và camera tốc độ lấy từ OpenStreetMap. Camera do công an công bố nằm trong `scripts/cameras.csv`: mỗi dòng một vị trí, dòng chưa có toạ độ thì không vào app và cột `note` ghi lý do. Thêm nguồn mới thì khai báo tên, ngày và link ở `SOURCES` trong script.
 
 Không đưa vào đây dữ liệu lấy từ VietMap, Waze hay Mapillary: điều khoản của họ không cho dùng trong app dẫn đường khác.
+
+## Biển báo và đường cao tốc
+
+`python3 scripts/update_signs.py` tạo lại `App/Resources/signs.json`: biển cấm rẽ, đường ngang đường sắt và gờ giảm tốc cho HUD.
+
+`python3 scripts/update_expressways.py` tạo lại `Core/Sources/NavCore/Resources/expressways.json`: những đoạn cao tốc cho xe máy vào. Tuyến xe máy nào đi qua cao tốc ngoài danh sách này thì bị bỏ.
+
+Cả hai lấy từ OpenStreetMap, và giữ tệp cũ nếu máy chủ trả lời thiếu.
 
 ## Cần sao lưu
 
@@ -52,6 +79,6 @@ Không đưa vào đây dữ liệu lấy từ VietMap, Waze hay Mapillary: đi�
 
 Mã nguồn của GNavi dùng giấy phép MIT, xem `LICENSE`. Những phần lấy từ nơi khác giữ giấy phép gốc:
 
-- Dữ liệu OpenStreetMap (`places.json`, các ô bản đồ và dữ liệu đường mẫu): © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+- Dữ liệu OpenStreetMap (`places.json`, `signs.json`, `expressways.json`, các ô bản đồ, dữ liệu đường mẫu và dữ liệu trong các bài test): © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
 - Các kiểu bản đồ và thư viện vẽ bản đồ: xem `App/Resources/licenses.txt`.
 - Phông Roboto trên vòng: SIL Open Font License 1.1, xem `watch/src/common/OFL.txt`.

@@ -23,6 +23,7 @@ targets:
       - { path: watch/src/common/turn, type: folder, buildPhase: resources }
       - { path: watch/src/common/large, type: folder, buildPhase: resources }
       - { path: watch/src/common/mark, type: folder, buildPhase: resources }
+      - { path: watch/src/common/sign, type: folder, buildPhase: resources }
       - { path: watch/src/common/bold.ttf, buildPhase: resources }
       - { path: watch/src/common/text.ttf, buildPhase: resources }
       - { path: watch/src/common/OFL.txt, buildPhase: resources }
@@ -52,7 +53,7 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UIAppFonts: [bold.ttf, text.ttf]
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: GNavi dùng vị trí để chỉ đường, kể cả khi bạn tắt màn hình lúc đang đi.
+        NSLocationWhenInUseUsageDescription: GNavi dùng vị trí để chỉ đường và báo biển báo, camera phía trước, kể cả khi bạn tắt màn hình lúc đang đi.
         NSBluetoothAlwaysUsageDescription: GNavi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
         NSLocationTemporaryUsageDescriptionDictionary:
           PreciseNavigation: Chỉ đường từng chỗ rẽ cần vị trí chính xác.
@@ -128,8 +129,8 @@ targets:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "8"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 schemes:

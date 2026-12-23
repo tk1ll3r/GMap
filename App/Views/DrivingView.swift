@@ -1,3 +1,4 @@
+import BandMap
 import NavCore
 import SwiftUI
 
@@ -34,7 +35,11 @@ private struct Board: ViewModifier {
 private struct Notes: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        if let problem = model.problem, !model.rerouting { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        // Without a turn to show, the note in its place says it already.
+        if let problem = model.problem, model.progress != nil || !model.isDriving {
+            Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow)
+        }
+        if model.changingTrip { Label("Đang thêm điểm dừng…", systemImage: "mappin.and.ellipse").font(.subheadline.bold()).foregroundStyle(.yellow) }
         if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
     }
 }
@@ -44,21 +49,25 @@ struct DrivingTop: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 14) {
-                if model.rerouting {
-                    ProgressView().tint(.white)
-                    Text("Đang tìm lại đường…").font(.title3.bold())
+                if let note = model.note {
+                    if note == .searching { ProgressView().tint(.white).frame(width: 40) } else {
+                        Image(systemName: note.symbol).font(.system(size: 32, weight: .bold)).frame(width: 40).accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(note.title).font(.title3.bold()).lineLimit(2)
+                        if !note.detail.isEmpty { Text(note.detail).font(.subheadline).foregroundStyle(Color(white: 0.8)) }
+                    }
                 } else if let p = model.progress {
                     Image(systemName: p.next.turn.symbol).font(.system(size: 44, weight: .bold)).frame(width: 58)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Say.short(p.toNext)).font(.system(size: 38, weight: .heavy)).monospacedDigit()
                         Text(p.next.text).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
                     }
-                } else {
-                    Text("Đang định vị…").font(.title3.bold())
                 }
                 Spacer(minLength: 0)
             }
-            if let p = model.progress, let then = p.then, then.at - p.next.at < 300 {
+            if model.note == .rough { Button("Bật vị trí chính xác") { model.askPrecise() }.font(.headline).buttonStyle(.borderedProminent) }
+            if model.note == nil, let p = model.progress, let then = p.then, then.at - p.next.at < 300 {
                 Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1)
                     .foregroundStyle(Color(white: 0.8))
             }
@@ -68,15 +77,53 @@ struct DrivingTop: View {
     }
 }
 
-/// Riding without a route: the street under the wheels.
+extension RideNote {
+    var symbol: String {
+        switch self {
+        case .gps: return "location.slash.fill"
+        case .rough: return "scope"
+        case .away: return "arrow.triangle.turn.up.right.diamond.fill"
+        case .searching: return "arrow.triangle.2.circlepath"
+        case .failed: return "wifi.exclamationmark"
+        }
+    }
+}
+
+/// Riding without a route: the street under the wheels, and what stands beside it further on.
 struct RoamingTop: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(model.street ?? "Đang tìm tên đường…").font(.title3.bold()).lineLimit(2)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.streetLine).font(.title3.bold()).lineLimit(2)
+            ForEach(Array(model.ahead.prefix(3).enumerated()), id: \.offset) { line($0.element) }
             Notes()
         }
         .modifier(Board())
+    }
+    private func line(_ thing: Ahead) -> some View {
+        HStack(spacing: 12) {
+            if let picture = thing.what.picture { BandPreview.icon(picture, "sign").frame(width: 34, height: 34).accessibilityHidden(true) } else {
+                Image(systemName: thing.what.symbol).font(.title3).frame(width: 34).accessibilityHidden(true)
+            }
+            Text(thing.what.title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            Text(Say.short(thing.meters)).font(.headline).monospacedDigit()
+        }
+    }
+}
+
+extension Ahead.What {
+    var symbol: String {
+        switch self {
+        case .camera: return "camera.fill"
+        case .limit: return "gauge.with.needle"
+        case .sign(.onlyLeft): return "arrow.turn.up.left"
+        case .sign(.onlyRight): return "arrow.turn.up.right"
+        case .sign(.onlyStraight): return "arrow.up"
+        case .sign(.rail): return "tram.fill"
+        case .sign(.bump): return "exclamationmark.triangle.fill"
+        case .sign: return "nosign"
+        }
     }
 }
 
@@ -142,10 +189,10 @@ struct DrivingBottom: View {
             HStack(spacing: 10) {
                 SpeedDial()
                 Spacer(minLength: 0)
-                if let p = model.progress {
+                if let left = model.remaining {
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text(Date().addingTimeInterval(p.secondsLeft), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
-                        Text("\(Say.duration(p.secondsLeft)) · \(Say.short(p.left))").font(.subheadline).foregroundStyle(.secondary)
+                        Text(Date().addingTimeInterval(left.seconds), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
+                        Text("\(Say.duration(left.seconds)) · \(Say.short(left.meters))").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .lineLimit(1).minimumScaleFactor(0.7)
                 }

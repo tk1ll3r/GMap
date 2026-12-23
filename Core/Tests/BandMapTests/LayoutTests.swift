@@ -7,12 +7,14 @@ final class LayoutTests: XCTestCase {
         var w = BandWords()
         (w.turn, w.distance, w.street, w.clock, w.camera) = ("left", "100 m", "Đường số 6", "00:39", "250 m")
         (w.cameraLimit, w.kph, w.limit) = (40, kph, 50)
+        w.signs = [.init("noLeft", "150 m"), .init("camera", "400 m"), .init("noUTurn", "650 m")]
         return w
     }
     /// Where the ink of a piece is: letters stand in the middle of their box.
     private func ink(_ layout: BandLayout, _ piece: BandLayout.Piece, _ w: BandWords) -> BandLayout.Box {
         let box = layout.boxes[piece]!
-        let text = [.clock: w.clock, .limit: "\(w.limit ?? 0)", .speed: "\(w.kph ?? 0)", .unit: "km/h", .number: "\(w.cameraLimit)", .camera: w.camera,
+        let row = BandLayout.Piece.rows.firstIndex { $0.distance == piece }
+        let text = row.map { w.signs[$0].distance } ?? [.clock: w.clock, .limit: "\(w.limit ?? 0)", .speed: "\(w.kph ?? 0)", .unit: "km/h", .number: "\(w.cameraLimit)", .camera: w.camera,
                     .distance: w.distance, .action: w.action, .street: w.street, .trip: w.trip, .gap: w.gap][piece] ?? ""
         guard !text.isEmpty else { return box }
         let wide = min(Letters.width(text) * box.font, box.width), high = layout.isDouble && piece == .street ? 2 * box.font * 1.17 : box.font * 0.75
@@ -55,17 +57,16 @@ final class LayoutTests: XCTestCase {
         XCTAssertFalse(layout.runs)
     }
     func testNothingIsCutOffAndNothingCoversAnother() {
-        let items = BandLook.Item.allCases
         var names = Set<String>()
         for face in BandLook.Face.allCases {
+            let items = face.items
             for wrist in BandLook.Wrist.allCases {
                 for mask in 0..<(1 << items.count) {
                     var look = BandLook()
                     look.wrist = wrist
                     look.scroll = mask % 3 != 0
                     let shown = Set(items.enumerated().filter { mask >> $0.offset & 1 == 1 }.map(\.element))
-                    look.onMap = shown
-                    look.onText = shown
+                    (look.onMap, look.onText, look.onHud) = (shown, shown, shown)
                     func on(_ item: BandLook.Item) -> Bool { shown.contains(item) }
                     var w = BandWords()
                     w.turn = mask % 5 == 4 ? "" : "roundabout"
@@ -74,8 +75,15 @@ final class LayoutTests: XCTestCase {
                     w.action = on(.street) && on(.action) && !w.turn.isEmpty ? "Lối ra thứ 3" : ""
                     w.clock = on(.clock) ? "00:39" : ""
                     w.trip = !w.turn.isEmpty && !shown.isDisjoint(with: BandLook.tripItems) ? "128 km · 12:58" : ""
-                    w.camera = on(.camera) ? "250 m" : ""
-                    w.cameraLimit = mask % 2 * 60
+                    if face == .hud {
+                        (w.turn, w.action) = ("", "")
+                        (look.hudStyle, look.hudRows) = (mask / 7 % 2 == 0 ? .sign : .speed, mask % 3 + 1)
+                        let far = ["100 m", "950 m", "40 m"]
+                        if !look.topics.isEmpty { w.signs = far.prefix(look.hudRows).map { .init("noLeft", $0) } }
+                    } else {
+                        w.camera = on(.camera) ? "250 m" : ""
+                        w.cameraLimit = mask % 2 * 60
+                    }
                     w.kph = on(.speed) ? 118 : nil
                     w.limit = on(.limit) ? 120 : nil
                     w.done = on(.bar) && !w.turn.isEmpty ? 40 : nil

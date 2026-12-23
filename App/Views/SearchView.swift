@@ -73,7 +73,7 @@ struct SearchView: View {
             try await Task.sleep(nanoseconds: 400_000_000)
             searching = true
             let here = model.fix?.coord
-            let found: [SavedPlace]
+            let found: [SearchHit]
             do { found = try await Services.within(model.offline.areas.isEmpty ? 40 : 6) { try await Services.search(query, near: here) } } catch {
                 // The stored map knows names as well.
                 let own = Task.isCancelled ? [] : await OfflineNames.shared.find(query, near: here)
@@ -85,7 +85,7 @@ struct SearchView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            results = found
+            results = SearchOrder.sort(found, words: query, near: here)
             if found.isEmpty { problem = "Không tìm thấy. Thử tên khác hoặc nhấn giữ trên bản đồ." }
             searching = false
         } catch {

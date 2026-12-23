@@ -1,12 +1,14 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 5
+export const VERSION = 6
 
 export function blank() {
   return {
     phase: 'wait', turn: '', dist: '', act: '', street: '', then: '', gap: '', clock: '', trip: '', cam: '', sign: 0,
-    kph: 0, limit: 0, over: 0, warn: 0, run: 0, dark: 0, title: '', text: '', idle: 0, ride: '', b: {}, fill: null
+    kph: 0, limit: 0, over: 0, warn: 0, run: 0, dark: 0, title: '', text: '', idle: 0, ride: '', b: {}, fill: null,
+    // Without a route: signs on the road ahead, nearest first, and how far they are.
+    hud: 0, p1: '', p2: '', p3: '', d1: '', d2: '', d3: ''
   }
 }
 
@@ -89,7 +91,7 @@ export function apply(message, ride) {
     case 'RESTART':
       return { quit: 20 }
     case 'SESSION_ENDED':
-      return { set: { phase: 'end', title: 'Đã dừng', text: '' }, quit: 1500 }
+      return { set: { phase: 'end', title: p.title || 'Đã dừng', text: p.text || '' }, quit: p.text ? 4000 : 1500 }
     default:
       return {}
   }

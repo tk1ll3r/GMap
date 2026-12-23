@@ -43,21 +43,44 @@ public enum Prompt: Equatable, Sendable {
 }
 
 /// Matches GPS fixes to a route and decides when to speak. One instance per route.
-public struct Guide {
+public struct Guide: Sendable {
     public let route: Route
     /// How many of the route's stops are behind the rider.
     public private(set) var stopsPassed = 0
     public var wrongWay: Bool { wrong.active }
+    /// The rider has been on the line at least once.
+    public private(set) var isJoined = false
+    /// Metres from the line at the last fix that was good enough to tell.
+    public private(set) var away: Double?
     private var segment = 0
-    private var along = 0.0
+    private(set) var along = 0.0
+    /// The furthest point reached: whoever turns round leaves the route there.
+    public private(set) var furthest = 0.0
     private var off = OffRouteWatch()
     private var wrong = WrongWayWatch()
     private var spokenIndex = -1
     private var spokenLevel = 0
+    /// The rider has not heard yet where this route leads.
+    private var isUntold: Bool
 
-    public init(_ route: Route) { self.route = route }
+    /// `isNew`: found on the way, so that the first turn is told at once, however far it is. `from`: the place it was asked for;
+    /// a rider who is somewhere else by now needs another route, not the way to the start of this one.
+    public init(_ route: Route, isNew: Bool = false, from: Coord? = nil) {
+        self.route = route
+        isUntold = isNew
+        if let from { off = OffRouteWatch(least: Geo.distance(from, route.points[0])) }
+    }
 
     private struct Match { var distance: Double; var along: Double; var segment: Int }
+
+    /// The street the route runs along where the rider is, or was last.
+    public var street: String { route.maneuvers.last { $0.at <= along + 5 }?.street ?? "" }
+
+    /// Where a rider who is not following the route has left it. `times`: how often in a row they have gone against a way back.
+    public func leaving(times: Int = 0) -> Leaving {
+        let at = wrongWay ? furthest : along
+        return Leaving(place: route.position(at: at).0, refused: route.position(at: at + 20).0, times: times)
+    }
 
     private func match(_ fix: Fix, _ range: Range<Int>) -> Match? {
         var best: Match?
@@ -92,27 +115,52 @@ public struct Guide {
         }
     }
 
+    /// Which way the rider goes, seen from the route: `ahead` is the stretch of it around them.
+    private func way(_ fix: Fix, _ ahead: Range<Int>) -> OffRouteWatch.Way {
+        guard let course = fix.course, let speed = fix.speed, speed >= 3 else { return .unclear }
+        /// Whether a piece of the route is near and goes the rider's way, give or take so many degrees.
+        func runs(_ i: Int, within reach: Double, _ most: Double, bothWays: Bool = false) -> Bool {
+            let a = route.points[i], b = route.points[i + 1]
+            guard route.along[i + 1] > route.along[i], Geo.away(fix.coord, from: a, to: b) <= reach else { return false }
+            let gap = Geo.headingGap(course, Geo.bearing(a, b))
+            return gap <= most || bothWays && gap >= 180 - most
+        }
+        /// The road before a turn ends at the junction: it no longer counts for a rider who is past it.
+        func isBeside(_ i: Int) -> Bool {
+            let p = Geo.offset(route.points[i], fix.coord), d = Geo.offset(route.points[i], route.points[i + 1])
+            let length = (d.x * d.x + d.y * d.y).squareRoot(), along = (p.x * d.x + p.y * d.y) / length
+            return along >= -10 && along <= length + 10
+        }
+        if ahead.contains(where: { runs($0, within: OffRouteWatch.corridor(fix.accuracy, isAlong: true), 30) && isBeside($0) }) { return .along }
+        let reach = OffRouteWatch.corridor(fix.accuracy)
+        let fits = (0..<route.points.count - 1).contains { runs($0, within: reach, 60, bothWays: true) && isBeside($0) }
+        return fits || fix.accuracy > 25 ? .unclear : .parting
+    }
+
     public mutating func update(_ fix: Fix) -> (GuideState, Prompt?) {
         guard fix.coord.isValid, fix.accuracy >= 0, fix.accuracy <= 65 else { return (.weak, nil) }
         let last = route.points.count - 1
         var ahead = segment
         while ahead < last, route.along[ahead] < along + 1500 { ahead += 1 }
         let window = max(0, segment - 3)..<max(ahead, segment + 1)
-        let reach = OffRouteWatch.corridor(fix.accuracy)
+        let way = way(fix, window), reach = OffRouteWatch.corridor(fix.accuracy, isAlong: way == .along)
         var found = match(fix, window)
         if found.map({ $0.distance > reach }) ?? true { found = match(fix, 0..<last) }
 
+        away = found?.distance
         passStops(fix, along: nil)
-        switch off.judge(fix, distance: found?.distance) {
+        switch off.judge(fix, distance: found?.distance, isJoined: isJoined, way: way) {
         case .waiting: return (.drifting, nil)
         case .left: return (.offRoute, nil)
         case .onRoute: break
         }
         guard let hit = found else { return (.drifting, nil) }
+        isJoined = true
         wrong.judge(fix, headings: headings(fix, window, nearest: hit.distance))
 
         // Standing GPS noise must not move the rider backwards.
         along = hit.along < along && along - hit.along < 25 ? along : hit.along
+        furthest = max(furthest, along)
         passStops(fix, along: along)
         let (coord, index) = route.position(at: along)
         segment = index
@@ -149,6 +197,12 @@ public struct Guide {
             spokenIndex = p.nextIndex
             // A turn that appears already inside the "far" band goes straight to the nearer prompts.
             spokenLevel = p.toNext < farAt - 100 ? 1 : 0
+        }
+        if isUntold {
+            isUntold = false
+            // The nearer word would follow while this one is still in the air: it counts for both.
+            spokenLevel = max(p.toNext - nearAt < max(v, 5) * 8 ? 2 : 1, level)
+            return level == 3 ? .now(p.next.text) : .near("Đường mới. Sau \(Say.distance(p.toNext)), \(Say.lower(p.next.text))")
         }
         // Arriving has its own message.
         guard level > spokenLevel, !(level == 3 && p.next.turn == .arrive) else { return nil }
