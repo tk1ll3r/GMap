@@ -120,6 +120,14 @@ public final class BandSession {
     /// The app that has been told to go, since when, and when to look for it next.
     private var removing: (package: String, since: Date, lookAt: Date)?
     private static let removeLimit = 6.0
+    /// The first list of apps after the login, since when it is awaited, and how often it has been asked for.
+    /// No app can be opened without it. It takes a Band half a second at most.
+    private var listing: (since: Date, asks: Int)?
+    private static let listLimit = 2.0, listAsks = 3
+    /// This Band has listed its apps before. When it does not, the link is at fault; another Band may simply know no apps.
+    public var listsApps = false
+    /// Bytes from the Band so far.
+    private var received = 0
 
     public private(set) var isReady = false
     /// The pairing key this Band accepted.
@@ -167,7 +175,7 @@ public final class BandSession {
         phase = .closed
         isReady = false
         login = nil
-        log("Hỏng: \(reason)")
+        log("Hỏng: \(reason), vòng đã gửi \(received) byte")
         event(.failed(reason))
     }
 
@@ -218,6 +226,7 @@ public final class BandSession {
     // MARK: Receiving
 
     public func receive(_ data: Data) {
+        received += data.count
         for frame in decoder.push(Bytes(data)) where phase == .opening || phase == .open {
             switch frame.kind {
             case .ack:
@@ -421,10 +430,17 @@ public final class BandSession {
                 isReady = true
                 event(.ready)
                 command(2, 2)
+                listing = (now, 1)
                 refreshApps()
                 refreshStatus()
             case .register: event(.registered(true))
-            case .reclaim: event(.reclaimed)
+            case .reclaim:
+                event(.reclaimed)
+                // The Band could not read the question while the link was another app's.
+                if listing != nil {
+                    listing = (now, 1)
+                    refreshApps()
+                }
             }
         default: break
         }
@@ -471,6 +487,7 @@ public final class BandSession {
         command(20, 3) { $0.message(22) { $0.message(5, app) } }
     }
     private func tickApps() {
+        tickListing()
         if let r = removing, now >= r.lookAt {
             // The list says whether it is really gone.
             removing?.lookAt = now.addingTimeInterval(2)
@@ -485,7 +502,22 @@ public final class BandSession {
         }
     }
 
+    /// Two apps on one link number their messages alike: the Band can take our question for one it has had already.
+    private func tickListing() {
+        guard let l = listing else { return }
+        if isHeld || upload != nil { return listing = (now, l.asks) }
+        guard now.timeIntervalSince(l.since) >= Self.listLimit else { return }
+        guard l.asks < Self.listAsks else {
+            listing = nil
+            if listsApps { fail(.noAnswer) }
+            return
+        }
+        log("Vòng chưa gửi danh sách app, hỏi lại")
+        listing = (now, l.asks + 1)
+        refreshApps()
+    }
     private func listApps(_ message: ProtoReader) {
+        listing = nil
         let apps = (message.message(22)?.message(1)?.messages(1) ?? []).compactMap { a -> BandApp? in
             guard let package = a.text(1) else { return nil }
             return BandApp(package: package, fingerprint: a.data(2) ?? [], version: a.int(3) ?? 0, name: a.text(5) ?? "")

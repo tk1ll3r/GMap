@@ -45,6 +45,8 @@ final class BandManager: ObservableObject {
         /// Bytes.
         var used: Int?, total: Int?
         var apps: [App]?
+        /// Our page has answered on this Band before.
+        var greeted: Bool?
     }
 
     @Published private(set) var state = State.off
@@ -98,6 +100,8 @@ final class BandManager: ObservableObject {
     private var settling: (since: Date, tries: Int)?
     /// The last word of a ride, while the Band is out of reach.
     private var farewell: (kind: RideWire.Kind, payload: [String: WireValue], until: Date)?
+    /// When the link was last made anew because the page stayed away.
+    private var renewedAt = Date.distantPast
 
     /// What the rider has chosen; takes effect at once, also during a ride.
     var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
@@ -359,6 +363,7 @@ final class BandManager: ObservableObject {
         case .open(let id):
             session = BandSession(keys: keys, write: { [weak self] in self?.radio.send($0) }, event: { [weak self] in self?.handle($0) },
                                   log: { Journal.add(.band, $0) })
+            session?.listsApps = facts.apps != nil
             session?.radioBusy = { [weak self] in self?.radio.isBusy ?? false }
             session?.onRoom = { [weak self] in self?.mapper.pump() }
             link = id
@@ -390,6 +395,8 @@ final class BandManager: ObservableObject {
         case .apps(let apps):
             facts.apps = apps.map { Facts.App(package: $0.package, name: $0.name, version: $0.version) }
             isListed = true
+            // A Band that was reset has everything to learn again.
+            if installedVersion == nil { facts.greeted = nil }
             Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
             sayFarewell()
             openPage()
@@ -399,6 +406,7 @@ final class BandManager: ObservableObject {
             if !gone { notice = "Chưa xoá được app này. Thử lại." }
         case .appOpened(let package):
             guard package == Self.package else { break }
+            Journal.add(.band, "Vòng báo app đã mở")
             page.heard(Date())
             // The word itself may have come first.
             if Date().timeIntervalSince(begunAt) > 3 { greetingSince = Date() }
@@ -453,6 +461,7 @@ final class BandManager: ObservableObject {
         wakeAsked = nil
         cannotWake = false
         farewell = nil
+        renewedAt = .distantPast
         check = .never
         hold(.ride)
         openPage()
@@ -464,7 +473,7 @@ final class BandManager: ObservableObject {
         pageWasOpen = false
         greetingSince = nil
         begunAt = .distantPast
-        if let step = page.start(Date()) { perform(step) } else { beginOnPage() }
+        if let step = page.start(Date(), known: facts.greeted == true) { perform(step) } else { beginOnPage() }
     }
     private func beginOnPage() {
         guard let destination else { return }
@@ -523,6 +532,12 @@ final class BandManager: ObservableObject {
             Journal.add(.band, "App trên vòng chưa trả lời, đăng ký lại")
             session?.register()
         case .ask: send(.ping)
+        case .reconnect:
+            // Not again and again: without the page, turns still arrive as notifications, and they need the link.
+            guard riding, renewedAt.timeIntervalSinceNow < -120 else { return perform(.launch) }
+            renewedAt = Date()
+            Journal.add(.band, "App trên vòng không lên, nối lại với vòng")
+            connect()
         }
     }
     private func heard(_ word: RideWire.Word) {
@@ -536,12 +551,20 @@ final class BandManager: ObservableObject {
         }
         // What it said just before it closed.
         guard !page.isClosing else { return }
+        if page.isLeaving(Date()) {
+            switch word {
+            case .receipt(let late): return pageMap = late
+            case .pong, .settled: return
+            case .hello, .command, .bye: break
+            }
+        }
         page.heard(Date())
         switch word {
         case .hello(let version, let map):
             Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ")
             pageMap = map
             pageVersion = version
+            facts.greeted = true
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
             if check == .asking { return checked(.works) }
             if trial.isEmpty { beginOnPage() } else { nextTrial() }

@@ -39,13 +39,13 @@ struct MapZoom: Sendable {
         case .far: return min(near - 10, max(near - 20, 150))
         }
     }
-    /// Metres per second. Between 35 and 45 km/h, and between 65 and 75, the map stays as it is:
-    /// town traffic must not make it jump.
+    /// Metres per second. Between 40 and 60 km/h, and between 65 and 85, the map stays as it is:
+    /// town traffic must not make it jump. Every jump costs the Band two dozen new pictures.
     mutating func update(speed: Double) {
         guard isAutomatic else { return }
         let kph = speed * 3.6
-        let least: Step = kph > 75 ? .far : kph > 45 ? .middle : .near
-        let most: Step = kph < 35 ? .near : kph < 65 ? .middle : .far
+        let least: Step = kph > 85 ? .far : kph > 60 ? .middle : .near
+        let most: Step = kph < 40 ? .near : kph < 65 ? .middle : .far
         step = min(max(step, least), most)
     }
 }
@@ -56,6 +56,8 @@ public struct MapPlan: Equatable, Sendable {
     public let now: [MapCell]
     /// What the ride needs next, soonest first.
     public let soon: [MapCell]
+    /// So many of `soon` are needed within seconds. The others can wait.
+    let near: Int
 }
 
 /// Looks ahead along the ride and lists the pictures it will need.
@@ -107,10 +109,11 @@ public struct MapPlanner: Sendable {
         // On a route the map follows the road; without one it follows the compass and the GPS, which waver.
         if rider.along == nil { for sway in [-Self.sway, Self.sway] { add(outline(here.at, here.heading + sway).cells(frame, turn: turn)) } }
         let first = max(rider.speed * Self.ahead / pixel, Self.margin)
-        var last = (look: here, turn: turn), isNear = true
+        var last = (look: here, turn: turn), isNear = true, near = Int.max
         for look in looks.dropFirst() where now.count + soon.count < Self.most {
             if isNear, look.pixels > first {
                 isNear = false
+                near = soon.count
                 soon += renamed
                 renamed = []
                 // A stop may be long. What lies around it is worth more than what lies far ahead.
@@ -125,7 +128,8 @@ public struct MapPlanner: Sendable {
             }
             last = (look, turn)
         }
-        return MapPlan(frame: frame, now: now, soon: Array((soon + renamed).prefix(max(Self.most - now.count, 0))))
+        soon = Array((soon + renamed).prefix(max(Self.most - now.count, 0)))
+        return MapPlan(frame: frame, now: now, soon: soon, near: min(near, soon.count))
     }
 
     private static func turn(_ current: Int?, _ rider: MapRider, _ route: MapRoute?, _ look: Look) -> Int {

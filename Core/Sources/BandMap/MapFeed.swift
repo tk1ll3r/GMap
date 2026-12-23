@@ -15,12 +15,20 @@ public struct MapFeed: Sendable {
     static let patience = 6.0
     /// Pictures the page can hang up at once.
     static let slots = 12
+    /// Pictures the page may still be storing when the next one is sent. A Band that has fallen behind must not get more and more.
+    static let window = 3
+    /// Seconds between two pictures that can wait: the Band moves the map in between.
+    static let pause = 1.0
 
     private struct Picture { let pieces: [[String: WireValue]]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
     private var names: [MapCell: String] = [:]
     /// All pictures of a place the page may have, the latest last.
     private var versions: [MapCell: [String]] = [:]
     private var pictures: [String: Picture] = [:]
+    /// Sent in full, and when. The page has not reported them yet.
+    private var underway: [String: Date] = [:]
+    /// When the last picture that could wait was sent.
+    private var spareAt = Date.distantPast
     /// The pictures the page has, by its own account.
     private var have: Set<String> = []
     private var plan: MapPlan?
@@ -51,6 +59,8 @@ public struct MapFeed: Sendable {
 
     /// True once the page shows a map.
     public var isShowing: Bool { frame != nil }
+    /// Ten times the zoom of the shown map.
+    public var zoom: Int? { frame?.zoom }
 
     /// The page has just opened; it still has these pictures. `wide`: it can read `Parcel.wide`.
     public mutating func restart(have: [String], wide: Bool = true) {
@@ -60,16 +70,19 @@ public struct MapFeed: Sendable {
         shown = []
         told = [:]
         waitingSince = nil
+        underway = [:]
         for name in pictures.keys { pictures[name]?.sent = 0; pictures[name]?.tries = 0 }
     }
     public mutating func receipt(_ have: [String], plain: Bool = false) {
         self.have = Set(have)
+        underway = underway.filter { !self.have.contains($0.key) }
         if plain { pack(wide: false) }
     }
     private mutating func pack(wide: Bool) {
         guard wide != isWide else { return }
         isWide = wide
         pictures = [:]
+        underway = [:]
     }
 
     /// `name`: what a cell is called with its present content; the same content always has the same name.
@@ -94,18 +107,27 @@ public struct MapFeed: Sendable {
         pictures[name] = Picture(pieces: isWide ? Parcel.wide(png) : Parcel.base64(png))
     }
 
-    /// The next piece of a picture; nil when the page has everything that is drawn.
+    /// The next piece of a picture; nil when the page has everything that is drawn, or is busy enough.
     public mutating func next(_ now: Date) -> [String: WireValue]? {
         guard let plan else { return nil }
-        for cell in plan.now + plan.soon {
+        underway = underway.filter { now.timeIntervalSince($0.value) <= Self.receiptTime }
+        guard underway.count < Self.window else { return nil }
+        for (place, cell) in (plan.now + plan.soon).enumerated() {
             guard let name = names[cell], !have.contains(name), var picture = pictures[name] else { continue }
             if picture.sent == picture.pieces.count {
                 guard picture.tries < Self.tries, now.timeIntervalSince(picture.doneAt) > Self.receiptTime else { continue }
                 picture.sent = 0
             }
+            let canWait = place >= plan.now.count + plan.near
+            if canWait, picture.sent == 0, now.timeIntervalSince(spareAt) < Self.pause { return nil }
             let i = picture.sent
             picture.sent += 1
-            if picture.sent == picture.pieces.count { picture.tries += 1; picture.doneAt = now }
+            if picture.sent == picture.pieces.count {
+                picture.tries += 1
+                picture.doneAt = now
+                underway[name] = now
+                if canWait { spareAt = now }
+            }
             pictures[name] = picture
             return picture.pieces[i].merging(["k": "tile", "id": .text(name), "i": .int(i), "n": .int(picture.pieces.count)]) { $1 }
         }

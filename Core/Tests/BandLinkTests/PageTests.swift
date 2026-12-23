@@ -21,6 +21,34 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(got.map(\.0), [50])
         XCTAssertEqual(got.map(\.1), [.launch])
     }
+    /// The double login of a registration has silenced a Band for a quarter of an hour. One that has opened the page before does not need it.
+    func testAKnownBandIsNotRegistered() {
+        var page = BandPage()
+        XCTAssertEqual(page.start(t0, known: true), .launch)
+        let got = steps(&page, from: 1, to: 55)
+        XCTAssertEqual(got.map(\.0), [10, 20, 30, 40, 50])
+        XCTAssertEqual(got.map(\.1), [.launch, .reconnect, .launch, .launch, .reconnect])
+        page.heard(t0 + 56)
+        XCTAssertTrue(page.isOpen)
+        XCTAssertNil(page.tick(t0 + 57))
+    }
+    func testAPageThatGoesQuietGetsANewLink() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        let got = steps(&page, from: 2, to: 30)
+        XCTAssertEqual(got.map(\.0), [7, 10, 13, 17, 27])
+        XCTAssertEqual(got.map(\.1), [.ask, .ask, .ask, .launch, .reconnect])
+        // Closed by the rider, and it does not come back for the turn.
+        page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        page.left(t0 + 5)
+        XCTAssertEqual(page.needed(t0 + 60), .launch)
+        let later = steps(&page, from: 61, to: 85)
+        XCTAssertEqual(later.map(\.0), [70, 80])
+        XCTAssertEqual(later.map(\.1), [.launch, .reconnect])
+    }
     func testQuietPageIsAskedThreeTimesThenOpened() {
         var page = BandPage()
         _ = page.start(t0)
@@ -47,6 +75,20 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(steps(&page, from: 2, to: 100).isEmpty)
         XCTAssertEqual(page.needed(t0 + 101), .launch)
         XCTAssertNil(page.needed(t0 + 102))
+    }
+    func testLateWordsAfterTheGoodbye() {
+        var page = BandPage()
+        _ = page.start(t0)
+        page.heard(t0 + 1)
+        XCTAssertFalse(page.isLeaving(t0 + 2))
+        page.left(t0 + 10)
+        XCTAssertTrue(page.isLeaving(t0 + 12))
+        // Much later a word means that it is there after all, though its greeting got lost.
+        XCTAssertFalse(page.isLeaving(t0 + 16))
+        // The rider has opened it again.
+        page.left(t0 + 20)
+        page.heard(t0 + 21)
+        XCTAssertFalse(page.isLeaving(t0 + 22))
     }
     func testClosedPageComesBackWhenTheRideGoesOn() {
         var page = BandPage()

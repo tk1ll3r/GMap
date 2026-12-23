@@ -73,16 +73,22 @@ final class MapTests: XCTestCase {
             for v in kph { zoom.update(speed: v / 3.6) }
             return zoom.value
         }
-        XCTAssertEqual([0, 30, 44, 50, 70, 80].map { zoom([$0]) }, [166, 166, 166, 156, 156, 150])
-        XCTAssertEqual([30, 50, 80].map { zoom([$0], .wide) }, [160, 150, 150])
-        XCTAssertEqual([30, 50, 80].map { zoom([$0], .close) }, [172, 162, 152])
-        // Town traffic: nothing changes between 35 and 45, nor between 65 and 75.
-        XCTAssertEqual(zoom([50, 40]), 156)
-        XCTAssertEqual(zoom([50, 40, 34, 40]), 166)
-        XCTAssertEqual(zoom([80, 70]), 150)
-        XCTAssertEqual(zoom([80, 60, 70]), 156)
-        XCTAssertEqual(zoom([80, 20]), 166)
-        XCTAssertEqual(zoom([80], .close, automatic: false), 172)
+        XCTAssertEqual([0, 30, 59, 62, 80, 90].map { zoom([$0]) }, [166, 166, 166, 156, 156, 150])
+        XCTAssertEqual([30, 62, 90].map { zoom([$0], .wide) }, [160, 150, 150])
+        XCTAssertEqual([30, 62, 90].map { zoom([$0], .close) }, [172, 162, 152])
+        // Nothing changes between 40 and 60, nor between 65 and 85.
+        XCTAssertEqual(zoom([62, 45]), 156)
+        XCTAssertEqual(zoom([62, 45, 39, 45]), 166)
+        XCTAssertEqual(zoom([90, 70]), 150)
+        XCTAssertEqual(zoom([90, 60, 70]), 156)
+        XCTAssertEqual(zoom([90, 20]), 166)
+        XCTAssertEqual(zoom([90], .close, automatic: false), 172)
+        // A ride through town, from light to light, keeps one map.
+        var town = MapZoom()
+        for v in [0.0, 20, 38, 47, 50, 33, 12, 41, 49, 36, 51, 28] {
+            town.update(speed: v / 3.6)
+            XCTAssertEqual(town.value, 166)
+        }
     }
     func testNamesTurnOnlyAfterARealTurn() {
         XCTAssertEqual(MapPlanner.turn(nil, 10), 0)
@@ -328,7 +334,10 @@ final class MapTests: XCTestCase {
             drawn += 1
         }
         XCTAssertEqual(drawn, plan.now.count + plan.soon.count)
-        while let message = feed.next(t0) {
+        var seconds = 0.0
+        while page.have.count < drawn, seconds < 200 {
+            seconds += 0.5
+            guard let message = feed.next(t0 + seconds) else { continue }
             let before = page.have.count
             page.take(message)
             if page.have.count > before { feed.receipt(page.have) }
@@ -479,6 +488,57 @@ final class MapTests: XCTestCase {
         XCTAssertNil(feed.next(t0 + 1))
         XCTAssertNotNil(feed.next(t0 + 9))
         XCTAssertNil(feed.next(t0 + 30))
+    }
+    /// Some of its pictures are needed within seconds, and others are not.
+    private func mixedPlan() throws -> MapPlan {
+        let route = try route()
+        var planner = MapPlanner(), found: MapPlan?
+        for meters in stride(from: 0, to: route.route.length, by: 50) where found == nil {
+            let plan = planner.plan(rider(route, at: meters, speed: 12), route: route)
+            if plan.near > 1, plan.near < plan.soon.count { found = plan }
+        }
+        return try XCTUnwrap(found)
+    }
+    /// Pictures not reported within eight seconds go out again. That must not happen just because the Band is slow.
+    func testASlowBandIsNotSentMoreAndMore() throws {
+        var feed = MapFeed(), have: [String] = [], sent = 0, now = t0
+        let plan = try mixedPlan(), all = plan.now.count + plan.soon.count
+        feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
+        while let (_, name) = feed.missing() { feed.drawn(name, [1, 2, 3]) }
+        var stored: [(name: String, at: Date)] = []
+        for _ in 0..<400 {
+            now += 0.25
+            // It needs two seconds for each.
+            while let first = stored.first, first.at <= now { have.append(first.name); stored.removeFirst(); feed.receipt(have) }
+            while let piece = feed.next(now) {
+                guard case .text(let name)? = piece["id"] else { return XCTFail("no name") }
+                sent += 1
+                stored.append((name, max(stored.last?.at ?? now, now) + 2))
+            }
+            XCTAssertLessThanOrEqual(stored.count, MapFeed.window)
+        }
+        XCTAssertEqual(sent, all, "each picture once")
+        XCTAssertEqual(Set(have).count, all)
+    }
+    func testWhatCanWaitLeavesTheBandTimeToDraw() throws {
+        var feed = MapFeed(), have: [String] = [], times: [Double] = []
+        let plan = try mixedPlan()
+        feed.update(plan) { "\($0.column)/\($0.row)/\($0.turn)" }
+        while let (_, name) = feed.missing() { feed.drawn(name, [1, 2, 3]) }
+        for step in 0..<200 {
+            let now = Double(step) / 4
+            while let piece = feed.next(t0 + now) {
+                guard case .text(let name)? = piece["id"] else { return XCTFail("no name") }
+                times.append(now)
+                have.append(name)
+                feed.receipt(have)
+            }
+        }
+        XCTAssertEqual(times.count, plan.now.count + plan.soon.count)
+        let soon = plan.now.count + plan.near
+        // What the glass needs comes at once, the rest one by one.
+        XCTAssertTrue(times.prefix(soon + 1).allSatisfy { $0 == 0 })
+        XCTAssertTrue(zip(times.dropFirst(soon), times.dropFirst(soon + 1)).allSatisfy { $1 - $0 >= 1 }, "a second for each")
     }
     func testAMapWithHolesBeatsAWrongOne() throws {
         let route = try route()

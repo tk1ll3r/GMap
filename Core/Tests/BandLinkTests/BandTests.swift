@@ -26,6 +26,8 @@ private final class FakeBand {
     var lossy = 0
     private var frames = 0
     var ignoreLogins = 0
+    /// Confirms the question for its apps, but does not answer it.
+    var ignoreLists = 0
     var silent = false
     /// Our page answers on the Band.
     var pageOpens = true
@@ -123,6 +125,7 @@ private final class FakeBand {
         case (2, 2): send(2, 2) { $0.message(4) { $0.message(3) { $0.text(1, "serial"); $0.text(2, "3.2.8"); $0.text(4, "Xiaomi Smart Band 10") } } }
         case (2, 62): send(2, 62) { $0.message(4) { $0.message(44) { $0.int(1, 20_971_520); $0.int(2, 133_169_152) } } }
         case (20, 0):
+            if ignoreLists > 0 { ignoreLists -= 1; return }
             if removesAfter > 0 { removesAfter -= 1; if removesAfter == 0 { apps.removeAll { $0.0 != "x.y" } } }
             let apps = apps
             send(20, 0) { $0.message(22) { $0.message(1) { for (package, name) in apps { $0.message(1) {
@@ -283,6 +286,58 @@ final class BandTests: XCTestCase {
         XCTAssertFalse(p.session.isReady)
         p.pass(6.5)
         XCTAssertTrue(p.session.isReady)
+    }
+    private func lists(_ p: Pair) -> Int { p.events.filter { if case .apps = $0 { return true } else { return false } }.count }
+    func testTheListOfAppsIsAskedForAgain() {
+        let p = pair()
+        p.band.ignoreLists = 1
+        p.session.start()
+        XCTAssertTrue(p.session.isReady)
+        XCTAssertFalse(p.session.open("x.y"), "nothing can be opened without the list")
+        p.pass(1.5)
+        XCTAssertEqual(p.band.count(20, 0), 1)
+        p.pass(0.75)
+        XCTAssertEqual(lists(p), 1)
+        XCTAssertTrue(p.session.open("x.y"))
+        // Once it is there, nobody asks any more.
+        p.pass(20)
+        XCTAssertEqual(p.band.count(20, 0), 2)
+    }
+    func testABandWithoutAppsIsKept() {
+        let p = pair()
+        p.band.ignoreLists = 99
+        p.session.start()
+        p.pass(20)
+        XCTAssertEqual(p.band.count(20, 0), 3)
+        XCTAssertTrue(p.session.isReady)
+        XCTAssertFalse(p.events.contains(.failed(.noAnswer)))
+        p.session.notify(id: 1, title: "120 m", body: "b", appName: "c", package: "d", timestamp: "e")
+        XCTAssertEqual(p.band.commands.last?.0, 7)
+    }
+    func testABandThatNoLongerListsItsAppsIsLeft() {
+        let p = pair()
+        p.band.ignoreLists = 99
+        p.session.listsApps = true
+        p.session.start()
+        p.pass(5.5)
+        XCTAssertTrue(p.session.isReady)
+        p.pass(1)
+        XCTAssertEqual(p.band.count(20, 0), 3)
+        XCTAssertEqual(p.events.last, .failed(.noAnswer))
+        XCTAssertFalse(p.session.isReady)
+    }
+    func testTheListComesAfterTheLinkWasTaken() {
+        let p = pair()
+        p.band.ignoreLists = 1
+        p.session.start()
+        p.band.otherAppLogsIn()
+        XCTAssertEqual(p.events.last, .taken)
+        // Nobody asks while the link is another app's.
+        p.pass(20)
+        XCTAssertEqual(p.band.count(20, 0), 1)
+        XCTAssertTrue(p.session.isReady)
+        p.session.reclaim()
+        XCTAssertEqual(lists(p), 1)
     }
     func testLostPacketIsRepeated() {
         let p = ready()

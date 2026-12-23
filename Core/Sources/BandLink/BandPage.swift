@@ -2,7 +2,7 @@ import Foundation
 
 /// Keeps our page on the Band open during a ride and notices when it has gone quiet.
 public struct BandPage: Equatable, Sendable {
-    public enum Step: Equatable, Sendable { case launch, register, ask }
+    public enum Step: Equatable, Sendable { case launch, register, ask, reconnect }
 
     /// The page has spoken since it was last opened.
     public private(set) var isOpen = false
@@ -10,6 +10,10 @@ public struct BandPage: Equatable, Sendable {
     private var spokeBefore = false
     private var registered = false
     private var registering = false
+    /// This Band has opened the page on another day: there is nothing it would have to learn.
+    private var isKnown = false
+    /// Openings in a row that the page has not answered.
+    private var unanswered = 0
     private var leftByRider = false
     private var leftAt = Date.distantPast
     /// Moves in a row at riding speed since the rider left.
@@ -42,15 +46,21 @@ public struct BandPage: Equatable, Sendable {
         againAt = now.addingTimeInterval(Self.goodbye)
     }
 
-    /// nil when the rider has already opened the page.
-    public mutating func start(_ now: Date) -> Step? {
+    /// nil when the rider has already opened the page. `known`: this Band has opened it before.
+    public mutating func start(_ now: Date, known: Bool = false) -> Step? {
         let before = self
         self = BandPage()
         isActive = true
+        isKnown = known
+        guard before.isOpen, now.timeIntervalSince(before.heardAt) < 10 else { return launch(now) }
         launchedAt = now
-        guard before.isOpen, now.timeIntervalSince(before.heardAt) < 10 else { return .launch }
         heard(before.heardAt)
         return nil
+    }
+    private mutating func launch(_ now: Date) -> Step {
+        launchedAt = now
+        unanswered += 1
+        return .launch
     }
     public mutating func stop() { self = BandPage() }
 
@@ -61,6 +71,7 @@ public struct BandPage: Equatable, Sendable {
         leftByRider = false
         heardAt = now
         asked = 0
+        unanswered = 0
     }
     /// The rider closed the page or the glass went dark. It comes back for the next turn.
     public mutating func left(_ now: Date) {
@@ -71,6 +82,8 @@ public struct BandPage: Equatable, Sendable {
             moves = 0
         }
     }
+    /// Shortly after its goodbye the page still reports the pictures it was storing. That does not mean it is back.
+    public func isLeaving(_ now: Date) -> Bool { leftByRider && now.timeIntervalSince(leftAt) < 5 }
     /// The ride goes on after the rider has looked at something else, at a red light say: the page comes back. `speed`: metres per second.
     public mutating func rides(_ now: Date, speed: Double) -> Step? {
         moves = speed >= 1.5 ? moves + 1 : 0
@@ -81,15 +94,13 @@ public struct BandPage: Equatable, Sendable {
     public mutating func needed(_ now: Date) -> Step? {
         guard isActive, leftByRider else { return nil }
         leftByRider = false
-        launchedAt = now
-        return .launch
+        return launch(now)
     }
     /// The registration asked for by `tick` is over.
     public mutating func registrationDone(_ now: Date) -> Step? {
         guard isActive, registering else { return nil }
         registering = false
-        launchedAt = now
-        return .launch
+        return launch(now)
     }
 
     public mutating func tick(_ now: Date) -> Step? {
@@ -97,20 +108,24 @@ public struct BandPage: Equatable, Sendable {
         if let at = againAt {
             guard now >= at else { return nil }
             againAt = nil
-            launchedAt = now
-            return .launch
+            return launch(now)
         }
         guard isOpen else {
             let waited = now.timeIntervalSince(launchedAt)
             // A Band that has never opened it may first need to know this phone's apps.
-            if !spokeBefore, !registered, waited >= 7 {
+            if !spokeBefore, !registered, !isKnown, waited >= 7 {
                 registered = true
                 registering = true
                 return .register
             }
-            guard waited >= (spokeBefore ? 10 : 30) else { return nil }
-            launchedAt = now
-            return .launch
+            guard waited >= (spokeBefore || isKnown ? 10 : 30) else { return nil }
+            // It opens on this Band, only not now: a new link has brought it back before.
+            if unanswered >= 2, spokeBefore || isKnown {
+                unanswered = 0
+                launchedAt = now
+                return .reconnect
+            }
+            return launch(now)
         }
         if asked < 3 {
             guard now.timeIntervalSince(heardAt) >= 6, now.timeIntervalSince(lastAsk) >= 3 else { return nil }
@@ -122,7 +137,8 @@ public struct BandPage: Equatable, Sendable {
         guard now.timeIntervalSince(firstAsk) >= 10 else { return nil }
         isOpen = false
         asked = 0
-        launchedAt = now
-        return .launch
+        // It was there and said nothing: as good as an opening without an answer.
+        unanswered = 1
+        return launch(now)
     }
 }

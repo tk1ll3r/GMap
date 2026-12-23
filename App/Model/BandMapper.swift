@@ -174,7 +174,7 @@ final class BandMapper {
         guard let rider else { return }
         let wasShowing = feed.isShowing
         if let set = feed.show(rider, route: route, now: Date()) {
-            if set["new"] == .int(1) { Journal.add(.band, "Vòng hiện bản đồ mới") }
+            if set["new"] == .int(1), let zoom = feed.zoom { Journal.add(.band, "Vòng hiện bản đồ mới, mức phóng \(zoom / 10),\(zoom % 10)") }
             send(set, true)
             if !wasShowing { onFace() }
         } else if let pos = feed.pos(rider, route: route) { send(pos, true) }
