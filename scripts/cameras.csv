@@ -1,0 +1,510 @@
+source,kind,name,street,crossing,at,reach,limit,heading,note
+hcm,ai,Xô Viết Nghệ Tĩnh – Nguyễn Văn Lạc,Xô Viết Nghệ Tĩnh,Nguyễn Văn Lạc,10.795464 106.710004,,,,
+hcm,ai,Xô Viết Nghệ Tĩnh – Phan Văn Hân,Xô Viết Nghệ Tĩnh,Phan Văn Hân,10.792751 106.707409,,,,
+hcm,ai,Nguyễn Thị Minh Khai – Pasteur,Nguyễn Thị Minh Khai,Pasteur,10.780507 106.695884,,,,
+hcm,ai,Nguyễn Thị Minh Khai – Hai Bà Trưng,Nguyễn Thị Minh Khai,Hai Bà Trưng,10.782881 106.698116,,,,
+hcm,ai,Nguyễn Thị Minh Khai – Mạc Đĩnh Chi,Nguyễn Thị Minh Khai,Mạc Đĩnh Chi,10.784570 106.699677,,,,
+hcm,ai,Nguyễn Thị Minh Khai – Đinh Tiên Hoàng,Nguyễn Thị Minh Khai,Đinh Tiên Hoàng,10.786586 106.701607,,,,
+hcm,ai,Nguyễn Thị Minh Khai – Nguyễn Bỉnh Khiêm,Nguyễn Thị Minh Khai,Nguyễn Bỉnh Khiêm,10.788627 106.703519,,,,
+hcm,ai,Võ Thị Sáu – Hai Bà Trưng,Võ Thị Sáu,Hai Bà Trưng,10.787865 106.691971,,,,
+hcm,ai,Võ Thị Sáu – Pasteur,Võ Thị Sáu,Pasteur,10.785907 106.689993,,,,
+hcm,ai,Võ Thị Sáu – Trương Định,Võ Thị Sáu,Trương Định,10.781285 106.685416,,,,
+hcm,ai,Võ Thị Sáu – Bà Huyện Thanh Quan,Võ Thị Sáu,Bà Huyện Thanh Quan,10.780103 106.684244,,,,
+hcm,ai,Võ Thị Sáu – Nguyễn Thông,Võ Thị Sáu,Nguyễn Thông,10.778905 106.683058,,,,
+hcm,ai,Điện Biên Phủ – Đinh Tiên Hoàng,Điện Biên Phủ,Đinh Tiên Hoàng,10.790407 106.697488,,,,
+hcm,ai,Điện Biên Phủ – Nguyễn Thông,Điện Biên Phủ,Nguyễn Thông,10.777856 106.684887,,,,
+hcm,ai,Điện Biên Phủ – Bà Huyện Thanh Quan,Điện Biên Phủ,Bà Huyện Thanh Quan,10.778972 106.686086,,,,
+hcm,ai,Điện Biên Phủ – Trương Định,Điện Biên Phủ,Trương Định,10.780065 106.687215,,,,
+hcm,ai,Điện Biên Phủ – Trần Quốc Thảo,Điện Biên Phủ,Trần Quốc Thảo,10.781247 106.688459,,,,
+hcm,ai,Điện Biên Phủ – Lê Quý Đôn,Điện Biên Phủ,Lê Quý Đôn,10.782395 106.689669,,,,
+hcm,ai,Điện Biên Phủ – Pasteur,Điện Biên Phủ,Pasteur,10.784360 106.691657,,,,
+hcm,ai,Điện Biên Phủ – Phạm Ngọc Thạch,Điện Biên Phủ,Phạm Ngọc Thạch,10.785481 106.692809,,,,
+hcm,ai,Điện Biên Phủ – Hai Bà Trưng,Điện Biên Phủ,Hai Bà Trưng,10.786455 106.693744,,,,
+hcm,ai,Đặng Thúc Vịnh – Tô Ký,Đặng Thúc Vịnh,Tô Ký,10.887665 106.602420,,,,
+hcm,ai,Đặng Thúc Vịnh – Trịnh Thị Miếng,Đặng Thúc Vịnh,Trịnh Thị Miếng,10.890846 106.613430,,,,
+hcm,ai,Đặng Thúc Vịnh – Nguyễn Thị Ngâu,Đặng Thúc Vịnh,Nguyễn Thị Ngâu,10.895312 106.621749,,,,"Bài ngày 18/11 ghi Nguyễn Thị Ngân, danh sách Tuổi Trẻ đăng ngày 20/11/2025 ghi Nguyễn Thị Ngâu, đúng tên trên OpenStreetMap"
+hcm,ai,Đặng Thúc Vịnh – Lê Văn Khương,Đặng Thúc Vịnh,Lê Văn Khương,10.908903 106.644301,,,,
+hcm,ai,Nguyễn Thị Định – Đường A,Nguyễn Thị Định,Đường A,10.762972 106.783270,,,,
+hcm,ai,Ngã tư Bình Thái,Ngã tư Bình Thái,,10.835495 106.765864,50,,,Điểm giữa nút giao trên OpenStreetMap
+hcm,ai,Nguyễn Hữu Cảnh – đường vào The Manor,Nguyễn Hữu Cảnh,đường vào The Manor,10.793430 106.718220,,,,Đặt tay ở chỗ mở dải phân cách trước The Manor
+brvt,other,Quốc lộ 51 – Mỹ Xuân – Ngãi Giao,QL.51,Võ Văn Kiệt,10.623434 107.054636,,,,Ngã ba Mỹ Xuân; đường Mỹ Xuân – Ngãi Giao nay tên Võ Văn Kiệt (ĐT.991)
+brvt,other,Quốc lộ 51 – khu công nghiệp Mỹ Xuân A2,QL.51,Đường N2-2,10.634568 107.047958,,,,Đường N2-2 dẫn vào khu công nghiệp; nút duy nhất có đèn ở mặt quốc lộ của khu này
+brvt,other,Quốc lộ 51 – Hội Bài,QL.51,Hội Bài - Châu Pha,10.518523 107.085406,,,,Ngã ba Hội Bài
+brvt,other,Cổng chào Long Hương,QL.51,Cách Mạng Tháng Tám,10.499576 107.157232,60,,,"Ngã ba Long Hương; cổng chào ở đầu đường Cách Mạng Tháng Tám, cách ngã ba khoảng 100 m"
+brvt,other,Võ Nguyên Giáp – Trường Sa (Vũng Tàu),Võ Nguyên Giáp,Trường Sa,10.439008 107.162141,60,,,Điểm giữa nút giao
+brvt,other,Quốc lộ 51 – đường vào cảng Cái Mép,,,,,,,"Có hơn một đường từ quốc lộ 51 vào cảng, bài báo không nói đường nào"
+brvt,other,Quốc lộ 51 – Châu Pha,,,,,,,Không rõ là nút nào
+brvt,other,"Trước cầu Cỏ May, hướng Vũng Tàu đi Bà Rịa",,,,,,,Ảnh trong bài không cho biết cách cầu bao xa
+tdm,other,Phạm Ngọc Thạch – quốc lộ 13 (Thủ Dầu Một),Phạm Ngọc Thạch,QL.13,10.993004 106.655948,,,,Chiều vào phường Phú Mỹ
+tdm,other,"Hùng Vương, từ Phạm Ngọc Thạch vào trung tâm hành chính (Thủ Dầu Một)",,,,,,,"Bài báo nêu cả đoạn đường, không nêu chỗ đặt camera"
+hn,ai,Hàng Khay – Bà Triệu,Phố Hàng Khay,Phố Bà Triệu,21.025945 105.851679,,,,
+hn,ai,Tràng Thi – Quang Trung,Phố Tràng Thi,Đường Quang Trung,21.026396 105.850099,,,,
+hn,ai,Tràng Thi – Phủ Doãn,Phố Tràng Thi,Phố Phủ Doãn,21.027044 105.847791,,,,
+hn,ai,Tràng Thi – Quán Sứ,Phố Tràng Thi,Phố Quán Sứ,21.027548 105.845989,,,,
+hn,ai,Hai Bà Trưng – Phan Bội Châu,Đường Hai Bà Trưng,Phố Phan Bội Châu,21.026919 105.843759,,,,
+hn,ai,Hai Bà Trưng – Quán Sứ,Đường Hai Bà Trưng,Phố Quán Sứ,21.026377 105.845615,,,,
+hn,ai,Hai Bà Trưng – Quang Trung,Đường Hai Bà Trưng,Đường Quang Trung,21.025184 105.849699,,,,
+hn,ai,Hai Bà Trưng – Bà Triệu,Đường Hai Bà Trưng,Phố Bà Triệu,21.024716 105.851328,,,,
+hn,ai,Hai Bà Trưng – Hàng Bài,Đường Hai Bà Trưng,Phố Hàng Bài,21.024249 105.852940,,,,
+hn,ai,Hai Bà Trưng – Ngô Quyền,Đường Hai Bà Trưng,Đường Ngô Quyền,21.023716 105.854755,,,,
+hn,ai,Hai Bà Trưng – Phan Chu Trinh,Đường Hai Bà Trưng,Phố Phan Chu Trinh,21.023156 105.856614,,,,
+hn,ai,Hai Bà Trưng – Đặng Thái Thân,Đường Hai Bà Trưng,Phố Đặng Thái Thân,21.022875 105.857478,,,,
+hn,ai,Quán Sứ – Thợ Nhuộm,Phố Quán Sứ,Phố Thợ Nhuộm,21.025769 105.845427,,,,
+hn,ai,Lý Thường Kiệt – Phan Bội Châu,Phố Lý Thường Kiệt,Phố Phan Bội Châu,21.025444 105.843272,,,,
+hn,ai,Lý Thường Kiệt – Quán Sứ,Phố Lý Thường Kiệt,Phố Quán Sứ,21.024907 105.845126,,,,
+hn,ai,Lý Thường Kiệt – Dã Tượng,Phố Lý Thường Kiệt,Phố Dã Tượng,21.024394 105.846902,,,,
+hn,ai,Lý Thường Kiệt – Quang Trung,Phố Lý Thường Kiệt,Đường Quang Trung,21.023705 105.849198,,,,
+hn,ai,Quang Trung – Thợ Nhuộm,Đường Quang Trung,Phố Thợ Nhuộm,21.022701 105.848836,,,,
+hn,ai,Trần Hưng Đạo – Quang Trung,Phố Trần Hưng Đạo,Đường Quang Trung,21.022039 105.848624,,,,
+hn,ai,Nguyễn Du – Quang Trung,Phố Nguyễn Du,Đường Quang Trung,21.019097 105.847661,,,,
+hn,ai,Lý Thường Kiệt – Bà Triệu,Phố Lý Thường Kiệt,Phố Bà Triệu,21.023226 105.850820,,,,
+hn,ai,Trần Hưng Đạo – Bà Triệu,,,21.021560 105.850280,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Bà Triệu – Nguyễn Du,Phố Bà Triệu,Phố Nguyễn Du,21.018750 105.849341,,,,
+hn,ai,Bà Triệu – Trần Nhân Tông,Phố Bà Triệu,Phố Trần Nhân Tông,21.016998 105.849252,,,,
+hn,ai,Bà Triệu – Tuệ Tĩnh,Phố Bà Triệu,Phố Tuệ Tĩnh,21.015208 105.849198,,,,
+hn,ai,Bà Triệu – Tô Hiến Thành,Phố Bà Triệu,Phố Tô Hiến Thành,21.013387 105.849150,,,,
+hn,ai,Bà Triệu – Đoàn Trần Nghiệp,Phố Bà Triệu,Phố Đoàn Trần Nghiệp,21.011867 105.849114,,,,
+hn,ai,Bà Triệu – Lê Đại Hành,Phố Bà Triệu,Phố Lê Đại Hành,21.010659 105.849075,,,,
+hn,ai,Phố Huế – Tô Hiến Thành,Phố Huế,Phố Tô Hiến Thành,21.013604 105.851722,,,,
+hn,ai,Phố Huế – Tuệ Tĩnh,Phố Huế,Phố Tuệ Tĩnh,21.015155 105.851558,,,,
+hn,ai,Phố Huế – Trần Xuân Soạn,Phố Huế,Phố Trần Xuân Soạn,21.016834 105.851405,,,,
+hn,ai,Phố Huế – Nguyễn Du,Phố Huế,Phố Nguyễn Du,21.018293 105.851603,,,,
+hn,ai,Hàng Bài – Hàm Long,Phố Hàng Bài,Phố Hàm Long,21.019763 105.851937,,,,
+hn,ai,Trần Hưng Đạo – Hàng Bài,Phố Trần Hưng Đạo,Phố Hàng Bài,21.020983 105.852233,,,,
+hn,ai,Lý Thường Kiệt – Hàng Bài,Phố Lý Thường Kiệt,Phố Hàng Bài,21.022715 105.852593,,,,
+hn,ai,Tràng Tiền – Hàng Bài,Phố Tràng Tiền,Phố Hàng Bài,21.025489 105.853246,,,,
+hn,ai,Tràng Tiền – Ngô Quyền,Phố Tràng Tiền,Đường Ngô Quyền,21.024916 105.855151,,,,
+hn,ai,Lý Thường Kiệt – Ngô Quyền,Phố Lý Thường Kiệt,Đường Ngô Quyền,21.022222 105.854286,,,,
+hn,ai,Trần Hưng Đạo – Ngô Quyền,,,21.020560 105.853700,,,,"Cùng tên còn gặp nhau ở Sơn Tây, chỗ này ở trung tâm"
+hn,ai,Ngô Quyền – Hàm Long,Đường Ngô Quyền,Phố Hàm Long,21.019166 105.853223,,,,
+hn,ai,Ngô Thì Nhậm – Lê Văn Hưu,Phố Ngô Thì Nhậm,Phố Lê Văn Hưu,21.018090 105.852894,,,,
+hn,ai,Ngô Thì Nhậm – Trần Xuân Soạn,Phố Ngô Thì Nhậm,Phố Trần Xuân Soạn,21.016819 105.852952,,,,
+hn,ai,Ngô Thì Nhậm – Hòa Mã,Phố Ngô Thì Nhậm,Phố Hoà Mã,21.015276 105.853136,,,,
+hn,ai,Lý Thường Kiệt – Phan Chu Trinh,Phố Lý Thường Kiệt,Phố Phan Chu Trinh,21.021687 105.856132,,,,
+hn,ai,Trần Hưng Đạo – Phan Chu Trinh,,,21.020000 105.855580,,,,"Cùng tên còn gặp nhau ở Sơn Tây, chỗ này ở trung tâm"
+hn,ai,Lò Đúc – Phan Chu Trinh,Phố Lò Đúc,Phố Phan Chu Trinh,21.018366 105.855011,,,,
+hn,ai,Lò Đúc – Hòa Mã,Phố Lò Đúc,Phố Hoà Mã,21.015972 105.856344,,,,
+hn,ai,Lò Đúc – Nguyễn Công Trứ,Phố Lò Đúc,Phố Nguyễn Công Trứ,21.014361 105.857273,,,,
+hn,ai,Lò Đúc – Yecxanh,,,21.012759 105.858283,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Hàng Đậu – Trần Nhật Duật,Phố Hàng Đậu,Phố Trần Nhật Duật,21.040687 105.849909,,,,
+hn,ai,Hàng Giấy – Hàng Đậu,Phố Hàng Giấy,Phố Hàng Đậu,21.040060 105.847771,,,,
+hn,ai,Phan Đình Phùng – Hàng Cót,Phố Phan Đình Phùng,Phố Hàng Cót,21.039898 105.847176,,,,
+hn,ai,Phan Đình Phùng – Cửa Bắc,Phố Phan Đình Phùng,Phố Cửa Bắc,21.040650 105.841983,,,,
+hn,ai,Hoàng Diệu – Phan Đình Phùng,Phố Hoàng Diệu,Phố Phan Đình Phùng,21.040992 105.840047,,,,
+hn,ai,Quán Thánh – Thanh Niên,Phố Quán Thánh,Đường Thanh Niên,21.042714 105.835958,,,,
+hn,ai,Quán Thánh – Nguyễn Biểu,Phố Quán Thánh,Phố Nguyễn Biểu,21.042817 105.840149,,,,
+hn,ai,Quán Thánh – Cửa Bắc,Phố Quán Thánh,Phố Cửa Bắc,21.042360 105.842561,,,,
+hn,ai,Quán Thánh – Hàng Bún,Phố Quán Thánh,Phố Hàng Bún,21.041208 105.844608,,,,
+hn,ai,Nút đi bộ Quán Thánh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Hoàng Diệu – Điện Kính Thiên,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Điện Biên Phủ – Hoàng Diệu,Đường Điện Biên Phủ,Phố Hoàng Diệu,21.032912 105.838909,,,,
+hn,ai,Trần Phú – Hoàng Diệu,Đường Trần Phú,Phố Hoàng Diệu,21.031165 105.838671,,,,
+hn,ai,Hùng Vương – Lê Hồng Phong,Đường Hùng Vương,Phố Lê Hồng Phong,21.034045 105.834613,,,,
+hn,ai,Hùng Vương – Trần Phú,Đường Hùng Vương,Đường Trần Phú,21.032011 105.834208,,,,
+hn,ai,Hùng Vương – Nguyễn Thái Học,Đường Hùng Vương,Phố Nguyễn Thái Học,21.030998 105.834045,,,,
+hn,ai,Nguyễn Thái Học – Trịnh Hoài Đức,Phố Nguyễn Thái Học,Phố Trịnh Hoài Đức,21.031383 105.832755,,,,
+hn,ai,Trần Phú – Sơn Tây – Lê Trực,Đường Trần Phú,Phố Sơn Tây,21.032767 105.830078,,,,
+hn,ai,Chu Văn An – Trần Phú,Phố Chu Văn An,Đường Trần Phú,21.031626 105.836273,,,,
+hn,ai,Chu Văn An – Lê Hồng Phong,Phố Chu Văn An,Phố Lê Hồng Phong,21.033672 105.836627,,,,
+hn,ai,Đội Cấn – Ngọc Hà,Phố Đội Cấn,Phố Ngọc Hà,21.034436 105.831705,,,,
+hn,ai,Nguyễn Thái Học – Tôn Đức Thắng,Phố Nguyễn Thái Học,Phố Tôn Đức Thắng,21.030412 105.836026,,,,
+hn,ai,Tôn Đức Thắng – Cát Linh,Phố Tôn Đức Thắng,Phố Cát Linh,21.027777 105.834177,,,,
+hn,ai,Núi Trúc – Kim Mã,Phố Núi Trúc,Phố Kim Mã,21.031313 105.821635,,,,
+hn,ai,Kim Mã – Ngọc Khánh – Vạn Bảo,Phố Kim Mã,Phố Ngọc Khánh,21.030551 105.817261,,,,
+hn,ai,Kim Mã – trụ sở Liên Hợp Quốc,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Đào Tấn – Liễu Giai,Phố Đào Tấn,Phố Liễu Giai,21.031323 105.813230,50,,,
+hn,ai,Nguyễn Khánh Toàn – Dương Quảng Hàm,Đường Nguyễn Khánh Toàn,Đường Dương Quảng Hàm,21.036905 105.801875,,,,
+hn,ai,Nguyễn Văn Huyên – Nguyễn Khánh Toàn,Đường Nguyễn Văn Huyên,Đường Nguyễn Khánh Toàn,21.039021 105.797683,,,,
+hn,ai,Âu Cơ – UBND Nhật Tân,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Âu Cơ – Nghi Tàm – Xuân Diệu,Đường Âu Cơ,Đường Nghi Tàm,21.059009 105.834485,,,,
+hn,ai,Âu Cơ – ngõ 124,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Thanh Niên – Yên Phụ,,,21.050781 105.839551,54,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Yên Phụ – Cửa Bắc,Phố Yên Phụ,Phố Cửa Bắc,21.046712 105.843769,,,,
+hn,ai,Yên Phụ – Hàng Than,Phố Yên Phụ,Phố Hàng Than,21.043724 105.847328,,,,
+hn,ai,Hàm Tử Quan – Trần Quang Khải,Phố Hàm Tử Quan,Đường Trần Quang Khải,21.031375 105.856749,,,,
+hn,ai,Trần Quang Khải – Chương Dương Độ,Đường Trần Quang Khải,Phố Chương Dương Độ,21.029191 105.857793,,,,
+hn,ai,Tràng Tiền – Trần Quang Khải,Phố Tràng Tiền,Đường Trần Quang Khải,21.025057 105.859962,,,,
+hn,ai,Trần Khánh Dư – Cầu Đất – Bát Cổ,Đường Trần Khánh Dư,Phố Cầu Đất,21.024089 105.860708,,,,
+hn,ai,Nguyễn Khoái – Dốc Vạn Kiếp,,,21.018565 105.862153,,,,Đầu phố Vạn Kiếp trên đường Nguyễn Khoái
+hn,ai,Trần Hưng Đạo – Lê Thánh Tông,Phố Trần Hưng Đạo,Phố Lê Thánh Tông,21.019044 105.858708,,,,
+hn,ai,Trần Hưng Đạo – Phan Huy Chú,Phố Trần Hưng Đạo,Phố Phan Huy Chú,21.019594 105.856953,,,,
+hn,ai,Lương Yên – Trần Khánh Dư,Phố Lương Yên,Đường Trần Khánh Dư,21.013182 105.863106,,,,
+hn,ai,Nguyễn Khoái – Lãng Yên,Đường Nguyễn Khoái,Phố Lãng Yên,21.008821 105.865916,,,,
+hn,ai,Trần Khát Chân – Lò Đúc,Đường Trần Khát Chân,Phố Lò Đúc,21.009144 105.860890,,,,
+hn,ai,Trần Khát Chân – Võ Thị Sáu,Đường Trần Khát Chân,Phố Võ Thị Sáu,21.008877 105.854692,,,,
+hn,ai,Bạch Mai – Đại Cồ Việt – Trần Khát Chân – Phố Huế,Phố Bạch Mai,Đường Đại Cồ Việt,21.008694 105.851414,,,,
+hn,ai,Đại Cồ Việt – Nguyễn Đình Chiểu,Đường Đại Cồ Việt,Phố Nguyễn Đình Chiểu,21.008144 105.846064,,,,
+hn,ai,Đại Cồ Việt – Hoa Lư,Đường Đại Cồ Việt,Phố Hoa Lư,21.008430 105.847766,,,,
+hn,ai,Phạm Ngọc Thạch – Xã Đàn,Phố Phạm Ngọc Thạch,Phố Xã Đàn,21.011055 105.837002,,,,
+hn,ai,Xã Đàn – Nam Đồng,Phố Xã Đàn,Phố Nam Đồng,21.014199 105.834042,,,,
+hn,ai,Ô Chợ Dừa,,,21.018700 105.829700,60,,,Điểm giữa nút giao
+hn,ai,Lê Duẩn – Lý Thường Kiệt,Đường Lê Duẩn,Phố Lý Thường Kiệt,21.025942 105.841523,,,,
+hn,ai,Lê Duẩn – Nguyễn Du,Đường Lê Duẩn,Phố Nguyễn Du,21.020655 105.841418,,,,
+hn,ai,Trần Nhân Tông – Lê Duẩn,Phố Trần Nhân Tông,Đường Lê Duẩn,21.017546 105.841411,,,,
+hn,ai,Giải Phóng – Trường Chinh,Đường Giải Phóng,Đường Trường Chinh,20.997779 105.841282,,,,
+hn,ai,Giải Phóng – Tương Mai,Đường Giải Phóng,Phố Tương Mai,20.991957 105.841167,,,,
+hn,ai,Giải Phóng – bến xe phía Nam,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Giải Phóng – Trương Định,Đường Giải Phóng,Đường Trương Định,20.976735 105.841074,37,,,
+hn,ai,Liễu Giai – Đội Cấn,Phố Liễu Giai,Phố Đội Cấn,21.037139 105.815011,,,,
+hn,ai,Phan Kế Bính – Liễu Giai,Phố Phan Kế Bính,Phố Liễu Giai,21.033922 105.813928,,,,
+hn,ai,Liễu Giai – Kim Mã,Phố Liễu Giai,Phố Kim Mã,21.030254 105.812807,45,,,
+hn,ai,Nguyễn Chí Thanh – La Thành,Đường Nguyễn Chí Thanh,Đường La Thành,21.024910 105.811523,,,,
+hn,ai,Nguyễn Chí Thanh – Chùa Láng,Đường Nguyễn Chí Thanh,Phố Chùa Láng,21.022726 105.809745,,,,
+hn,ai,Huỳnh Thúc Kháng – Nguyễn Chí Thanh,Phố Huỳnh Thúc Kháng,Đường Nguyễn Chí Thanh,21.019874 105.808226,,,,
+hn,ai,Nguyễn Khang – Trần Duy Hưng,Đường Nguyễn Khang,Đường Trần Duy Hưng,21.015033 105.804476,,,,
+hn,ai,Trần Duy Hưng – Hoàng Đạo Thúy,Đường Trần Duy Hưng,Phố Hoàng Đạo Thúy,21.010470 105.799440,,,,
+hn,ai,Trần Duy Hưng – Hoàng Minh Giám,Đường Trần Duy Hưng,Phố Hoàng Minh Giám,21.007651 105.795855,,,,
+hn,ai,Giảng Võ – Cát Linh,Phố Giảng Võ,Phố Cát Linh,21.029569 105.827351,,,,
+hn,ai,Giảng Võ – Trần Huy Liệu,Phố Giảng Võ,Phố Trần Huy Liệu,21.026332 105.823122,,,,
+hn,ai,Giảng Võ – Láng Hạ – La Thành,Phố Giảng Võ,Phố Láng Hạ,21.023364 105.819775,,,,
+hn,ai,Láng Hạ – Thái Hà,Phố Láng Hạ,Phố Thái Hà,21.016511 105.815006,,,,
+hn,ai,Láng Hạ – Hoàng Ngọc Phách – Thái Thịnh,Phố Láng Hạ,Phố Hoàng Ngọc Phách,21.014829 105.813691,,,,
+hn,ai,Láng Hạ – Đường Láng,Phố Láng Hạ,Đường Láng,21.010856 105.811031,,,,
+hn,ai,Lê Văn Lương – Hoàng Đạo Thúy,Lê Văn Lương,Phố Hoàng Đạo Thúy,21.005326 105.804684,,,,
+hn,ai,Lê Văn Lương – Nguyễn Tuân – Hoàng Minh Giám,Lê Văn Lương,Đường Nguyễn Tuân,21.002239 105.800294,,,,
+hn,ai,Xã Đàn Mới – Hoàng Cầu,,,21.020761 105.825659,,,,Xã Đàn mới là phố Ô Chợ Dừa trên OpenStreetMap
+hn,ai,La Thành – Hoàng Cầu,,,21.021164 105.825840,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Bệnh viện Đống Đa – Nguyễn Lương Bằng,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Tây Sơn – Hồ Đắc Di,Phố Tây Sơn,Phố Hồ Đắc Di,21.013475 105.826900,,,,
+hn,ai,Tây Sơn – Thái Thịnh,Phố Tây Sơn,Phố Thái Thịnh,21.005748 105.822529,,,,
+hn,ai,Phạm Ngọc Thạch – Lương Định Của,Phố Phạm Ngọc Thạch,Phố Lương Định Của,21.008350 105.833835,,,,
+hn,ai,Chùa Bộc – Tôn Thất Tùng,Phố Chùa Bộc,Tôn Thất Tùng,21.006163 105.831148,,,,
+hn,ai,Chùa Bộc – Học viện Ngân hàng,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Thái Hà – Chùa Bộc,Phố Thái Hà,Phố Chùa Bộc,21.009356 105.824463,,,,
+hn,ai,Thái Hà – Yên Lãng,Phố Thái Hà,Phố Yên Lãng,21.013840 105.818808,,,,
+hn,ai,Huỳnh Thúc Kháng – Nguyên Hồng,Phố Huỳnh Thúc Kháng,Phố Nguyên Hồng,21.018116 105.811777,,,,
+hn,ai,Trường Chinh – Tôn Thất Tùng,Đường Trường Chinh,Tôn Thất Tùng,21.000690 105.829020,,,,
+hn,ai,Đại La – Trần Đại Nghĩa,Phố Đại La,Phố Trần Đại Nghĩa,20.996648 105.845745,,,,
+hn,ai,Bạch Mai – Đại La,Phố Bạch Mai,Phố Đại La,20.995988 105.849933,,,,
+hn,ai,Minh Khai – cầu Mai Động – Tam Trinh,Đường Minh Khai,Cầu Mai Động,20.996305 105.862228,36,,,
+hn,ai,Cổ Linh – cầu Vĩnh Tuy,,,21.027092 105.896456,,,,Lấy chỗ Đàm Quang Trung (đường lên cầu) cắt Cổ Linh
+hn,ai,Đàm Quang Trung – Tư Đình,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Thạch Bàn – Cổ Linh,,,21.022953 105.905319,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Cổ Linh – THPT Thạch Bàn,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Đàm Quang Trung – Sân golf Long Biên,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Nguyễn Văn Cừ – Nguyễn Sơn (Bến xe Gia Lâm),,,21.046833 105.878196,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Nguyễn Văn Cừ – Ngọc Lâm,,,21.050821 105.884608,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Trường Sa – Xuân Canh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,An Dương Vương – đường dẫn cầu Nhật Tân (nhánh 2),,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Võ Chí Công – Nguyễn Hoàng Tôn,Đường Võ Chí Công,Đường Nguyễn Hoàng Tôn,21.070437 105.809017,,,,
+hn,ai,Võ Chí Công – Xuân La,,,21.064821 105.805887,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Đào Tấn – Bưởi,Phố Đào Tấn,Đường Bưởi,21.034403 105.805142,,,,
+hn,ai,Ngã tư Cầu Giấy,,,21.030000 105.801800,60,,,Điểm giữa nút giao
+hn,ai,Đường Láng – Cầu 361,Đường Láng,Cầu 361,21.020324 105.801712,,,,
+hn,ai,Nguyễn Chí Thanh – Láng,Đường Nguyễn Chí Thanh,Đường Láng,21.015511 105.804986,,,,
+hn,ai,Đường Láng – Yên Lãng,Đường Láng,Phố Yên Lãng,21.008746 105.814389,,,,
+hn,ai,Ngã tư Sở,,,21.003100 105.820400,60,,,Điểm giữa nút giao
+hn,ai,Lạc Long Quân – Âu Cơ,,,21.081214 105.818082,,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Lạc Long Quân – Thụy Khuê,Đường Lạc Long Quân,Đường Thụy Khuê,21.048676 105.806463,,,,
+hn,ai,Lạc Long Quân – Hoàng Hoa Thám – Bưởi,Đường Lạc Long Quân,Phố Hoàng Hoa Thám,21.047563 105.806040,,,,
+hn,ai,Hoàng Quốc Việt – Nguyễn Văn Huyên,Đường Hoàng Quốc Việt,Đường Nguyễn Văn Huyên,21.046107 105.797661,,,,
+hn,ai,Nghĩa Tân – Hoàng Quốc Việt,Phố Nghĩa Tân,Đường Hoàng Quốc Việt,21.046188 105.794621,,,,
+hn,ai,Hoàng Quốc Việt – Nguyễn Phong Sắc,Đường Hoàng Quốc Việt,Đường Nguyễn Phong Sắc,21.046078 105.790289,,,,
+hn,ai,Hoàng Quốc Việt – Phạm Tuấn Tài,Đường Hoàng Quốc Việt,Phố Phạm Tuấn Tài,21.046170 105.786368,,,,
+hn,ai,Trần Đăng Ninh – Nguyễn Phong Sắc,Phố Trần Đăng Ninh,Đường Nguyễn Phong Sắc,21.040202 105.790493,,,,
+hn,ai,Cầu Giấy – Trần Đăng Ninh,Đường Cầu Giấy,Phố Trần Đăng Ninh,21.035274 105.793547,,,,
+hn,ai,Cầu Giấy – Trần Quý Kiên,Đường Cầu Giấy,Phố Trần Quý Kiên,21.035934 105.791539,,,,
+hn,ai,Xuân Thủy – Nguyễn Phong Sắc,Đường Xuân Thủy,Đường Nguyễn Phong Sắc,21.036372 105.789652,,,,
+hn,ai,Xuân Thủy – Pico,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Mai Dịch – Xuân Thủy – Phạm Hùng,Đường Xuân Thủy,Đường Phạm Hùng,21.036275 105.780880,,,,
+hn,ai,Lê Đức Thọ – Hồ Tùng Mậu – Trần Vỹ,Đường Lê Đức Thọ,Đường Hồ Tùng Mậu,21.038203 105.772032,,,,
+hn,ai,Lê Đức Thọ – Hàm Nghi,Đường Lê Đức Thọ,Phố Hàm Nghi,21.033430 105.769770,,,,
+hn,ai,Nguyễn Trãi – Cự Lộc,Đường Nguyễn Trãi,Phố Cự Lộc,20.999423 105.814559,,,,
+hn,ai,Nguyễn Trãi – Khuất Duy Tiến,,,20.991565 105.803135,47,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Trần Phú – Nguyễn Văn Lộc,Đường Trần Phú,Phố Nguyễn Văn Lộc,20.981909 105.790004,,,,
+hn,ai,Nguyễn Khuyến – Trần Phú – đường 36m,Phố Nguyễn Khuyến,Đường Trần Phú,20.979039 105.786677,,,,
+hn,ai,Phùng Hưng – Trần Phú (Cầu Trắng),,,20.974680 105.780830,,,,"Ở Hà Đông, cạnh Cầu Trắng"
+hn,ai,Phạm Văn Đồng – Hoàng Quốc Việt,Phạm Văn Đồng,Đường Hoàng Quốc Việt,21.046142 105.781276,,,,
+hn,ai,Phạm Hùng – Tôn Thất Thuyết – Bến xe Mỹ Đình,Đường Phạm Hùng,Phố Tôn Thất Thuyết,21.028784 105.779255,,,,
+hn,ai,Phạm Hùng – Mễ Trì,Đường Phạm Hùng,Đường Mễ Trì,21.017483 105.781997,,,,
+hn,ai,Phạm Hùng – Đỗ Đức Dục,Đường Phạm Hùng,Phố Đỗ Đức Dục,21.011703 105.786800,,,,
+hn,ai,Phạm Hùng – Trung tâm Hội nghị Quốc gia,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Phạm Hùng – Trần Duy Hưng,,,21.005270 105.792450,64,,,Đặt tay trên bản đồ OpenStreetMap
+hn,ai,Lê Văn Lương – Khuất Duy Tiến,Lê Văn Lương,Đường Khuất Duy Tiến,20.999545 105.797067,,,,
+hn,ai,Nguyễn Xiển – Chu Văn An,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Nghiêm Xuân Yêm – Cầu Dậu,Đường Nghiêm Xuân Yêm,Cầu Dậu,20.970719 105.824958,48,,,
+hn,ai,Nguyễn Hữu Thọ – Nghiêm Xuân Yêm,Phố Nguyễn Hữu Thọ,Đường Nghiêm Xuân Yêm,20.969013 105.828784,39,,,
+hn,ai,Vành đai 3 – trụ T62 Hoàng Liệt,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Pháp Vân – Vành đai 3,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Tam Trinh – Vành đai 3,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Lĩnh Nam – Vành đai 3,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Phạm Văn Đồng – Bến xe Nam Thăng Long,,,,,,,Chưa tìm được trên OpenStreetMap
+hn,ai,Phạm Văn Đồng – Xuân Đỉnh,Phạm Văn Đồng,Đường Xuân Đỉnh,21.077345 105.787319,,,,
+hn,ai,Võ Văn Kiệt – Quang Minh,Đường Võ Văn Kiệt,Đường Quang Minh,21.194569 105.780731,,,,
+hn,ai,Quốc lộ 2 – Võ Văn Kiệt,Quốc lộ 2,Đường Võ Văn Kiệt,21.216460 105.778457,,,,
+hn7,ai,Trần Đại Nghĩa – Ký túc xá Đại học Bách khoa Hà Nội,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Duẩn – Nguyễn Thái Học,Đường Lê Duẩn,Phố Nguyễn Thái Học,21.028814 105.841568,,,,
+hn7,ai,Cửa Bắc – Nguyễn Trường Tộ,Phố Cửa Bắc,Phố Nguyễn Trường Tộ,21.043333 105.842816,,,,
+hn7,ai,Huỳnh Văn Nghệ – Nguyễn Lam,Phố Huỳnh Văn Nghệ,Phố Nguyễn Lam,21.038996 105.907897,,,,
+hn7,ai,Đoàn Khuê – Đào Văn Tập,,,21.052469 105.907086,,,,Đặt tay trên bản đồ OpenStreetMap
+hn7,ai,Vũ Xuân Thiều – Phúc Lợi,Phố Vũ Xuân Thiều,Đường Phúc Lợi,21.041786 105.926205,,,,
+hn7,ai,Cát Linh – Trịnh Hoài Đức,Phố Cát Linh,Phố Trịnh Hoài Đức,21.028757 105.831824,,,,
+hn7,ai,Nam Thăng Long – Giám 1,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nam Thăng Long – Giám 2 (Hoàng Tăng Bí – Tân Xuân),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nhổn – Quốc lộ 32,,,21.054160 105.732929,,,,Chỗ phố Nhổn cắt đường Cầu Diễn (quốc lộ 32)
+hn7,ai,Cầu Diễn – Văn Tiến Dũng,Đường Cầu Diễn,Đường Văn Tiến Dũng,21.046606 105.748376,,,,
+hn7,ai,Văn Tiến Dũng – đường vào cơ quan quận Bắc Từ Liêm,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tô Hiệu – Nguyễn Phong Sắc,Phố Tô Hiệu,Đường Nguyễn Phong Sắc,21.041637 105.790403,,,,
+hn7,ai,Hoàng Minh Giám – Nguyễn Thị Thập,Phố Hoàng Minh Giám,Phố Nguyễn Thị Thập,21.004064 105.798775,,,,
+hn7,ai,Trần Thái Tông – Duy Tân,Phố Trần Thái Tông,Phố Duy Tân,21.030256 105.788027,,,,
+hn7,ai,Phan Văn Trường – Trần Quốc Hoàn,Phố Phan Văn Trường,Phố Trần Quốc Hoàn,21.041653 105.786177,,,,
+hn7,ai,Nguyễn Văn Huyên – Tô Hiệu,Đường Nguyễn Văn Huyên,Phố Tô Hiệu,21.042864 105.797627,,,,
+hn7,ai,Trung Kính – Dương Đình Nghệ – Phạm Văn Bạch,Phố Trung Kính,Phố Dương Đình Nghệ,21.023104 105.790141,,,,
+hn7,ai,Vũ Phạm Hàm – Trung Kính,Phố Vũ Phạm Hàm,Phố Trung Kính,21.014216 105.795609,,,,
+hn7,ai,Trung Hòa – Trung Yên 3,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Chánh – Mạc Thái Tổ,Phố Nguyễn Chánh,Phố Mạc Thái Tổ,21.016642 105.788549,,,,
+hn7,ai,Nguyễn Thị Thập – Hoàng Đạo Thúy,Phố Nguyễn Thị Thập,Phố Hoàng Đạo Thúy,21.007039 105.802931,,,,
+hn7,ai,Dương Đình Nghệ – Nguyễn Chánh,Phố Dương Đình Nghệ,Phố Nguyễn Chánh,21.020045 105.785814,,,,
+hn7,ai,Hoàng Đạo Thúy – Hoàng Ngân,Phố Hoàng Đạo Thúy,Phố Hoàng Ngân,21.008448 105.801488,,,,
+hn7,ai,Nguyễn Chánh – Tú Mỡ,Phố Nguyễn Chánh,Phố Tú Mỡ,21.010173 105.793792,,,,
+hn7,ai,Nguyễn Quốc Trị – Mạc Thái Tông,Phố Nguyễn Quốc Trị,Phố Mạc Thái Tông,21.010376 105.790205,,,,
+hn7,ai,Nguyễn Quốc Trị – Nguyễn Chánh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 6 – Huyện ủy Chương Mỹ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 6 – Bưu điện Chương Mỹ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 – trường THPT Ngô Sỹ Liên,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cụm công nghiệp Phùng – Tân Hội,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Ngã tư Biến Thế, Đông Anh",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 3 – Trại Gà Nguyên Khê,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hoàng Sa – đường 82 (B2),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trường Sa – Vực Dê,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường Chính A – đường 23B,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 6 cây – Hải Bối,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 3 – Bắc Thăng Long – Vực Dê,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 3 – Quốc lộ 2,Quốc lộ 3,Quốc lộ 2,21.199584 105.848677,,,,
+hn7,ai,Gầm cầu vượt Kim Chung – Khu công nghiệp Bắc Thăng Long,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hoàng Sa – Vân Trì,Đường Hoàng Sa,Đường Vân Trì,21.124761 105.814953,,,,
+hn7,ai,Đường 23B – Vân Trì,Đường 23B,Đường Vân Trì,21.153731 105.816266,,,,
+hn7,ai,Điện Biên Phủ – Trần Phú,Đường Điện Biên Phủ,Đường Trần Phú,21.030708 105.841049,,,,
+hn7,ai,Hồng Tiến – Lâm Hạ,Phố Hồng Tiến,Phố Lâm Hạ,21.035350 105.879862,,,,
+hn7,ai,Nguyễn Cao Luyện – Trần Văn Trà,Phố Nguyễn Cao Luyện,Phố Trần Văn Trà,21.063707 105.908164,,,,
+hn7,ai,Lương Định Của – Phương Mai,Phố Lương Định Của,Phố Phương Mai,21.003414 105.836047,,,,
+hn7,ai,Lưu Khánh Đàm – Bùi Thiện Ngộ,,,21.060560 105.909722,,,,Đặt tay trên bản đồ OpenStreetMap
+hn7,ai,Yên Lãng – Thái Thịnh,Phố Yên Lãng,Phố Thái Thịnh,21.012009 105.817203,,,,
+hn7,ai,Tôn Thất Tùng – ngõ 10,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hoàng Cầu – Mai Anh Tuấn,Phố Hoàng Cầu,Phố Mai Anh Tuấn,21.017966 105.824211,,,,
+hn7,ai,Võ Văn Dũng – Hoàng Cầu,Phố Võ Văn Dũng,Phố Hoàng Cầu,21.016415 105.823278,,,,
+hn7,ai,Nguyễn Văn Linh – Khu đô thị Đặng Xá,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 5 – đường vào nhà máy sữa Hà Nội,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 5 – Châu Quỳ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường liên tỉnh Hưng Yên – Đông Dư – Trâu Quỳ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đa Tốn – đường liên tỉnh Hưng Yên,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ỷ Lan – Sủi,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 5 – May 10,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quang Trung – Chu Văn An (Bưu điện Hà Đông),Đường Quang Trung,Phố Chu Văn An,20.973262 105.778819,,,,
+hn7,ai,Phùng Hưng – Tô Hiệu (Cầu Đen),Đường Phùng Hưng,Phố Tô Hiệu,20.971800 105.782994,,,,
+hn7,ai,Tô Hiệu – Lê Lợi,Phố Tô Hiệu,Phố Lê Lợi,20.968515 105.779812,,,,
+hn7,ai,Tô Hiệu – Bà Triệu,Phố Tô Hiệu,Phố Bà Triệu,20.969395 105.780989,,,,
+hn7,ai,Quang Trung – Ngô Thì Nhậm,Đường Quang Trung,Phố Ngô Thì Nhậm,20.967022 105.770692,,,,
+hn7,ai,Quang Trung – Văn La,Đường Quang Trung,Phố Văn La,20.959634 105.761453,,,,
+hn7,ai,Quang Trung – Lê Trọng Tấn,Đường Quang Trung,Đường Lê Trọng Tấn,20.962429 105.764822,,,,
+hn7,ai,Quang Trung – Ba La,Đường Quang Trung,Phố Ba La,20.956541 105.757409,,,,
+hn7,ai,Yên Nghĩa Km0+420,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu – Vạn Phúc (đường 70),,,20.982621 105.770353,,,,Lấy chỗ Tố Hữu cắt đường Vạn Phúc
+hn7,ai,Lê Trọng Tấn – đường 242 (TL 72),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Trọng Tấn – ParkCity,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Phúc La – Cầu Bươu,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Phúc La – Văn Phú Km3+560,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu Km7+240 (Mộ Lao),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu Km5+360,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu – Dương Nội,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu – Lê Trọng Tấn,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Trọng Tấn – chợ La Cả,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tô Hiệu (tòa nhà Xuân Mai),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Văn Lộc (làng Việt kiều châu Âu),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Phúc La – Văn Phú – khu đô thị Phú Lương,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Thanh Bình – trường Phenikaa,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Trọng Tấn (Km3+970) – cổng số 3 Geleximco,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 21B (Km1+050) – khu đô thị The Verta,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Khu đô thị Văn Phú, ngã tư LK10-TT26-LK13",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường Văn Phú – Hà Cầu,Phố Văn Phú,Phố Hà Cầu,20.962831 105.768241,,,,
+hn7,ai,Đường trục phía Nam Hà Tây cũ Km1+550 (Cienco 5),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục phía Nam Hà Tây cũ Km1+900 (Cienco 5),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục phía Nam Hà Tây cũ Km2+740 (Cienco 5),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 70 – Chu Văn An,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Công viên cây xanh X4-TT5A đô thị Văn Phú,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Ngã tư tiếp giáp công viên cây xanh, khu đô thị Văn Phú",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tô Hiệu – đường N1,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Duẩn – Khâm Thiên,Đường Lê Duẩn,Phố Khâm Thiên,21.018845 105.841391,,,,
+hn7,ai,Nguyễn Du – Trần Bình Trọng,Phố Nguyễn Du,Phố Trần Bình Trọng,21.019819 105.844316,,,,
+hn7,ai,Trần Nhân Tông – Trần Bình Trọng,Phố Trần Nhân Tông,Phố Trần Bình Trọng,21.017343 105.843610,,,,
+hn7,ai,Bạch Mai – Lê Thanh Nghị,Phố Bạch Mai,Phố Lê Thanh Nghị,21.003169 105.850919,,,,
+hn7,ai,Lê Thanh Nghị – Tạ Quang Bửu,Phố Lê Thanh Nghị,Phố Tạ Quang Bửu,21.003235 105.848004,,,,
+hn7,ai,Yết Kiêu – Nguyễn Du,Phố Yết Kiêu,Phố Nguyễn Du,21.020298 105.842670,,,,
+hn7,ai,Giải Phóng – Phương Mai,Đường Giải Phóng,Phố Phương Mai,21.004190 105.841243,,,,
+hn7,ai,Lê Thanh Nghị – Trần Đại Nghĩa,Phố Lê Thanh Nghị,Phố Trần Đại Nghĩa,21.001811 105.844986,,,,
+hn7,ai,Minh Khai – đê Nguyễn Khoái,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Minh Khai – Lạc Trung,Đường Minh Khai,Phố Lạc Trung,21.003042 105.869768,,,,
+hn7,ai,Thanh Nhàn – Võ Thị Sáu,Phố Thanh Nhàn,Phố Võ Thị Sáu,21.002800 105.854925,,,,
+hn7,ai,Bạch Mai – Hồng Mai,Phố Bạch Mai,Phố Hồng Mai,20.998808 105.850294,,,,
+hn7,ai,Ngã tư Trôi – Quốc lộ 32,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngã tư Sơn Đồng (đường 422 – Sơn Đồng Vân Canh),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Trọng Tấn – khu đô thị Nam An Khánh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 32 (Km14) – khu công nghiệp Lai Xá,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hai Bà Trưng – Lê Duẩn,Đường Hai Bà Trưng,Đường Lê Duẩn,21.027632 105.841552,,,,
+hn7,ai,Hàng Gai – Lương Văn Can,Phố Hàng Gai,Phố Lương Văn Can,21.032312 105.850701,,,,
+hn7,ai,Hàng Đường – Hàng Chiếu,Phố Hàng Đường,Phố Hàng Chiếu,21.036884 105.849454,,,,
+hn7,ai,Hàng Buồm – Hàng Ngang,Phố Hàng Buồm,Phố Hàng Ngang,21.035323 105.850024,,,,
+hn7,ai,Hàng Đào – Hàng Bạc,Phố Hàng Đào,Phố Hàng Bạc,21.034079 105.850675,,,,
+hn7,ai,Lương Văn Can – Hàng Bồ,Phố Lương Văn Can,Phố Hàng Bồ,21.033994 105.849936,,,,
+hn7,ai,Hàng Bông – Quán Sứ,Phố Hàng Bông,Phố Quán Sứ,21.029958 105.846568,,,,
+hn7,ai,Hàng Bông – Phủ Doãn,Phố Hàng Bông,Phố Phủ Doãn,21.030455 105.847472,,,,
+hn7,ai,Trần Nguyên Hãn – Lý Thái Tổ,Phố Trần Nguyên Hãn,Đường Lý Thái Tổ,21.028950 105.855438,,,,
+hn7,ai,Hàng Thùng – Nguyễn Hữu Huân,Phố Hàng Thùng,Phố Nguyễn Hữu Huân,21.032187 105.854532,,,,
+hn7,ai,Lò Sũ – Lý Thái Tổ,Phố Lò Sũ,Đường Lý Thái Tổ,21.031454 105.854566,,,,
+hn7,ai,Lò Sũ – Hàng Vôi,Phố Lò Sũ,Phố Hàng Vôi,21.031292 105.855826,,,,
+hn7,ai,Nút đi bộ Đinh Tiên Hoàng,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nút đi bộ Hàng Trống,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hàng Gai – Hàng Trống,Phố Hàng Gai,Phố Hàng Trống,21.031316 105.849138,,,,
+hn7,ai,Hàng Bông – Lý Quốc Sư,Phố Hàng Bông,Phố Lý Quốc Sư,21.031059 105.848654,,,,
+hn7,ai,Trần Nhật Duật – Hàng Muối,Phố Trần Nhật Duật,Phố Hàng Muối,21.035239 105.854706,,,,
+hn7,ai,Trần Quang Khải – Lò Sũ – Hàm Tử Quan,Đường Trần Quang Khải,Phố Lò Sũ,21.031324 105.856520,,,,
+hn7,ai,Hàng Tre – Hàng Thùng,Phố Hàng Tre,Phố Hàng Thùng,21.032544 105.855508,,,,
+hn7,ai,Nút đi bộ Đinh Tiên Hoàng (Hàm Cá Mập),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Thanh Nhàn – Kim Ngưu,Phố Thanh Nhàn,Phố Kim Ngưu,21.002999 105.861299,,,,
+hn7,ai,Tam Trinh – Đền Lừ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Giải Phóng – Pháp Vân (Đỗ Mười),,,20.965901 105.841983,,,,Lấy chỗ đường Đỗ Mười cắt Giải Phóng
+hn7,ai,Giải Phóng – Nguyễn Hữu Thọ,Đường Giải Phóng,Phố Nguyễn Hữu Thọ,20.970547 105.841280,44,,,
+hn7,ai,Cầu Lủ – Khương Đình,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trương Định – Đền Lừ – Tân Mai,Đường Trương Định,Phố Tân Mai,20.983663 105.846030,,,,
+hn7,ai,Bắc Linh Đàm (cầu Bắc Linh Đàm),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Sài Đồng (Km3+450 Quốc lộ 5),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Thạch Bàn (Km4+00 Quốc lộ 5),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Văn Linh – Việt Hưng,Đường Nguyễn Văn Linh,Phố Việt Hưng,21.048952 105.892743,,,,
+hn7,ai,Ngô Gia Tự – Đức Giang,Phố Ngô Gia Tự,Phố Đức Giang,21.063298 105.895890,,,,
+hn7,ai,Ngô Gia Tự – Vạn Hoa,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 5 – đường dẫn phía bắc cầu Vĩnh Tuy,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngô Gia Tự – Nguyễn Cao Luyện,Phố Ngô Gia Tự,Phố Nguyễn Cao Luyện,21.069835 105.902152,,,,
+hn7,ai,Ngô Gia Tự – Vũ Đức Thuận,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngô Gia Tự – đường 40m,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đoàn Khuê – Việt Hưng,Phố Đoàn Khuê,Phố Việt Hưng,21.055248 105.905418,,,,
+hn7,ai,Đường 40 – Hoàng Như Tiếp,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Xuân Quan – Cổ Linh – Lâm Du,Đường Cổ Linh,Đường Lâm Du,21.032004 105.879368,,,,
+hn7,ai,Vạn Hạnh – Đoàn Khuê,Phố Vạn Hạnh,Phố Đoàn Khuê,21.061601 105.901778,,,,
+hn7,ai,Vạn Hạnh – Nguyễn Cao Luyện,Phố Vạn Hạnh,Phố Nguyễn Cao Luyện,21.066360 105.906282,,,,
+hn7,ai,Đoàn Khuê – Nguyễn Cao Luyện,Phố Đoàn Khuê,Phố Nguyễn Cao Luyện,21.058100 105.903794,,,,
+hn7,ai,Nguyễn Lam – Chu Huy Mân,,,21.040830 105.904595,63,,,Đặt tay trên bản đồ OpenStreetMap
+hn7,ai,Lưu Khánh Đàm – Phúc Lợi – Mai Chí Thọ,Phố Lưu Khánh Đàm,Đường Phúc Lợi,21.058968 105.913675,,,,
+hn7,ai,Nguyễn Văn Cừ – bắc cầu Chương Dương,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đặng Vũ Hỷ – Thanh Am,Phố Đặng Vũ Hỷ,Phố Thanh Am,21.071507 105.900186,,,,
+hn7,ai,Đường 23B – Nam Hồng Tiền Phong (ngã tư Cổ Ngựa),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục trung tâm (đường 100) – đường 23B,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục trung tâm (đường 100) – đường Tám Báo Thạch Đà,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục trung tâm (đường 100) – đường T50,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường trục trung tâm (đường 100) – đô thị Hà Phong,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 35 – đường 36 khu công nghiệp Mê Linh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 23B – đường trụ sở Công an huyện Mê Linh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tố Hữu – Lương Thế Vinh,Phố Tố Hữu,Đường Lương Thế Vinh,20.994776 105.790213,,,,
+hn7,ai,Tố Hữu – Trung Văn,Phố Tố Hữu,Đường Trung Văn,20.990483 105.783135,,,,
+hn7,ai,Lê Quang Đạo – Đại lộ Thăng Long,,,21.004335 105.773310,80,,,Đặt tay trên bản đồ OpenStreetMap
+hn7,ai,Phương Canh – đường 70,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Hoàng – Trần Bình,Phố Nguyễn Hoàng,Phố Trần Bình,21.029868 105.775291,,,,
+hn7,ai,Nguyễn Cơ Thạch – Lưu Hữu Phước,Phố Nguyễn Cơ Thạch,Phố Lưu Hữu Phước,21.032288 105.765166,,,,
+hn7,ai,Nguyễn Cơ Thạch – Hàm Nghi,Phố Nguyễn Cơ Thạch,Phố Hàm Nghi,21.034515 105.765947,,,,
+hn7,ai,Nguyễn Cơ Thạch – Trần Hữu Dực,Phố Nguyễn Cơ Thạch,Phố Trần Hữu Dực,21.029212 105.764088,,,,
+hn7,ai,Mễ Trì – Vũ Quỳnh,Đường Mễ Trì,Phố Vũ Quỳnh,21.012809 105.775365,,,,
+hn7,ai,Hồ Tùng Mậu – Nguyễn Đổng Chi,Đường Hồ Tùng Mậu,Phố Nguyễn Đổng Chi,21.040392 105.764868,,,,
+hn7,ai,Hồ Tùng Mậu – Nguyễn Cơ Thạch,Đường Hồ Tùng Mậu,Phố Nguyễn Cơ Thạch,21.039466 105.767701,,,,
+hn7,ai,Hàm Nghi – Nguyễn Đổng Chi,Phố Hàm Nghi,Phố Nguyễn Đổng Chi,21.035199 105.763807,,,,
+hn7,ai,Cương Kiên – Đại Linh,Phố Cương Kiên,Phố Đại Linh,20.993552 105.777511,,,,
+hn7,ai,Trần Hữu Dực – Xuân Phương,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hàm Nghi – Nguyễn Văn Giáp,Phố Hàm Nghi,Phố Nguyễn Văn Giáp,21.036567 105.759454,,,,
+hn7,ai,Điện Biên Phủ – Cửa Nam,Đường Điện Biên Phủ,Đường Cửa Nam,21.028330 105.843229,,,,
+hn7,ai,Lê Đức Thọ – Trần Hữu Dực,Đường Lê Đức Thọ,Phố Trần Hữu Dực,21.027882 105.768336,,,,
+hn7,ai,Đường 70 – Vinhomes Smart City,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trần Hữu Dực – khu công nghiệp Phương Canh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 32 – xã Tam Hiệp,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngã tư Ngạch – Quốc lộ 32,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 32 (Km35+950) – đường 419,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Quốc lộ 32 Km32+450, xã Phụng Thượng, Phúc Thọ",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Quốc lộ 32 Km30+680, xã Ngọc Tảo",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Quốc lộ 32 (Km15+300) – đường vào cục 75, cục Tác chiến",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 32 (Km36+970) – cổng làng Kiều Chung – trường mầm non Phúc Thọ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 (Km16+250) – đường Bắc Nam,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 2 – lối ra cao tốc Nội Bài – Lào Cai,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 2 – đường 35,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngã ba Quốc lộ 3 – Quốc lộ 18 Sóc Sơn,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,An Dương Vương – đường dẫn cầu Nhật Tân (nhánh 1),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 Km10+400 (ngã tư chùa Tây Phương),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đường 419 – Hương Ngải, Tân Xã",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 (Km5+300) – đường 420,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 (Km6+00) – đường 420,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Quốc lộ 32 (Km33+850) – đường huyện,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đường 419 (Km2+100) – đường huyện,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Quốc lộ 21 – đường vào Đại học Quốc gia, khu công nghệ cao Hòa Lạc",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cầu Tó – đường 70,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngõ 83 – Ngọc Hồi,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngõ 15 – Ngọc Hồi,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Tứ Hiệp – Ngọc Hồi,Đường Tứ Hiệp,Đường Ngọc Hồi,20.949230 105.844486,,,,
+hn7,ai,Đường Cổ Điển – Nguyễn Bặc kéo dài,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Nguyễn Bặc – Nguyễn Bồ,Đường Nguyễn Bặc,Đường Nguyễn Bồ,20.951773 105.847647,,,,
+hn7,ai,Ngõ 15 – Trần Thủ Độ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngô Huy Quỳnh – Bùi Thiện Ngộ,Phố Ngô Huy Quỳnh,Phố Bùi Thiện Ngộ,21.057904 105.907650,,,,
+hn7,ai,Thọ Tháp – Khúc Thừa Dụ,Phố Thọ Tháp,Phố Khúc Thừa Dụ,21.031166 105.791373,,,,
+hn7,ai,Nguyễn Huy Tưởng – Nguyễn Tuân,Phố Nguyễn Huy Tưởng,Đường Nguyễn Tuân,20.997395 105.804087,,,,
+hn7,ai,Lê Trọng Tấn – cổng số 1 Geleximco,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cầu Khương Đình,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Trọng Tấn – Trần Điền,Đường Lê Trọng Tấn,Phố Trần Điền,20.991750 105.832840,,,,
+hn7,ai,Lê Trọng Tấn – Hoàng Văn Thái,Đường Lê Trọng Tấn,Phố Hoàng Văn Thái,20.997062 105.829497,,,,
+hn7,ai,Ngụy Như Kon Tum – Nguyễn Tuân,Phố Ngụy Như Kon Tum,Đường Nguyễn Tuân,20.999963 105.802045,,,,
+hn7,ai,Vương Thừa Vũ – Nguyễn Ngọc Nại,Phố Vương Thừa Vũ,Phố Nguyễn Ngọc Nại,21.000255 105.822201,,,,
+hn7,ai,Lê Trọng Tấn – cầu Sông Lừ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngụy Như Kon Tum – Lê Văn Thiêm,Phố Ngụy Như Kon Tum,Phố Lê Văn Thiêm,21.001091 105.803644,,,,
+hn7,ai,Giáp Hải – Lý Thánh Tông,Đường Giáp Hải,Đường Lý Thánh Tông,20.991244 105.921845,,,,
+hn7,ai,Trung Kính – Mạc Thái Tổ (đường vào Nam Trung Yên),Phố Trung Kính,Phố Mạc Thái Tổ,21.019039 105.792592,,,,
+hn7,ai,Vũ Phạm Hàm (Mạc Thái Tông) – Nguyễn Chánh,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Láng – Cầu Yên Hòa,Đường Láng,Cầu Yên Hòa,21.026494 105.798715,,,,
+hn7,ai,Văn Khê – Kiến Hưng,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Kim Giang – ngõ 460 Khương Đình,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cao Lỗ – Cổ Loa,Đường Cao Lỗ,Đường Cổ Loa,21.137678 105.860832,,,,
+hn7,ai,Giải Phóng – Đại Cồ Việt,Đường Giải Phóng,Đường Đại Cồ Việt,21.007678 105.841475,,,,
+hn7,ai,Phan Đình Phùng – Hùng Vương,Phố Phan Đình Phùng,Đường Hùng Vương,21.041662 105.836205,,,,
+hn7,ai,Âu Cơ – Xuân Diệu (chợ hoa Quảng Bá),,,,,,,"Hai đường này gặp nhau ở hai nơi, không rõ là nơi nào"
+hn7,ai,Trung Hòa – Vũ Phạm Hàm,Phố Trung Hòa,Phố Vũ Phạm Hàm,21.017328 105.798381,,,,
+hn7,ai,Dương Đình Nghệ – Nguyễn Xuân Nham,Phố Dương Đình Nghệ,Phố Nguyễn Xuân Nham,21.021147 105.787379,,,,
+hn7,ai,Tôn Thất Thuyết – ngõ 11 Duy Tân,Phố Tôn Thất Thuyết,Ngõ 11 Duy Tân,21.028147 105.784137,,,,
+hn7,ai,Lê Văn Lương – Nguyễn Ngọc Vũ,Lê Văn Lương,Đường Nguyễn Ngọc Vũ,21.010268 105.810589,,,,
+hn7,ai,Chùa Láng – Huỳnh Thúc Kháng,Phố Chùa Láng,Phố Huỳnh Thúc Kháng,21.023426 105.803628,,,,
+hn7,ai,Đa Tốn – Giáp Hải,Đường Đa Tốn,Đường Giáp Hải,20.983981 105.925034,,,,
+hn7,ai,Ngã tư đường 6 km – Vành đai 2 (Trường Sa),,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trương Công Giai – ngõ 45 Trần Thái Tông,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Mạc Thái Tổ – Nghiêm Xuân Nham,,,21.017629 105.790169,,,,OpenStreetMap ghi Nguyễn Xuân Nham
+hn7,ai,Sa Đôi – đường 70,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Kim Mã – Giang Văn Minh,Phố Kim Mã,Phố Giang Văn Minh,21.032126 105.827071,,,,
+hn7,ai,Nam Trung Yên – A10,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Lê Văn Lương – Hoàng Ngân,Lê Văn Lương,Phố Hoàng Ngân,21.008058 105.808598,,,,
+hn7,ai,Minh Khai – cổng Times City,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Chả Cá – Lãn Ông,Phố Chả Cá,Phố Lãn Ông,21.035312 105.849395,,,,
+hn7,ai,Trước cổng Bệnh viện Đại học Y,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Ngã ba Tôn Thất Tùng – Hồ Hố Mẻ,,,21.001929 105.829534,,,,Đặt tay trên bản đồ OpenStreetMap
+hn7,ai,Cổng ra khu đô thị Kim Văn – Kim Lũ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trước tòa nhà CT12C Kim Văn – Kim Lũ,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Long môn đầu tuyến Đại lộ Thăng Long,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Long môn Bảo tàng Quân sự Việt Nam,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Hầm đường sắt,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km11+500, hướng đi Hòa Lạc",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Đại lộ Thăng Long Km14+200,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km15+000, hướng đi Hòa Lạc (cầu chui số 8)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km20+650, hướng đi Hòa Lạc (cầu chui DS 13)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km22+700, hướng đi Hòa Lạc",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Long môn lối ra cao tốc,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu vượt Phú Cát, hướng về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km24+100, hướng về Hà Nội (cầu chui DS 16)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km22+780, hướng về Hà Nội (cầu chui DS 14)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km21+400, hướng về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km18+500, hướng về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km15+800, hướng về Hà Nội (cổng chào Ứng Hòa)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km13+400, hướng về Hà Nội (gần cầu vượt Song Phương)",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đại lộ Thăng Long Km9+400, hướng về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Long môn ra ngoài tuyến,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cầu Thanh Trì Km164,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Cầu Thanh Trì Km165,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu Thanh Trì, long môn hướng sang Gia Lâm",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu Thanh Trì, cột chiếu sáng hướng Gia Lâm về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Gần cầu vượt ga T2 Nội Bài,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Đường Nhật Tân – Nội Bài Km11+005, hướng lên sân bay",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu vượt đi bộ trước ga T1 Nội Bài, hướng về Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,Trước biển giới hạn tốc độ 60 km/h,,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu Thăng Long, hướng về nội thành",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Trước trạm thu phí, hướng Hà Nội – Nội Bài",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Trước trạm thu phí, hướng Nội Bài – Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap
+hn7,ai,"Cầu Thăng Long, tại vị trí lắp camera của Công an Hà Nội",,,,,,,Chưa tìm được trên OpenStreetMap

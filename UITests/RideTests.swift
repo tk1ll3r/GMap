@@ -265,6 +265,63 @@ final class RideTests: XCTestCase {
         end()
     }
 
+    /// A camera on the map says who published it, one ahead is shown, and one on the road can be saved.
+    func testCameras() {
+        launch()
+        // Điện Biên Phủ from Lê Quý Đôn to Pasteur, both on the list of the police.
+        let last = Coord(10.782395, 106.689669), next = Coord(10.78436, 106.691657)
+        stand(next)
+        Thread.sleep(forTimeInterval: 6)
+        let card = text("Phòng CSGT TP.HCM")
+        // The camera is where the rider stands: in the middle of what the panel leaves free.
+        for y in stride(from: 0.2, through: 0.62, by: 0.03) where !card.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
+            _ = card.waitForExistence(timeout: 1)
+        }
+        XCTAssertTrue(card.exists, "nothing opens for the camera")
+        XCTAssertTrue(text("Camera AI").exists)
+        XCTAssertTrue(text("18/11/2025").exists)
+        shot("50 camera trên bản đồ", after: 1)
+        tap(app.buttons["Đóng"].firstMatch, "close the camera")
+
+        let roam = app.buttons["Chạy không có tuyến"]
+        XCTAssertTrue(roam.waitForExistence(timeout: 10), "roaming is missing")
+        slide(to: roam, beside: app.buttons["Nhà"])
+        roam.tap()
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 5))
+        let ahead = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Camera AI sau'")).firstMatch
+        for step in 0..<18 {
+            let done = (100 + 9 * Double(step)) / Geo.distance(last, next)
+            stand(Coord(last.lat + (next.lat - last.lat) * done, last.lon + (next.lon - last.lon) * done), course: Geo.bearing(last, next), speed: 9)
+            Thread.sleep(forTimeInterval: 0.9)
+        }
+        XCTAssertTrue(ahead.exists, "the camera ahead is not shown")
+        shot("51 camera phía trước")
+        tap(app.buttons["Đánh dấu camera"], "mark a camera")
+        let red = app.buttons["Camera đèn đỏ"]
+        XCTAssertTrue(red.waitForExistence(timeout: 5), "no red light to choose")
+        shot("52 đánh dấu camera", after: 1)
+        red.tap()
+        tap(app.alerts.buttons["OK"], "saved")
+        end()
+
+        tab("Cài đặt")
+        scroll(to: line("Camera của tôi"))
+        tap(line("Camera của tôi"), "my cameras")
+        XCTAssertTrue(text("Camera đèn đỏ").waitForExistence(timeout: 5), "the kind of the camera is lost")
+        shot("53 camera của tôi")
+        back()
+        tap(line("Cảnh báo"), "warnings")
+        shot("54 cảnh báo", after: 1)
+        back()
+        scroll(to: line("Nguồn dữ liệu"))
+        tap(line("Nguồn dữ liệu"), "sources")
+        let police = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Phòng CSGT TP.HCM'")).firstMatch
+        scroll(to: police)
+        XCTAssertTrue(police.exists, "the police is not named as a source")
+        shot("55 nguồn dữ liệu", after: 1)
+    }
+
     /// The tab of the Band: with one that is there, then the first set-up as far as it goes without Bluetooth.
     func testTheBand() {
         launch(["-sampleBand", "4"])

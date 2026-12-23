@@ -2,13 +2,18 @@ import SwiftUI
 
 /// Where maps, routes and places come from.
 struct CreditsView: View {
+    @EnvironmentObject var model: AppModel
     var body: some View {
         List {
             Section("Bản đồ") {
-                source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, địa điểm, trạm xăng, trạm sạc và camera.", "https://www.openstreetmap.org/copyright")
+                source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, địa điểm, trạm xăng, trạm sạc.", "https://www.openstreetmap.org/copyright")
                 source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
                 source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GNavi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối. Kiểu Xám tối đổi màu từ kiểu Liberty.", "https://openfreemap.org")
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
+            }
+            Section("Camera phạt nguội") {
+                source("OpenStreetMap", "Camera tốc độ do người đóng góp ghi lại.", "https://www.openstreetmap.org/copyright")
+                ForEach(model.places.sources, id: \.name) { source($0.name, "Danh sách đăng ngày \($0.day). Toạ độ do GNavi tính từ tên đường.", $0.link) }
             }
             Section("Tìm đường, tìm địa điểm") {
                 source("Valhalla", "Máy chủ công cộng do FOSSGIS vận hành. Trên máy: valhalla-mobile của Rallista.", "https://valhalla.openstreetmap.de")

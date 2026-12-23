@@ -30,6 +30,7 @@ struct NavigateView: View {
         }
         .sheet(isPresented: $searching) { SearchView() }
         .sheet(isPresented: $styling) { MapOptionsView() }
+        .sheet(item: $model.cameraShown) { CameraCard(camera: $0) }
         .sheet(isPresented: $editing) { if case .choosing(let trip) = model.stage { TripEditor(trip: trip) } }
         .onChange(of: settings.vehicle) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
         .onChange(of: model.searchFor) { if $0 != nil { searching = true } }

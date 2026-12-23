@@ -86,12 +86,20 @@ struct CameraBadge: View {
         HStack(spacing: 8) {
             Image(systemName: "camera.fill")
             Text(Say.short(alert.meters)).monospacedDigit()
-            if let limit = Int(alert.camera.detail) { Text("tối đa \(limit)") }
+            if let limit = alert.limit { Text("tối đa \(limit)") } else if alert.camera.camera != .other { Text(kind) }
         }
         .font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 10)
         .background(Color(red: 0.8, green: 0.13, blue: 0.1), in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Camera sau \(Say.distance(alert.meters))")
+        .accessibilityLabel("\(alert.camera.camera.title) sau \(Say.distance(alert.meters))")
+    }
+    private var kind: String {
+        switch alert.camera.camera {
+        case .speed: return "tốc độ"
+        case .red: return "đèn đỏ"
+        case .ai: return "AI"
+        case .other: return ""
+        }
     }
 }
 
@@ -152,8 +160,9 @@ struct DrivingBottom: View {
             SearchView(purpose: .init(title: "Thêm điểm dừng") { if let place = $0 { model.addStop(place) } })
         }
         .confirmationDialog("Có camera ở đây?", isPresented: $marking, titleVisibility: .visible) {
-            ForEach([50, 60, 80], id: \.self) { v in Button("Camera tốc độ \(v)") { model.markCamera(limit: v) } }
-            Button("Camera khác") { model.markCamera(limit: nil) }
+            ForEach([50, 60, 80], id: \.self) { v in Button("Camera tốc độ \(v)") { model.markCamera(.speed, limit: v) } }
+            Button("Camera đèn đỏ") { model.markCamera(.red) }
+            Button("Camera khác") { model.markCamera(.other) }
         } message: { Text("Lưu vị trí hiện tại trên máy này để lần sau báo trước.") }
         .confirmationDialog(model.isDriving ? "Kết thúc chuyến đi?" : "Thôi không chạy nữa?", isPresented: $stopping, titleVisibility: .visible) {
             Button("Kết thúc", role: .destructive) { model.stopDriving() }

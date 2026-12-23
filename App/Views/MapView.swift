@@ -308,10 +308,11 @@ struct MapView: UIViewRepresentable {
             guard let map = g.view as? MLNMapView, !model.isDriving else { return }
             let spot = g.location(in: map)
             let area = CGRect(x: spot.x - 18, y: spot.y - 18, width: 36, height: 36)
-            guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: ["fuel", "charging"]).first else { return }
+            guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: ["fuel", "charging", "camera"]).first else { return }
             let c = Coord(hit.coordinate.latitude, hit.coordinate.longitude)
-            guard let place = model.places.near(c, meters: 60, kinds: [.fuel, .charging]).first?.place else { return }
-            model.show(SavedPlace(place))
+            let near = model.places.near(c, meters: 60, kinds: [.fuel, .charging]) + model.cameras.near(c, meters: 60, kinds: [.camera])
+            guard let place = near.min(by: { $0.meters < $1.meters })?.place else { return }
+            if place.kind == .camera { model.cameraShown = place } else { model.show(SavedPlace(place)) }
         }
     }
 }

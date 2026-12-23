@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var chosen = 0 { didSet { if chosen != oldValue { loadSpeeds() } } }
     @Published private(set) var loading = false
     @Published var message: String?
+    /// A camera on the map that was tapped.
+    @Published var cameraShown: Place?
     @Published private(set) var locationDenied = false
 
     @Published private(set) var progress: RideProgress?
@@ -105,7 +107,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             let own = mine.map {
                 Place(id: $0.id.uuidString, kind: .camera, coord: $0.coord, name: "Camera của bạn",
-                      detail: $0.limit.map(String.init) ?? "", heading: $0.heading)
+                      detail: $0.limit.map(String.init) ?? "", heading: $0.heading, camera: $0.kind ?? ($0.limit == nil ? .other : .speed))
             }
             self.cameras = PlaceStore(self.places.all.filter { $0.kind == .camera } + own)
         }.store(in: &links)
@@ -409,9 +411,9 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = offline.download != nil
         PhoneNotices.clear()
     }
-    func markCamera(limit: Int?) {
+    func markCamera(_ kind: CameraKind, limit: Int? = nil) {
         guard let fix else { return }
-        library.add(MyCamera(coord: fix.coord, heading: fix.course, limit: limit))
+        library.add(MyCamera(coord: fix.coord, heading: fix.course, limit: limit, kind: kind))
         message = "Đã lưu camera ở vị trí này."
     }
 
@@ -522,9 +524,7 @@ final class AppModel: ObservableObject {
         say("Bạn đang chạy quá tốc độ. Giới hạn \(limit.limit)", urgent: false)
     }
     private func announce(_ alert: CameraAlert) {
-        var text = "Sau \(Say.distance(alert.meters)) có camera"
-        if let limit = Int(alert.camera.detail) { text += ", tốc độ tối đa \(limit)" }
-        say(text, urgent: false)
+        say(alert.spoken, urgent: false)
     }
     private func say(_ text: String, urgent: Bool) { if settings.voice { voice.say(text, urgent: urgent) } }
 

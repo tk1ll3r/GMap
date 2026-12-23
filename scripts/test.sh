@@ -2,6 +2,7 @@
 # Tests of the Core package on Linux: scripts/test.sh [--filter X]
 # Without a filter it builds once and then runs the classes in two groups side by side.
 set -e
+python3 -B "$(dirname "$0")/test_places.py"
 cd "$(dirname "$0")/../Core"
 # The build cache only works when the folder is always mounted at the same place.
 run() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w swift:6.2 "$@"; }

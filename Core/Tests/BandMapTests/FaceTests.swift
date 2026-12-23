@@ -63,6 +63,20 @@ final class FaceTests: XCTestCase {
         let map = try XCTUnwrap(wire.update(face.fields(on: .map, now: Date(timeIntervalSince1970: 1), calendar: utc)))
         XCTAssertLessThan(map.count, 900, "the change to the other face")
     }
+    func testKindOfCamera() {
+        var face = BandFace()
+        for (kind, words, title) in [(CameraKind.red, "Đèn đỏ 350 m", "Camera đèn đỏ"), (.ai, "Cam AI 350 m", "Camera AI"), (.speed, "Camera 350 m", "Camera tốc độ"), (.other, "Camera 350 m", "Camera")] {
+            (face.camera, face.cameraKind, face.cameraLimit) = (350, kind, nil)
+            XCTAssertEqual(face.words(BandLook(), on: .map).camera, words)
+            // The narrowest pill is 142 wide and 25 high.
+            (face.camera) = 950
+            XCTAssertLessThan(Letters.width(face.words(BandLook(), on: .map).camera) * 26 * 0.62, 130, words)
+            face.cameraLimit = 60
+            XCTAssertEqual(face.words(BandLook(), on: .map).camera, "950 m", "the sign says enough")
+            XCTAssertEqual(BandAlert.camera(kind, "350 m").title, title)
+            XCTAssertLessThan(Letters.width(title) * 25, 178, "one line on the card: \(title)")
+        }
+    }
     func testTheRiderChoosesWhatIsShown() throws {
         let route = try route()
         var guide = Guide(route)

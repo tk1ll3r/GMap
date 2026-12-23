@@ -38,6 +38,12 @@ Chép vào iPhone: cắm cáp, mở ứng dụng Tệp của Ubuntu, chọn “D
 
 Phiên bản Valhalla trong script phải trùng với phiên bản bên trong app (`Valhalla` trong `project.yml`).
 
+## Trạm xăng, trạm sạc và camera
+
+`python3 scripts/update_places.py` tạo lại `App/Resources/places.json`. Trạm xăng, trạm sạc và camera tốc độ lấy từ OpenStreetMap. Camera do công an công bố nằm trong `scripts/cameras.csv`: mỗi dòng một vị trí, dòng chưa có toạ độ thì không vào app và cột `note` ghi lý do. Thêm nguồn mới thì khai báo tên, ngày và link ở `SOURCES` trong script.
+
+Không đưa vào đây dữ liệu lấy từ VietMap, Waze hay Mapillary: điều khoản của họ không cho dùng trong app dẫn đường khác.
+
 ## Cần sao lưu
 
 `watch/sign/` giữ chứng chỉ ký app trên vòng và không nằm trong git. Mất nó thì bản sau không cài đè lên bản cũ trên vòng được.

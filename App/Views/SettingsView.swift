@@ -101,6 +101,13 @@ private struct WarningPage: View {
                 Toggle("Báo quá tốc độ", isOn: $settings.speedWarning)
                 Toggle("Báo camera phía trước", isOn: $settings.cameraWarning)
             } footer: { Text("Đây là lời nhắc trên iPhone. Rung và cảnh báo trên vòng chỉnh ở tab Đồng hồ, mục Tuỳ chỉnh giao diện.") }
+            Section("Danh sách camera") {
+                Group {
+                    Text("Danh sách còn thiếu rất nhiều. Không thấy báo không có nghĩa là đoạn đường đó không có camera. Chạm vào camera trên bản đồ để xem loại, nguồn và ngày.")
+                    Text("Ở TP.HCM có đủ 28 vị trí camera AI mà CSGT công bố tháng 11/2025. Theo báo Thanh Niên ngày 01/04/2026, CSGT còn phạt nguội qua khoảng 2.000 camera giám sát khác. GNavi chưa tìm được danh sách vị trí của số camera này.")
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
             Section("Giới hạn tốc độ") {
                 Group {
                     Text("Số ghi “ước tính” là mức mặc định theo Thông tư 38/2024 cho loại đường đó. Biển báo trên đường luôn đúng hơn app.")
@@ -120,7 +127,7 @@ private struct CamerasPage: View {
             Section {
                 ForEach(model.library.cameras) { c in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(c.limit.map { "Camera tốc độ \($0)" } ?? "Camera")
+                        Text(c.title)
                         Text(String(format: "%.5f, %.5f", c.coord.lat, c.coord.lon)).font(.footnote).foregroundStyle(.secondary)
                     }
                 }

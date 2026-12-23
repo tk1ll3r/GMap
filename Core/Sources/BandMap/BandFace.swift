@@ -11,6 +11,7 @@ public struct BandFace: Equatable, Sendable {
     /// Metres to a camera worth showing, and the limit it watches over.
     public var camera: Double?
     public var cameraLimit: Int?
+    public var cameraKind = CameraKind.other
     public var problem: String?
     /// Length of the whole route.
     public var length = 0.0
@@ -27,7 +28,7 @@ public struct BandFace: Equatable, Sendable {
         w.over = speeding
         if on(.camera), let camera {
             // Without the sign of its limit a word has to say what comes.
-            w.camera = (cameraLimit == nil ? "Camera " : "") + Say.short(camera)
+            w.camera = (cameraLimit == nil ? cameraKind.short + " " : "") + Say.short(camera)
             w.cameraLimit = cameraLimit ?? 0
         }
         if on(.clock) { w.clock = Self.clock(now, calendar) }
@@ -73,7 +74,7 @@ public struct BandFace: Equatable, Sendable {
 /// A moment worth a buzz. Short pulses come ahead of time, long ones mean now.
 public enum BandAlert: Equatable, Sendable {
     case turnAhead(String), turnNow(Turn, String)
-    case speeding(Int), camera(String), wrongWay
+    case speeding(Int), camera(CameraKind, String), wrongWay
     /// To feel what left and right are like.
     case trial(TurnBuzz.Moment, left: Bool)
 
@@ -82,7 +83,7 @@ public enum BandAlert: Equatable, Sendable {
         case .turnAhead, .turnNow, .trial(.at, _): return "Chỗ rẽ"
         case .trial: return "Báo trước"
         case .speeding: return "Quá tốc độ"
-        case .camera: return "Camera"
+        case .camera(let kind, _): return kind.title
         case .wrongWay: return "Ngược hướng"
         }
     }
@@ -90,7 +91,7 @@ public enum BandAlert: Equatable, Sendable {
         switch self {
         case .turnAhead(let s), .turnNow(_, let s): return s
         case .speeding(let limit): return "Giới hạn \(limit) km/h"
-        case .camera(let far): return "Còn \(far)"
+        case .camera(_, let far): return "Còn \(far)"
         case .wrongWay: return "Bạn đang đi ngược hướng"
         case .trial(_, let left): return left ? "Rẽ trái" : "Rẽ phải"
         }

@@ -65,6 +65,9 @@ struct MyCamera: Codable, Identifiable, Equatable {
     var coord: Coord
     var heading: Double?
     var limit: Int?
+    /// Missing in files from before 1.2.
+    var kind: CameraKind?
+    var title: String { limit.map { "Camera tốc độ \($0)" } ?? (kind ?? .other).title }
 }
 
 /// Lists saved as JSON in Application Support.

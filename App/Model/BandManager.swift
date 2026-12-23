@@ -561,7 +561,8 @@ final class BandManager: ObservableObject {
         self.face = face
         let camera = camera.flatMap { $0.meters <= Double(look.cameraMeters) ? $0 : nil }
         self.face.camera = camera?.meters
-        self.face.cameraLimit = camera.flatMap { Int($0.camera.detail) }
+        self.face.cameraLimit = camera?.limit
+        self.face.cameraKind = camera?.camera.camera ?? .other
         self.face.speeding = face.limit.map { face.kph > $0 + look.margin } ?? false
         let now = Date()
         warn(camera, now)
@@ -578,7 +579,7 @@ final class BandManager: ObservableObject {
         }
         if look.cameras, let camera, camera.meters > 40, warnedCamera != camera.camera.id {
             warnedCamera = camera.camera.id
-            alert(.camera(Say.short(camera.meters)))
+            alert(.camera(camera.camera.camera, Say.short(camera.meters)))
         }
     }
     /// Dark between turns, when the rider wants to save the Band's battery.

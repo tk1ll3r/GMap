@@ -239,6 +239,68 @@ final class RuleTests: XCTestCase {
         XCTAssertTrue(CameraWatch.faces(Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", heading: 0), travel: 45))
         XCTAssertFalse(CameraWatch.faces(Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", heading: 0), travel: 46))
     }
+    /// The published list, and a real road past nine of its junctions.
+    func testJunctionCamerasOnDienBienPhu() throws {
+        let store = try PlaceStore(json: Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "cameras", withExtension: "json", subdirectory: "Fixtures"))))
+        let listed = store.all.filter { $0.source?.name.hasPrefix("Phòng CSGT TP.HCM") == true }
+        XCTAssertEqual(listed.count, 28)
+        XCTAssertTrue(listed.allSatisfy { $0.camera == .ai && !$0.name.isEmpty && $0.source?.day == "18/11/2025" })
+        let expected = Set(listed.filter { $0.name.hasPrefix("Điện Biên Phủ") }.map(\.name))
+        XCTAssertEqual(expected.count, 9)
+
+        let r = try route("dienbienphu")
+        var w = CameraWatch(), free = CameraWatch()
+        w.setRoute(r, cameras: store)
+        var told: [String] = [], toldFree: [String] = []
+        for m in stride(from: 0.0, to: r.length, by: 5) {
+            if let hit = w.ahead(along: m, speed: 9), hit.announce { told.append(hit.0.camera.name) }
+            let here = r.position(at: m).0
+            if let hit = free.ahead(fix(here, at: m / 9, course: Geo.bearing(here, r.position(at: m + 5).0), speed: 9), cameras: store), hit.announce {
+                toldFree.append(hit.0.camera.name)
+            }
+        }
+        XCTAssertEqual(told.count, 9, "each one once: \(told)")
+        XCTAssertEqual(Set(told), expected, "only those of this road")
+        XCTAssertEqual(toldFree.count, Set(toldFree).count)
+        XCTAssertTrue(Set(toldFree).isSubset(of: expected), "without a route: \(toldFree)")
+        XCTAssertGreaterThanOrEqual(toldFree.count, 8, "\(toldFree)")
+    }
+    func testWideJunctionsReachFurther() throws {
+        let r = try route()
+        let (spot, i) = r.position(at: 2000)
+        let side = Geo.bearing(r.points[i], r.points[i + 1]) + 90
+        let off = Coord(spot.lat + 42 * cos(side * .pi / 180) / Geo.metersPerDegree,
+                        spot.lon + 42 * sin(side * .pi / 180) / Geo.metersPerDegree / cos(spot.lat * .pi / 180))
+        for (reach, isMet) in [(Place.usualReach, false), (50, true)] {
+            var w = CameraWatch()
+            w.setRoute(r, cameras: PlaceStore([Place(id: "c", kind: .camera, coord: off, name: "", reach: reach)]))
+            XCTAssertEqual(w.next(along: 1900) != nil, isMet)
+        }
+    }
+    func testPlacesOldAndNew() throws {
+        let old = try PlaceStore(json: Data(#"{"date":"2026-12-22","source":"x","places":[{"k":"camera","a":10.9,"o":106.8,"d":"60"},{"k":"fuel","a":10.8,"o":106.7,"n":"A"}]}"#.utf8))
+        XCTAssertEqual(old.all.map(\.camera), [.speed, .other])
+        XCTAssertNil(old.all[0].source)
+        XCTAssertEqual(old.all[0].reach, 30)
+        let new = try PlaceStore(json: Data(#"{"date":"2026-12-23","sources":[{"name":"N","link":"https://a.vn","date":"2025-11-18"}],"places":[{"k":"camera","a":1,"o":2,"t":"red","h":90,"r":50,"s":0},{"k":"camera","a":1,"o":2,"t":"laser","s":7}]}"#.utf8))
+        XCTAssertEqual(new.all.map(\.camera), [.red, .other], "a kind of a later version is still a camera")
+        XCTAssertEqual(new.all[0].source?.name, "N")
+        XCTAssertNil(new.all[1].source)
+        XCTAssertEqual(new.reach, 50)
+    }
+    func testOldSources() {
+        func old(_ date: String) -> Bool { PlaceSource(name: "", link: "", date: date).isOld(on: Date(timeIntervalSince1970: 1_798_000_000)) }  // 23/12/2026
+        XCTAssertEqual(["2021-03-11", "2023-12-01", "2024-12-20", "2024-12-30", "2025-11-18", ""].map(old), [true, true, true, false, false, false])
+    }
+    func testWhatTheVoiceSaysAboutCameras() {
+        func says(_ kind: CameraKind, _ limit: String = "") -> String {
+            CameraAlert(camera: Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", detail: limit, camera: kind), meters: 310).spoken
+        }
+        XCTAssertEqual(says(.red), "Sau 300 mét có camera đèn đỏ")
+        XCTAssertEqual(says(.ai), "Sau 300 mét có camera AI")
+        XCTAssertEqual(says(.other), "Sau 300 mét có camera")
+        XCTAssertEqual(says(.speed, "60"), "Sau 300 mét có camera, tốc độ tối đa 60")
+    }
 
     // MARK: Trips
 
