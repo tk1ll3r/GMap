@@ -408,8 +408,8 @@ final class BandTests: XCTestCase {
         XCTAssertEqual(pair.session.backlog, 0)
         XCTAssertGreaterThan(rooms, 0)
         let order = pair.band.commands.compactMap { $0.0 == 20 && $0.1 == 8 ? $0.2.message(22)?.message(9)?.data(2)?.first : nil }
-        // Four frames were on the way already.
-        XCTAssertEqual(order, [0, 1, 2, 3, 99, 4, 5, 6, 7])
+        // Two picture frames are in flight because two slots are reserved for directions.
+        XCTAssertEqual(order, [0, 1, 99, 2, 3, 4, 5, 6, 7])
     }
     func testRegistersAsAndroidThenAsPhone() {
         let p = ready()

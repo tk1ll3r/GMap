@@ -114,6 +114,24 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(w.ahead(along: 1860, speed: 10)?.announce, false)
         XCTAssertNil(w.ahead(along: 2100, speed: 10))
     }
+    func testTrafficSignsFromMapillary() throws {
+        let json = """
+        {"type":"FeatureCollection","features":[
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[106.698,10.7725]},"properties":{"id":1,"value":"regulatory--maximum-speed-limit-60--g1"}},
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[106.699,10.7726]},"properties":{"id":2,"value":"warning--curve-left--g1"}},
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[106.7,10.7727]},"properties":{"id":3,"value":"information--pedestrians-crossing--g1"}},
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[106.701,10.7728]},"properties":{"id":4,"value":"vendor--something--g1"}},
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[106.702,10.7729]},"properties":{"id":5,"value":"regulatory--no-entry--g1"}},
+          {"type":"Feature","geometry":{"type":"Point","coordinates":[200,10.773]},"properties":{"id":6,"value":"regulatory--stop--g1"}}
+        ]}
+        """
+        let store = try SignStore(json: Data(json.utf8))
+        XCTAssertEqual(store.signs.map(\.icon), ["sign-limit-60", "sign-warning", "sign-information", "sign-other", "sign-regulatory"])
+        XCTAssertEqual(store.signs[0].limit, 60)
+        XCTAssertEqual(store.signs[0].coord, Coord(10.7725, 106.698))
+        XCTAssertNil(store.signs[1].limit)
+        XCTAssertThrowsError(try SignStore(json: Data("{}".utf8)))
+    }
     func testNearestPlaces() {
         let here = Coord(10.77, 106.7)
         let store = PlaceStore([Place(id: "a", kind: .fuel, coord: Coord(10.78, 106.7), name: "A"),

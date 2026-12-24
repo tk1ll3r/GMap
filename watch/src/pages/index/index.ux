@@ -81,7 +81,7 @@ import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
-import { CARD, VERSION, apply, blank, choices, open, pulses } from '../../common/ride.js'
+import { CARD, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -101,6 +101,8 @@ export default {
 
   onInit() {
     this.heardAt = 0
+    this.rx = { session: null, sequence: 0, source: 0, sequences: {} }
+    this.staleMessages = 0
     this.timers = []
     this.have = []
     this.cells = Array(SLOTS).fill(null)
@@ -177,6 +179,7 @@ export default {
   receive(raw) {
     const message = open(raw)
     if (!message) return
+    if (!accept(message, this.rx)) { this.staleMessages++; return }
     this.heardAt = Date.now()
     this.lost = false
     if (message.type === 'MAP_TILE') return this.chart(message.body)
@@ -279,7 +282,9 @@ export default {
     this.send('RASTER_RECEIPT', {
       have: this.have, load: Math.round(this.load / 1000), plain: this.gatherer.plain ? 1 : 0,
       look: view ? [this.frame, Math.round(view.x), Math.round(view.y), view.a] : [],
-      ms: this.pace.mean, most: this.pace.most, draw: this.pace.draw, hang: this.cost || 0, got, read, write
+      ms: this.pace.mean, most: this.pace.most, draw: this.pace.draw, hang: this.cost || 0, got, read, write,
+      seq: this.rx.sequence, stale: this.staleMessages,
+      age: this.rx.source ? Math.max(0, Date.now() - this.rx.source) : 0
     })
     this.pace.most = 0
   },

@@ -15,10 +15,37 @@ struct BandPipe {
         var urgent = false
         /// Position in an upload, counted from 1.
         var part: Int?
+        /// A newer packet with the same key replaces one still waiting in the phone.
+        var coalesceKey: String?
+        /// A packet that misses its deadline is removed before it reaches the radio.
+        var expiresAt: Date?
+        /// Whether this packet is allowed to use the reserved control slot.
+        var usesUrgentReserve = false
+        /// Application-level correlation for latency traces.
+        var traceID: String?
+        var kind: String?
+        /// Measurements are kept with the packet until its ACK arrives.
+        var queuedAt: Date?
+        var sentAt: Date?
+
+        init(channel: Channel, body: Bytes, encrypted: Bool = false, urgent: Bool = false,
+             part: Int? = nil, coalesceKey: String? = nil, expiresAt: Date? = nil,
+             usesUrgentReserve: Bool = false, traceID: String? = nil, kind: String? = nil) {
+            self.channel = channel
+            self.body = body
+            self.encrypted = encrypted
+            self.urgent = urgent
+            self.part = part
+            self.coalesceKey = coalesceKey
+            self.expiresAt = expiresAt
+            self.usesUrgentReserve = usesUrgentReserve
+            self.traceID = traceID
+            self.kind = kind
+        }
     }
     private struct Flight {
         var sequence: UInt8
-        let packet: Packet
+        var packet: Packet
         var sentAt: Date
         var repeats = 0
     }
@@ -34,6 +61,14 @@ struct BandPipe {
     /// Where another app's confirmed frames have taken the numbering.
     private var ahead: UInt8?
     private var repeatedAt = Date.distantPast
+    private var policy: TransportPolicy
+    private var expired: [Packet] = []
+
+    init(policy: TransportPolicy = .default) {
+        self.policy = policy
+    }
+
+    mutating func update(policy: TransportPolicy) { self.policy = policy }
 
     var backlog: Int { queue.count + flights.count }
     var urgentBacklog: Int { queue.filter(\.urgent).count + flights.filter(\.packet.urgent).count }
@@ -41,11 +76,17 @@ struct BandPipe {
     var backlogBytes: Int { queue.reduce(0) { $0 + $1.body.count } + flights.reduce(0) { $0 + $1.packet.body.count } }
 
     /// Frames to put on the air, and packets that have arrived.
-    struct Result { var send: [(sequence: UInt8, packet: Packet)] = []; var arrived: [Packet] = [] }
+    struct Result { var send: [(sequence: UInt8, packet: Packet)] = []; var arrived: [Packet] = []; var dropped: [Packet] = [] }
 
     mutating func add(_ packet: Packet, _ now: Date) -> Result {
+        prune(now)
+        var packet = packet
+        packet.queuedAt = packet.queuedAt ?? now
+        if let key = packet.coalesceKey {
+            queue.removeAll { $0.coalesceKey == key }
+        }
         if packet.urgent, let i = queue.firstIndex(where: { !$0.urgent }) { queue.insert(packet, at: i) } else { queue.append(packet) }
-        var r = Result()
+        var r = Result(dropped: takeDropped())
         pump(&r, now)
         return r
     }
@@ -53,7 +94,8 @@ struct BandPipe {
 
     /// The Band has everything up to and including `s`.
     mutating func confirmed(_ s: UInt8, _ now: Date) -> Result {
-        var r = Result()
+        prune(now)
+        var r = Result(dropped: takeDropped())
         if let i = flights.firstIndex(where: { $0.sequence == s }) {
             settle(i + 1, &r)
         } else if !flights.isEmpty {
@@ -67,7 +109,8 @@ struct BandPipe {
 
     /// The Band is waiting for frame `s`.
     mutating func wanted(_ s: UInt8, _ now: Date) -> Result {
-        var r = Result()
+        prune(now)
+        var r = Result(dropped: takeDropped())
         if let i = flights.firstIndex(where: { $0.sequence == s }) {
             settle(i, &r)
             if now.timeIntervalSince(repeatedAt) > Self.patience { again(&r, now) }
@@ -83,7 +126,8 @@ struct BandPipe {
 
     /// Somebody opened the session anew, which starts the numbering at 0.
     mutating func restarted(_ now: Date) -> Result {
-        var r = Result()
+        prune(now)
+        var r = Result(dropped: takeDropped())
         renumber(from: 0)
         again(&r, now)
         pump(&r, now)
@@ -92,10 +136,14 @@ struct BandPipe {
 
     /// nil when the Band has stopped answering. `radioBusy`: the phone itself still has bytes to send.
     mutating func tick(_ now: Date, radioBusy: Bool) -> Result? {
-        var r = Result()
+        prune(now)
+        var r = Result(dropped: takeDropped())
         guard let first = flights.first else { return r }
         if radioBusy {
-            for i in flights.indices { flights[i].sentAt = now }
+            for i in flights.indices {
+                flights[i].sentAt = now
+                flights[i].packet.sentAt = now
+            }
             return r
         }
         guard now.timeIntervalSince(max(first.sentAt, repeatedAt)) >= Self.patience else { return r }
@@ -121,18 +169,45 @@ struct BandPipe {
         guard !flights.isEmpty else { return }
         flights[0].repeats += 1
         repeatedAt = now
+        for i in flights.indices {
+            flights[i].packet.sentAt = now
+        }
         r.send += flights.map { ($0.sequence, $0.packet) }
     }
     private mutating func pump(_ r: inout Result, _ now: Date) {
-        while flights.count < Self.window, !queue.isEmpty {
+        while flights.count < policy.window, !queue.isEmpty {
+            let next = queue[0]
+            if !next.urgent && next.usesUrgentReserve {
+                let reserved = flights.filter { !$0.packet.urgent && $0.packet.usesUrgentReserve }.count
+                if reserved >= max(policy.window - policy.urgentReserve, 0) { break }
+            }
             if flights.isEmpty {
                 if let ahead, Self.isLater(ahead, than: sequence) { sequence = ahead }
                 ahead = nil
             }
-            let flight = Flight(sequence: sequence, packet: queue.removeFirst(), sentAt: now)
+            var packet = queue.removeFirst()
+            packet.sentAt = now
+            let flight = Flight(sequence: sequence, packet: packet, sentAt: now)
             sequence &+= 1
             flights.append(flight)
             r.send.append((flight.sequence, flight.packet))
         }
+    }
+
+    private mutating func prune(_ now: Date) {
+        expired += queue.filter { packet in
+            guard let expiresAt = packet.expiresAt else { return false }
+            return expiresAt <= now
+        }
+        queue.removeAll { packet in
+            guard let expiresAt = packet.expiresAt else { return false }
+            return expiresAt <= now
+        }
+    }
+
+    private mutating func takeDropped() -> [Packet] {
+        let out = expired
+        expired.removeAll(keepingCapacity: true)
+        return out
     }
 }

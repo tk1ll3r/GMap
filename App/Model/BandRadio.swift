@@ -11,6 +11,11 @@ final class BandRadio: NSObject {
 
     var onEvent: (Event) -> Void = { _ in }
     private(set) var sent = 0
+    private(set) var writeCalls = 0
+    private(set) var blockedWrites = 0
+    var outboxBytes: Int { outbox.reduce(0) { $0 + $1.count } }
+    /// The maximum payload CoreBluetooth accepted for a write without response.
+    private(set) var maximumWriteLength = 0
     /// Bytes still waiting inside the phone.
     var isBusy: Bool { !outbox.isEmpty }
 
@@ -42,6 +47,9 @@ final class BandRadio: NSObject {
         searching = false
         isOpen = false
         outbox = []
+        maximumWriteLength = 0
+        writeCalls = 0
+        blockedWrites = 0
         input = nil
         output = nil
         if central?.state == .poweredOn { central?.stopScan() }
@@ -62,8 +70,10 @@ final class BandRadio: NSObject {
         guard let peripheral, let output else { return }
         while !outbox.isEmpty, peripheral.canSendWriteWithoutResponse {
             sent += outbox[0].count
+            writeCalls += 1
             peripheral.writeValue(outbox.removeFirst(), for: output, type: .withoutResponse)
         }
+        if !outbox.isEmpty { blockedWrites += 1 }
     }
 
     private func fail(_ trouble: Trouble) {
@@ -169,7 +179,8 @@ extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
         guard error == nil, c.isNotifying else { return fail(.busy) }
         limit?.cancel()
         isOpen = true
-        Journal.add(.band, "Đã mở kênh, mỗi gói \(p.maximumWriteValueLength(for: .withoutResponse)) byte")
+        maximumWriteLength = p.maximumWriteValueLength(for: .withoutResponse)
+        Journal.add(.band, "Đã mở kênh, mỗi gói \(maximumWriteLength) byte")
         onEvent(.open(p.identifier))
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {

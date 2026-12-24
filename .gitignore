@@ -17,3 +17,9 @@ watch/build/
 watch/dist/
 watch/sign/
 *.xcodeproj
+# Mapillary data: their terms do not allow it in this repo.
+App/Resources/traffic-signs.json
+# Local deterministic latency reports.
+latency-results*.json
+latency-results*.csv
+latency-summary.csv

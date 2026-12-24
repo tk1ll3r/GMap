@@ -45,7 +45,7 @@ if arguments.count >= 4, arguments[1] == "roam" {
     face.limit = 50
     if arguments.count > 4 { (face.camera, face.cameraLimit) = (Double(arguments[4]), 60) }
     for side in [BandLook.Face.map, .text] {
-        var wire = RideWire()
+        var wire = RideWire(metadata: true)
         if let message = wire.update(face.fields(look, on: side)) { print(String(decoding: message, as: UTF8.self)) }
     }
     exit(0)
@@ -72,7 +72,7 @@ var tiles: [VectorTile.Place: VectorTile] = [:], missing: Set<VectorTile.Place> 
 let look = arguments.count > 8 ? try JSONDecoder().decode(BandLook.self, from: Data(arguments[8].utf8)) : BandLook()
 let painter = MapPainter(look)
 let window = BandLayout.window(look, isRoute: true)
-var planner = MapPlanner(look, window: window), feed = MapFeed(), guide = Guide(route), wire = RideWire()
+var planner = MapPlanner(look, window: window), feed = MapFeed(), guide = Guide(route), wire = RideWire(metadata: true)
 var have: [String] = [], hung: Set<String> = []
 var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
@@ -139,7 +139,7 @@ while meters <= to {
             feed.drawn(name, png)
         }
         guard let piece = feed.next(now) else { break }
-        let message = wire.message(.map, piece)
+        let message = wire.message(.map, piece, envelope: false)
         budget -= Double(message.count)
         note(second, message)
         if case .text(let id)? = piece["id"], piece["i"] == .int((plain(piece["n"]!) as! Int) - 1) {
@@ -150,14 +150,14 @@ while meters <= to {
     }
     var shown: [String: WireValue]?
     if look.map, let set = feed.show(rider, route: mapRoute, now: now) {
-        note(second, wire.message(.map, set))
+        note(second, wire.message(.map, set, envelope: true))
         if case .table(let pos)? = set["pos"] { shown = set.merging(pos) { $1 } }
         if case .list(let cells)? = set["cells"] {
             hung = Set(cells.compactMap { if case .list(let cell) = $0, case .text(let id) = cell[0] { return id } else { return nil } })
         }
         switches += 1
     }
-    if let pos = feed.pos(rider, route: mapRoute) { note(second, wire.message(.map, pos)); shown = pos.merging(shown ?? [:]) { $1 } }
+    if let pos = feed.pos(rider, route: mapRoute) { note(second, wire.message(.map, pos, envelope: true)); shown = pos.merging(shown ?? [:]) { $1 } }
     if !feed.isShowing { late += 1 }
     var face = BandFace()
     face.progress = p

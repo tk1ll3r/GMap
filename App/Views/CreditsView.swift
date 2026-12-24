@@ -8,6 +8,7 @@ struct CreditsView: View {
             Section("Bản đồ") {
                 source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, giới hạn tốc độ, biển cấm rẽ, chỗ cắt đường sắt, gờ giảm tốc, địa điểm, trạm xăng, trạm sạc.", "https://www.openstreetmap.org/copyright")
                 source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
+                source("Mapillary", "© Mapillary. Biển báo giao thông nhận dạng từ ảnh đường phố; bật lớp “Biển báo” ở tab Dẫn đường.", "https://www.mapillary.com")
                 source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GNavi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối. Kiểu Xám tối đổi màu từ kiểu Liberty.", "https://openfreemap.org")
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
             }

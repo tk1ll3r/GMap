@@ -197,6 +197,7 @@ private struct BrowsePanel: View {
                 Chip(title: "Trạm xăng", symbol: "fuelpump.fill", colour: .orange, isOn: nearby == .fuel) { list(.fuel) }
                 Chip(title: "Trạm sạc", symbol: "bolt.car.fill", colour: .green, isOn: nearby == .charging) { list(.charging) }
                 Chip(title: "Camera", symbol: "camera.fill", isOn: model.layers.contains(.camera)) { flip(.camera) }
+                Chip(title: "Biển báo", symbol: "octagon.fill", colour: .red, isOn: model.showsSigns) { model.showsSigns.toggle() }
                 Chip(title: "Chạy không có tuyến", symbol: "speedometer") { model.startRoaming() }
             }
             if isOpen { Capped(height: room) { VStack(alignment: .leading, spacing: 4) { if let nearby { stations(nearby) } else { places } } } }

@@ -43,15 +43,20 @@ enum Journal {
     }
 
     /// Both files joined into one to share.
-    static func export() -> URL? {
+    static func export(trace: Data? = nil) -> URL? {
         queue.sync {
             let parts = [previous, current].compactMap { try? Data(contentsOf: $0) }
-            guard !parts.isEmpty else { return nil }
+            guard !parts.isEmpty || trace?.isEmpty == false else { return nil }
             let info = Bundle.main.infoDictionary
             let head = "GNavi \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
                 + "iOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
             let out = FileManager.default.temporaryDirectory.appendingPathComponent("gnavi-nhat-ky.txt")
-            do { try (Data(head.utf8) + parts.reduce(Data(), +)).write(to: out) } catch { return nil }
+            var data = Data(head.utf8) + parts.reduce(Data(), +)
+            if let trace, !trace.isEmpty {
+                data.append(Data("\n--- latency.ndjson ---\n".utf8))
+                data.append(trace)
+            }
+            do { try data.write(to: out) } catch { return nil }
             return out
         }
     }

@@ -97,6 +97,8 @@ public final class BandSession {
     private let candidates: [Bytes]
     private let newNonce: () -> Bytes
     private let clock: () -> Date
+    private var policy: TransportPolicy
+    public let trace: LatencyTrace?
     private var now: Date { clock() }
     /// True while the phone still has bytes waiting for the radio; the Band cannot have answered them.
     public var radioBusy: () -> Bool = { false }
@@ -105,7 +107,7 @@ public final class BandSession {
     private var openedAt = Date.distantPast
     private var openTries = 0
     private var decoder = FrameDecoder()
-    private var pipe = BandPipe()
+    private var pipe: BandPipe
     private var keys: BandKeys?
     private var login: Login?
     /// Commands that came up during a login; the keys change when it ends.
@@ -114,6 +116,7 @@ public final class BandSession {
     private var lastReceived: UInt8?
     private var unreadable = 0
     private var isTaken = false
+    private var nextTraceID = 0
 
     private var fingerprints: [String: Bytes] = [:]
     private var upload: Upload?
@@ -130,6 +133,7 @@ public final class BandSession {
     private var received = 0
 
     public private(set) var isReady = false
+    public private(set) var linkStats = LinkStats()
     /// The pairing key this Band accepted.
     public private(set) var key: Bytes?
     /// Logging in, or shut out by another app. Commands wait until that is over.
@@ -137,6 +141,8 @@ public final class BandSession {
     /// Messages still on their way.
     public var backlog: Int { pipe.backlog + held.count }
     public var backlogBytes: Int { pipe.backlogBytes }
+    /// Current deadline for a position update after renderer feedback.
+    public var positionDeadline: TimeInterval { policy.positionDeadline }
     /// The same without what can wait, such as map pictures.
     public var urgentBacklog: Int { pipe.urgentBacklog + held.filter(\.urgent).count }
     /// Called when the Band has confirmed something and the link can carry more.
@@ -145,10 +151,14 @@ public final class BandSession {
 
     /// `keys`: every pairing key that might fit. The Band's answer shows which one does.
     public init?(keys: [Bytes], nonce: (() -> Bytes)? = nil, clock: @escaping () -> Date = Date.init, write: @escaping (Data) -> Void,
-                 event: @escaping (BandEvent) -> Void, log: @escaping (String) -> Void = { _ in }) {
+                 event: @escaping (BandEvent) -> Void, log: @escaping (String) -> Void = { _ in },
+                 policy: TransportPolicy = .default, trace: LatencyTrace? = nil) {
         candidates = keys.filter { $0.count == 16 }
         guard !candidates.isEmpty else { return nil }
         self.clock = clock
+        self.policy = policy
+        self.trace = trace
+        self.pipe = BandPipe(policy: policy)
         self.write = write
         self.event = event
         self.log = log
@@ -160,6 +170,7 @@ public final class BandSession {
         phase = .opening
         openedAt = now
         openTries = 1
+        record(kind: "session", stage: "start")
         sendOpen()
     }
     private func sendOpen() {
@@ -199,23 +210,43 @@ public final class BandSession {
 
     // MARK: Sending
 
-    private func command(_ type: Int, _ subtype: Int, urgent: Bool = false, _ body: ((inout Proto) -> Void)? = nil) {
+    private func command(_ type: Int, _ subtype: Int, urgent: Bool = false, traceID: String? = nil,
+                         kind: String = "command", coalesceKey: String? = nil,
+                         deadline: TimeInterval? = nil, usesUrgentReserve: Bool = false,
+                         _ body: ((inout Proto) -> Void)? = nil) {
         let message = Proto.build {
             $0.int(1, type)
             $0.int(2, subtype)
             body?(&$0)
         }
         // Everything after the login is encrypted; the login itself cannot be.
-        let packet = BandPipe.Packet(channel: .command, body: message, encrypted: type != 1, urgent: urgent)
+        let packet = BandPipe.Packet(channel: .command, body: message, encrypted: type != 1, urgent: urgent,
+                                     coalesceKey: coalesceKey,
+                                     expiresAt: deadline.map { now.addingTimeInterval($0) },
+                                     usesUrgentReserve: usesUrgentReserve,
+                                     traceID: traceID, kind: kind)
         if packet.encrypted, login != nil || isTaken || keys == nil { held.append(packet) } else { carry(pipe.add(packet, now)) }
     }
     private func carry(_ r: BandPipe.Result) {
+        for packet in r.dropped {
+            linkStats.removed()
+            record(packet: packet, stage: "expired", detail: "deadline")
+        }
         for (sequence, packet) in r.send {
             // Sealed only now, so that a repeat after a new login uses the new key.
             let body = packet.encrypted ? keys?.seal(packet.body) ?? [] : packet.body
             send(Frame(kind: .data, sequence: sequence, payload: [packet.channel.rawValue, packet.encrypted ? 2 : 1] + body))
+            let repeated = packet.sentAt != packet.queuedAt && packet.sentAt != nil
+            linkStats.sent(bytes: packet.body.count, at: now, queuedAt: packet.queuedAt)
+            if repeated { linkStats.retried() }
+            record(packet: packet, stage: repeated ? "retry" : "ble_write", sequence: sequence,
+                   bytes: packet.body.count, retry: repeated ? 1 : 0)
         }
         for packet in r.arrived {
+            let rtt = packet.sentAt.map { now.timeIntervalSince($0) }
+            linkStats.acknowledged(bytes: packet.body.count, rtt: rtt ?? 0, at: now,
+                                   sentAt: packet.sentAt, queuedAt: packet.queuedAt)
+            record(packet: packet, stage: "ack", bytes: packet.body.count, rtt: rtt)
             if let part = packet.part, let parts = upload?.parts, parts > 0 {
                 upload?.movedAt = now
                 event(.installProgress(Double(part) / Double(parts)))
@@ -227,6 +258,7 @@ public final class BandSession {
 
     public func receive(_ data: Data) {
         received += data.count
+        record(kind: "link", stage: "receive", bytes: data.count, detail: "notification")
         for frame in decoder.push(Bytes(data)) where phase == .opening || phase == .open {
             switch frame.kind {
             case .ack:
@@ -263,6 +295,7 @@ public final class BandSession {
             i = start + size
         }
         phase = .open
+        record(kind: "session", stage: "open", bytes: payload.count)
         logIn(.first, [1])
     }
 
@@ -428,6 +461,7 @@ public final class BandSession {
             switch l.reason {
             case .first:
                 isReady = true
+                record(kind: "session", stage: "ready")
                 event(.ready)
                 command(2, 2)
                 listing = (now, 1)
@@ -545,9 +579,22 @@ public final class BandSession {
         return true
     }
     /// `urgent` messages overtake map pictures that are still waiting.
-    public func message(_ package: String, _ payload: Bytes, urgent: Bool = true) {
-        guard let app = reference(package) else { return }
-        command(20, 8, urgent: urgent) { $0.message(22) { $0.message(9) { $0.message(1, app); $0.data(2, payload) } } }
+    @discardableResult
+    public func message(_ package: String, _ payload: Bytes, urgent: Bool = true,
+                        kind: String = "app", coalesceKey: String? = nil,
+                        deadline: TimeInterval? = nil) -> String? {
+        guard let app = reference(package) else { return nil }
+        let traceID = makeTraceID()
+        let key = kind == "position" && !policy.coalescePosition ? nil : coalesceKey
+        command(20, 8, urgent: urgent, traceID: traceID, kind: kind,
+                coalesceKey: key,
+                deadline: deadline,
+                usesUrgentReserve: !urgent) {
+            $0.message(22) { $0.message(9) { $0.message(1, app); $0.data(2, payload) } }
+        }
+        record(traceID: traceID, kind: kind, stage: "app_enqueue", bytes: payload.count,
+               queueDepth: backlog)
+        return traceID
     }
     /// Forgets messages that have not left yet and can wait, for example an outdated map.
     public func dropWaiting() { pipe.dropWaiting { !$0.urgent && $0.channel == .command } }
@@ -555,6 +602,27 @@ public final class BandSession {
     public func tellPresence(_ package: String, here: Bool) {
         guard let app = reference(package) else { return }
         command(20, 7, urgent: true) { $0.message(22) { $0.message(8) { $0.message(1, app); $0.int(2, here ? 1 : 2) } } }
+    }
+
+    /// Feeds renderer measurements back into the transport trace without coupling BandLink to the UI.
+    public func recordRenderer(draw: Int, total: Int, queueDepth: Int = 0,
+                               watchSequence: Int? = nil, stale: Int = 0, sourceAge: Int = 0) {
+        linkStats.renderer(draw: draw, total: total)
+        var adjusted = policy
+        // A slow renderer benefits from a second reserved slot. A fast renderer
+        // returns to the default map throughput on the next receipt.
+        adjusted.urgentReserve = draw >= 200 ? min(adjusted.window - 1, 2) : min(adjusted.urgentReserve, 1)
+        adjusted.positionDeadline = min(max((Double(max(draw, 80)) * 2.0) / 1000.0, 0.4), 1.2)
+        policy = adjusted
+        pipe.update(policy: adjusted)
+        record(sequence: watchSequence, kind: "renderer", stage: "receipt", bytes: 0, queueDepth: queueDepth,
+               detail: "draw=\(draw),total=\(total),stale=\(stale),age=\(sourceAge)")
+    }
+
+    /// Sets the observed GATT write size. iOS chooses the connection interval separately.
+    public func setMTU(_ value: Int) {
+        linkStats.setMTU(value)
+        record(kind: "link", stage: "mtu", detail: String(value))
     }
 
     public func install(package: String, version: Int, bytes: Bytes) {
@@ -598,7 +666,29 @@ public final class BandSession {
         upload?.movedAt = now
         for part in 1...parts {
             let slice = body[((part - 1) * size)..<min(part * size, body.count)]
-            carry(pipe.add(BandPipe.Packet(channel: .bulk, body: little(parts, 2) + little(part, 2) + Bytes(slice), part: part), now))
+            carry(pipe.add(BandPipe.Packet(channel: .bulk, body: little(parts, 2) + little(part, 2) + Bytes(slice),
+                                           part: part, kind: "install"), now))
         }
+    }
+
+    private func makeTraceID() -> String {
+        nextTraceID += 1
+        return "\(trace?.sessionID ?? "session")-\(nextTraceID)"
+    }
+
+    private func record(packet: BandPipe.Packet, stage: String, sequence: UInt8? = nil,
+                        bytes: Int = 0, rtt: TimeInterval? = nil, retry: Int = 0,
+                        detail: String? = nil) {
+        record(traceID: packet.traceID, sequence: sequence.map(Int.init), kind: packet.kind ?? "packet",
+               stage: stage, bytes: bytes, queueDepth: backlog,
+               rttMilliseconds: rtt.map { $0 * 1000 }, retry: retry, detail: detail)
+    }
+
+    private func record(traceID: String? = nil, sequence: Int? = nil, kind: String, stage: String,
+                        bytes: Int = 0, queueDepth: Int = 0, rttMilliseconds: Double? = nil,
+                        retry: Int = 0, detail: String? = nil) {
+        trace?.record(traceID: traceID ?? UUID().uuidString, sequence: sequence, kind: kind,
+                      stage: stage, bytes: bytes, queueDepth: queueDepth,
+                      rttMilliseconds: rttMilliseconds, retry: retry, detail: detail)
     }
 }

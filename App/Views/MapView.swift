@@ -78,6 +78,8 @@ struct MapView: UIViewRepresentable {
         private var drawnLayers: Set<PlaceKind>?
         private var drawnCameras = -1
         private var drawnTrip: Trip??
+        private var drawnSigns: Bool?
+        private var drawnSignCount = -1
         private var framed: [Route] = []
         private var located = false
         private struct Sight: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let pitch: Double; let driving: Bool }
@@ -91,6 +93,8 @@ struct MapView: UIViewRepresentable {
             drawnRoutes = nil
             drawnLayers = nil
             drawnTrip = nil
+            drawnSigns = nil
+            drawnSignCount = -1
         }
 
         nonisolated func mapView(_ map: MLNMapView, didFinishLoading style: MLNStyle) {
@@ -152,6 +156,16 @@ struct MapView: UIViewRepresentable {
             symbols("fuel", icon("fuelpump.fill", .systemOrange), style, minimumZoom: 11)
             symbols("charging", icon("bolt.fill", .systemGreen), style, minimumZoom: 9)
             symbols("camera", icon("camera.fill", .systemRed), style, minimumZoom: 9)
+            for category in TrafficSign.Category.allCases {
+                style.setImage(signIcon(category), forName: "sign-\(category.rawValue)")
+            }
+            for limit in Set(model.signs.signs.compactMap(\.limit)) {
+                style.setImage(limitIcon(limit), forName: "sign-limit-\(limit)")
+            }
+            let signs = MLNSymbolStyleLayer(identifier: "signs", source: source("signs", style))
+            signs.iconImageName = NSExpression(forKeyPath: "image")
+            signs.minimumZoomLevel = 15
+            style.addLayer(signs)
             for i in 0..<Trip.maxStops { style.setImage(icon("\(i + 1).circle.fill", .systemOrange, size: 30), forName: "stop\(i + 1)") }
             let stops = MLNSymbolStyleLayer(identifier: "stops", source: source("stops", style))
             stops.iconImageName = NSExpression(forKeyPath: "image")
@@ -183,6 +197,32 @@ struct MapView: UIViewRepresentable {
                 p.stroke()
                 UIColor.systemBlue.setFill()
                 p.fill()
+            }
+        }
+        private func signIcon(_ category: TrafficSign.Category) -> UIImage {
+            switch category {
+            case .regulatory: return icon("nosign", .systemRed)
+            case .warning: return icon("exclamationmark.triangle.fill", .systemOrange)
+            case .information: return icon("info", .systemBlue)
+            case .complementary: return icon("rectangle.fill", .systemGray)
+            case .other: return icon("questionmark", .systemGray2)
+            }
+        }
+        private func limitIcon(_ limit: Int) -> UIImage {
+            let size: CGFloat = 30
+            return UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+                let box = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: box).fill()
+                UIColor(red: 0.86, green: 0.12, blue: 0.12, alpha: 1).setStroke()
+                let ring = UIBezierPath(ovalIn: box)
+                ring.lineWidth = 3
+                ring.stroke()
+                let font = UIFont.systemFont(ofSize: limit > 99 ? 10 : 13, weight: .bold)
+                let text = "\(limit)" as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.black]
+                let measured = text.size(withAttributes: attributes)
+                text.draw(at: CGPoint(x: (size - measured.width) / 2, y: (size - measured.height) / 2), withAttributes: attributes)
             }
         }
 
@@ -223,6 +263,12 @@ struct MapView: UIViewRepresentable {
                     let all = kind == .camera ? model.cameras.all : model.places.all.filter { $0.kind == kind }
                     set(kind.rawValue, points(model.layers.contains(kind) ? all : []), style)
                 }
+            }
+            if drawnSigns != model.showsSigns || drawnSignCount != model.signs.signs.count {
+                drawnSigns = model.showsSigns
+                drawnSignCount = model.signs.signs.count
+                let shown = model.showsSigns ? model.signs.signs : []
+                set("signs", MLNShapeCollectionFeature(shapes: shown.map { point($0.coord, ["image": $0.icon]) }), style)
             }
             let trip: Trip?
             switch model.stage {

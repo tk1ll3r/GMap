@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { DIM, Light } from '../src/common/light.js'
-import { apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
+import { accept, apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
 
 const say = (t, p) => apply(open(JSON.stringify(p ? { t, n: 1, p } : { t, n: 1 })))
 
@@ -12,6 +12,22 @@ test('reads text and objects, ignores the rest', () => {
   assert.equal(open('nonsense'), null)
   assert.equal(open('{"n":1}'), null)
   assert.equal(open(null), null)
+})
+test('accepts a new session and rejects duplicate or expired envelopes', () => {
+  const state = { session: null, sequence: 0, source: 0, sequences: {} }
+  const first = open({ v: 2, s: 'a', n: 2, ts: 1000, t: 'PING' })
+  assert.equal(accept(first, state, 1200), true)
+  assert.deepEqual(state, { session: 'a', sequence: 2, source: 1000, sequences: { PING: 2 } })
+  assert.equal(accept(open({ v: 2, s: 'a', n: 2, ts: 1000, t: 'PING' }), state, 1200), false)
+  assert.equal(accept(open({ v: 2, s: 'a', n: 3, ts: 1000, e: 1100, t: 'PING' }), state, 1200), false)
+  assert.equal(accept(open({ v: 2, s: 'a', n: 4, ts: 1000, e: 1200, t: 'PING' }), state, 1200), false)
+  assert.equal(accept(open({ v: 2, s: 'b', n: 1, ts: 1200, t: 'PING' }), state, 1200), true)
+  assert.deepEqual(state, { session: 'b', sequence: 1, source: 1200, sequences: { PING: 1 } })
+})
+test('map pieces can overtake a newer control message', () => {
+  const state = { session: null, sequence: 0, source: 0, sequences: {} }
+  assert.equal(accept(open({ s: 'a', n: 2, t: 'NAVIGATION_UPDATE', p: {} }), state), true)
+  assert.equal(accept(open({ s: 'a', n: 1, t: 'MAP_TILE', p: { k: 'tile', id: 'x', i: 0 } }), state), true)
 })
 test('a ride starts clean and takes only the fields that changed', () => {
   const state = Object.assign(blank(), { street: 'Cũ' })

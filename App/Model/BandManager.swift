@@ -77,6 +77,8 @@ final class BandManager: ObservableObject {
 
     private let radio = BandRadio()
     private let mapper = BandMapper()
+    private let transportPolicy = TransportPolicy()
+    let latencyTrace = LatencyTrace()
     private var session: BandSession?
     private var keys: [Bytes] = []
     private var needs: Set<Need> = []
@@ -136,7 +138,7 @@ final class BandManager: ObservableObject {
     private var pageVersion = 0
     private var page = BandPage()
     private var pageTickedAt = Date.distantPast
-    private var wire = RideWire()
+    private var wire = RideWire(metadata: true)
     private var face = BandFace()
     private var faceSentAt = Date.distantPast
 
@@ -147,13 +149,18 @@ final class BandManager: ObservableObject {
     var packageURL: URL? { Bundle.main.url(forResource: "DuongDi", withExtension: "rpk") }
     var needsInstall: Bool { packageURL != nil && (installedVersion ?? 0) < Self.watchVersion }
     var isActive: Bool { state == .searching || state == .connecting || state == .ready }
+    var linkStats: LinkStats { session?.linkStats ?? LinkStats() }
 
     init() {
         radio.onEvent = { [weak self] in self?.handle($0) }
         mapper.hasRoom = { [weak self] in self?.session?.hasRoom ?? false }
         mapper.send = { [weak self] payload, urgent in
             guard let self else { return }
-            self.session?.message(Self.package, self.wire.message(.map, payload), urgent: urgent)
+            let kind: String
+            if case .text(let value)? = payload["k"], value == "tile" { kind = "map-tile" } else { kind = "map-control" }
+            let ttl = urgent ? self.transportPolicy.controlDeadline : self.transportPolicy.mapDeadline
+            _ = self.session?.message(Self.package, self.wire.message(.map, payload, ttl: ttl, envelope: urgent), urgent: urgent,
+                                      kind: kind, deadline: ttl)
         }
         mapper.onFace = { [weak self] in self?.sendFace(Date(), atOnce: true) }
         #if targetEnvironment(simulator)
@@ -376,10 +383,11 @@ final class BandManager: ObservableObject {
         case .joining: state = .connecting
         case .open(let id):
             session = BandSession(keys: keys, write: { [weak self] in self?.radio.send($0) }, event: { [weak self] in self?.handle($0) },
-                                  log: { Journal.add(.band, $0) })
+                                  log: { Journal.add(.band, $0) }, policy: transportPolicy, trace: latencyTrace)
             session?.listsApps = facts.apps != nil
             session?.radioBusy = { [weak self] in self?.radio.isBusy ?? false }
             session?.onRoom = { [weak self] in self?.mapper.pump() }
+            session?.setMTU(radio.maximumWriteLength)
             link = id
             session?.start()
         case .bytes(let data): session?.receive(data)
@@ -470,7 +478,7 @@ final class BandManager: ObservableObject {
         isHud = hud
         rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
         face = BandFace()
-        wire = RideWire()
+        wire = RideWire(metadata: true)
         turnBuzz = TurnBuzz()
         speedWatch = SpeedWatch()
         light = BandLight()
@@ -523,6 +531,7 @@ final class BandManager: ObservableObject {
               BandPage.isFull(pageMap.load, speed: Double(face.kph) / 3.6, toNext: face.progress?.toNext) else { return }
         Journal.add(.band, "Trang trên vòng đã nhận \(pageMap.load) KB ảnh, đóng rồi mở lại")
         send(.restart)
+        session?.dropWaiting()
         mapper.closed()
         begunAt = .distantPast
         pageMap.load = 0
@@ -596,6 +605,8 @@ final class BandManager: ObservableObject {
             onStop()
         case .receipt(let receipt):
             pageMap = receipt
+            session?.recordRenderer(draw: receipt.draw, total: receipt.hang, queueDepth: session?.backlog ?? 0,
+                                    watchSequence: receipt.sequence, stale: receipt.stale, sourceAge: receipt.age)
             mapper.receipt(receipt)
         case .settled: settling = nil
         case .command, .pong, .bye: break
@@ -634,6 +645,7 @@ final class BandManager: ObservableObject {
     /// `camera`: the next one, near or not.
     func show(_ face: BandFace, camera: CameraAlert?) {
         self.face = face
+        latencyTrace.record(kind: "position", stage: "gps_received", detail: "kph=\(face.kph)")
         let camera = camera.flatMap { $0.meters <= Double(look.cameraMeters) ? $0 : nil }
         self.face.camera = camera?.meters
         self.face.cameraLimit = camera?.limit
@@ -685,13 +697,20 @@ final class BandManager: ObservableObject {
     private func sendFace(_ now: Date, atOnce: Bool = false) {
         // Before the greeting the page would take the numbers for the whole story and never ask for the map.
         guard riding, page.isOpen, greetingSince == nil, let session, !session.isHeld else { return }
-        guard atOnce || session.urgentBacklog == 0 && now.timeIntervalSince(faceSentAt) >= 0.9 else { return }
+        let renderer = session.linkStats.renderMilliseconds + session.linkStats.drawMilliseconds
+        let rendererWait = renderer > 0 ? min(max(renderer * 1.2 / 1000, 0.08), 0.35) : 0.25
+        let linkWait = session.linkStats.rttMilliseconds > 0 ? min(max(session.linkStats.rttMilliseconds / 1000 + 0.05, 0.08), 0.35) : 0.25
+        let positionDeadline = session.positionDeadline
+        guard atOnce || (session.urgentBacklog == 0 && now.timeIntervalSince(faceSentAt) >= max(rendererWait, linkWait)) else { return }
         // Pages before version 6 have no pictures of signs, and get words.
         var fields = face.fields(look, on: side, pictures: (pageVersion > 0 ? pageVersion : installedVersion ?? 0) >= 6, now: now)
         fields["dark"] = .int(isDark ? 1 : 0)
-        guard let message = wire.update(fields) else { return }
+        guard let message = wire.update(fields, ttl: positionDeadline, envelope: true) else { return }
         faceSentAt = now
-        session.message(Self.package, message)
+        let traceID = session.message(Self.package, message, urgent: true, kind: "position", coalesceKey: "position",
+                                      deadline: positionDeadline)
+        latencyTrace.record(traceID: traceID ?? UUID().uuidString, kind: "position", stage: "phone_encode",
+                            bytes: message.count, queueDepth: session.backlog)
     }
     private var side: BandLook.Face { isHud ? .hud : mapper.isShowing ? .map : .text }
     func alert(_ alert: BandAlert, title: String? = nil) {
@@ -740,7 +759,8 @@ final class BandManager: ObservableObject {
         letGoOfRide(after: 5)
     }
     private func send(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) {
-        session?.message(Self.package, wire.message(kind, payload))
+        session?.message(Self.package, wire.message(kind, payload, ttl: transportPolicy.controlDeadline), urgent: true,
+                         kind: kind.rawValue, deadline: transportPolicy.controlDeadline)
     }
 
     private func notify(_ title: String, _ body: String) {

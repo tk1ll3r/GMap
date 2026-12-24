@@ -200,13 +200,14 @@ private struct AccessPage: View {
 }
 
 private struct LogPage: View {
+    @EnvironmentObject private var band: BandManager
     @State private var log: LogFile?
     @State private var cleared = false
     var body: some View {
         Form {
             Section {
-                Button { log = Journal.export().map(LogFile.init) } label: { Label("Chia sẻ nhật ký", systemImage: "square.and.arrow.up") }
-                Button(role: .destructive) { Journal.clear(); cleared = true } label: { Label(cleared ? "Đã xoá" : "Xoá nhật ký", systemImage: "trash") }.disabled(cleared)
+                Button { log = Journal.export(trace: band.latencyTrace.ndjson).map(LogFile.init) } label: { Label("Chia sẻ nhật ký", systemImage: "square.and.arrow.up") }
+                Button(role: .destructive) { Journal.clear(); band.latencyTrace.clear(); cleared = true } label: { Label(cleared ? "Đã xoá" : "Xoá nhật ký", systemImage: "trash") }.disabled(cleared)
             } footer: { Text("Nhật ký nằm trên máy này và có vị trí các chuyến bạn đã đi. Khoá ghép đôi và địa chỉ của vòng được che.") }
         }
         .sheet(item: $log) { ShareSheet(file: $0.url) }

@@ -46,10 +46,43 @@ export function places(box) {
 export function open(raw) {
   try {
     const m = typeof raw === 'string' ? JSON.parse(raw) : raw
-    return m && typeof m.t === 'string' ? { type: m.t, body: m.p || {} } : null
+    if (!m || typeof m.t !== 'string') return null
+    const out = { type: m.t, body: m.p || {} }
+    // Keep metadata non-enumerable so old demo consumers that compare the small
+    // `{type, body}` object continue to work.
+    if (Number.isFinite(m.n)) Object.defineProperty(out, 'sequence', { value: m.n })
+    if (typeof m.s === 'string') Object.defineProperty(out, 'session', { value: m.s })
+    if (Number.isFinite(m.ts)) Object.defineProperty(out, 'timestamp', { value: m.ts })
+    if (Number.isFinite(m.e)) Object.defineProperty(out, 'expires', { value: m.e })
+    return out
   } catch (e) {
     return null
   }
+}
+
+// Accepts one phone envelope and rejects duplicates, old sequence numbers and
+// messages whose deadline passed while they were waiting behind a map tile.
+// `state` is intentionally plain so the page and Node benchmark share the same rule.
+export function accept(message, state, now = Date.now()) {
+  if (message.expires && now >= message.expires) return false
+  if (!message.session) return true
+  if (message.session !== state.session) {
+    state.session = message.session
+    state.sequence = 0
+    state.sequences = {}
+  }
+  // Map pieces are independently addressed and may legitimately overtake a
+  // position update. The tile gatherer already ignores duplicate pieces. All
+  // other streams keep only their latest sequence.
+  const tile = message.type === 'MAP_TILE' && message.body && message.body.k === 'tile'
+  const stream = tile ? null : message.type
+  if (stream && message.sequence !== undefined && message.sequence <= (state.sequences[stream] || 0)) return false
+  if (message.sequence !== undefined) {
+    state.sequence = Math.max(state.sequence, message.sequence)
+    if (stream) state.sequences[stream] = message.sequence
+  }
+  state.source = message.timestamp || state.source || 0
+  return true
 }
 
 // Returns only what follows from one message:

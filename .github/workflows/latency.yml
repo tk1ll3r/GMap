@@ -1,0 +1,55 @@
+name: Band latency
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Deterministic repetitions per condition
+        default: "30"
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - "Core/Sources/BandLink/**"
+      - "Core/Sources/LatencyBench/**"
+      - "Core/Tests/BandLinkTests/**"
+      - "App/Model/BandManager.swift"
+      - "App/Model/BandRadio.swift"
+      - "App/Model/Journal.swift"
+      - "App/Views/SettingsView.swift"
+      - "watch/src/common/ride.js"
+      - "watch/src/pages/index/index.ux"
+      - "watch/test/**"
+      - "scripts/latency-report.py"
+      - ".github/workflows/latency.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deterministic:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Core tests
+        run: swift test --package-path Core
+      - name: Band page tests
+        run: node --test watch/test/*.mjs
+      - name: Transport experiment
+        env:
+          RUNS: ${{ inputs.runs || '30' }}
+        run: |
+          swift run --package-path Core LatencyBench --runs "$RUNS" \
+            --duration-ms 30000 --output latency-results.json > latency-results.stdout.json
+          python3 scripts/latency-report.py latency-results.json latency-results.csv | tee latency-summary.csv
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: band-latency-${{ github.sha }}
+          path: |
+            latency-results.json
+            latency-results.stdout.json
+            latency-results.csv
+            latency-summary.csv
+          retention-days: 30

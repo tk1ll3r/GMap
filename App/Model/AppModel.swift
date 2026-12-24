@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
     @Published var resumable: Trip?
     @Published var following = true
     @Published var layers: Set<PlaceKind> = [.camera]
+    @Published var showsSigns = true
     /// Set to move the map once; the map clears it.
     @Published var focus: Coord?
     /// Words from a shared link that only has a name; the search screen opens with them.
@@ -64,6 +65,7 @@ final class AppModel: ObservableObject {
     let offline = OfflineMaps()
     let roads = RoadFiles()
     let places: PlaceStore
+    let signs: SignStore
     @Published private(set) var cameras = PlaceStore([])
 
     private let location = LocationService()
@@ -129,6 +131,8 @@ final class AppModel: ObservableObject {
     init() {
         let file = Bundle.main.url(forResource: "places", withExtension: "json")
         places = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? PlaceStore(json: $0) } ?? PlaceStore([])
+        let signFile = Bundle.main.url(forResource: "traffic-signs", withExtension: "json")
+        signs = signFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? SignStore(json: $0) } ?? SignStore([])
         location.onFix = { [weak self] in
             guard let self else { return }
             self.locationDenied = false

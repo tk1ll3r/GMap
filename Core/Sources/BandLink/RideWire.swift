@@ -38,7 +38,13 @@ public struct RideWire: Sendable {
         public var ms = 0, most = 0, draw = 0, hang = 0
         /// Pictures since the page was opened, and the milliseconds for reading and storing all of them.
         public var got = 0, read = 0, write = 0
-        public init(have: [String] = [], look: [Int] = [], load: Int = 0) { self.have = have; self.look = look; self.load = load }
+        /// Transport telemetry from the page. `sequence` is the last accepted phone message.
+        public var sequence = 0, stale = 0, age = 0
+        public init(have: [String] = [], look: [Int] = [], load: Int = 0,
+                    sequence: Int = 0, stale: Int = 0, age: Int = 0) {
+            self.have = have; self.look = look; self.load = load
+            self.sequence = sequence; self.stale = stale; self.age = age
+        }
     }
     /// What the page says.
     public enum Word: Equatable, Sendable {
@@ -56,24 +62,39 @@ public struct RideWire: Sendable {
 
     private var number = 0
     private var shown: [String: WireValue] = [:]
-    public init() {}
+    private let sessionID: String
+    private let clock: @Sendable () -> Date
+    private let metadata: Bool
+    public init(sessionID: String = String(UUID().uuidString.prefix(8)), clock: @escaping @Sendable () -> Date = { Date() }, metadata: Bool = false) {
+        self.sessionID = sessionID
+        self.clock = clock
+        self.metadata = metadata
+    }
 
     /// The page starts from nothing: the next update carries everything.
     public mutating func forget() { shown = [:] }
 
-    public mutating func message(_ kind: Kind, _ payload: [String: WireValue] = [:]) -> Bytes {
+    public mutating func message(_ kind: Kind, _ payload: [String: WireValue] = [:], ttl: TimeInterval? = nil,
+                                 envelope: Bool? = nil) -> Bytes {
         number += 1
         var m: [String: Any] = ["t": kind.rawValue, "n": number]
+        if envelope ?? metadata {
+            m["v"] = 2
+            m["s"] = sessionID
+            m["ts"] = Int(clock().timeIntervalSince1970 * 1000)
+            if let ttl { m["e"] = Int(clock().timeIntervalSince1970 * 1000 + max(ttl, 0) * 1000) }
+        }
         if !payload.isEmpty { m["p"] = payload.mapValues(\.plain) }
         return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys, .withoutEscapingSlashes])).map(Bytes.init) ?? []
     }
 
     /// Only what differs from the last update; nil when nothing does.
-    public mutating func update(_ face: [String: WireValue]) -> Bytes? {
+    public mutating func update(_ face: [String: WireValue], ttl: TimeInterval? = nil,
+                                envelope: Bool? = nil) -> Bytes? {
         let news = face.filter { shown[$0.key] != $0.value }
         guard !news.isEmpty else { return nil }
         shown.merge(news) { $1 }
-        return message(.update, news)
+        return message(.update, news, ttl: ttl, envelope: envelope)
     }
 
     public static func read(_ bytes: Bytes) -> Word? {
@@ -91,7 +112,8 @@ public struct RideWire: Sendable {
     }
     private static func receipt(_ p: [String: Any]) -> Receipt {
         func number(_ key: String) -> Int { p[key] as? Int ?? 0 }
-        var r = Receipt(have: p["have"] as? [String] ?? [], look: p["look"] as? [Int] ?? [], load: number("load"))
+        var r = Receipt(have: p["have"] as? [String] ?? [], look: p["look"] as? [Int] ?? [], load: number("load"),
+                        sequence: number("seq"), stale: number("stale"), age: number("age"))
         r.plain = number("plain") == 1
         (r.ms, r.most, r.draw, r.hang) = (number("ms"), number("most"), number("draw"), number("hang"))
         (r.got, r.read, r.write) = (number("got"), number("read"), number("write"))
