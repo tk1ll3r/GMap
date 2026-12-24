@@ -13,7 +13,7 @@
 - Vị trí trên bản đồ (`pos`): chỉ tin mới nhất đáng gửi.
 - Cảnh báo bỏ sau 3 s, vì rung muộn là rung cho chỗ rẽ đã qua. Mọi tin khác (bắt đầu, cài đặt, ảnh nào treo ở đâu, kết thúc) không có hạn.
 - Ảnh bản đồ cắt thành mảnh khoảng 1.500 byte, tối đa 2 mảnh trên đường. Chữ phải xếp sau các mảnh này nên không được nhiều hơn. Tối đa 2 ảnh mà vòng chưa báo đã lưu.
-- Chờ xác nhận 0,5 s cộng thời gian một đường truyền 3 KB/s cần cho số byte đang bay, rồi mới gửi lại; mỗi lần chờ hụt thì gấp đôi. Không có tiến triển nào trong 4 s thì coi như đứt.
+- Chờ xác nhận 0,5 s cộng thời gian một đường truyền 3 KB/s cần cho số byte đang bay, rồi mới gửi lại; mỗi lần chờ hụt thì gấp đôi, nhưng không quá 1,5 s. Chỉ coi là đứt khi 4 s không có gì được xác nhận và đã gửi lại ba lần: trước khi có hai giới hạn này, chờ có thể lên 6 s và một gói mất đúng lúc đó làm app tự ngắt vòng.
 - Trang trên vòng chỉ xét số thứ tự. Đồng hồ vòng do app khác chỉnh và có thể lệch vài giây, nên giờ gửi `ts` chỉ dùng để đo: tuổi báo về là phần trễ nhiều hơn tin nhanh nhất của chuyến (cách của [Connected but Late](https://arxiv.org/abs/2611.30774)).
 
 ## Kết quả
@@ -28,7 +28,7 @@
 
 Bản 1.3 chỉ gửi chữ khi không còn tin gấp nào trên đường, mà tin vị trí luôn vừa được gửi ngay trước chữ. `8f90e68` còn để vòng bỏ tin quá hạn: ở 3,5 KB/s mọi tin chữ đều tới trễ hơn hạn nên chữ đứng yên cả chuyến.
 
-Trong 10.000 s giả lập có mất gói, có lúc đứng 3 s và vòng nuốt 0,5% số tin đã xác nhận, không mũi tên nào mất (`testNoArrowIsLost`).
+Trong 10.000 s giả lập có mất gói, có lúc đứng 3 s và vòng nuốt 0,5% số tin đã xác nhận, không mũi tên nào trong 1.005 lần đổi bị mất, lần chậm nhất 5,5 s (`testNoArrowIsLost`, chạy đủ 10.000 s khi có `LINK_BENCH`).
 
 Đây là mô hình. Nó so được các luật gửi với nhau, còn con số thật phải đo trên vòng thật: nhật ký trong app có thời gian đi về của từng tin, `RASTER_RECEIPT` có thời gian vẽ và tuổi tin.
 

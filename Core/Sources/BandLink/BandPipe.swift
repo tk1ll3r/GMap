@@ -36,8 +36,10 @@ struct BandPipe {
     /// Seconds to wait for a confirmation before sending again: some for the answer, and as long as a slow link needs for the bytes.
     /// With half a second for everything, a slow link carried each piece of a picture twice.
     private static let answer = 0.5, slowest = 3000.0
-    /// When nothing has arrived for this long the link is dead.
-    static let deadline = 4.0
+    /// However slow the link, a frame that got lost is sent again after so many seconds.
+    private static let longest = 1.5
+    /// When nothing has arrived for this long, and as many repeats were in vain, the link is dead.
+    static let deadline = 4.0, tries = 3
 
     private var flights: [Flight] = []
     private var queue: [Packet] = []
@@ -49,9 +51,12 @@ struct BandPipe {
     private var repeated: UInt8?
     /// Doubled whenever waiting was in vain.
     private var strain = 1.0
+    /// Repeats since the Band last confirmed something new.
+    private var vain = 0
     /// When the Band last confirmed something new.
     private var movedAt = Date.distantPast
-    private var patience: Double { (Self.answer + Double(flights.reduce(0) { $0 + $1.packet.body.count }) / Self.slowest) * strain }
+    private var usual: Double { Self.answer + Double(flights.reduce(0) { $0 + $1.packet.body.count }) / Self.slowest }
+    private var patience: Double { min(usual * strain, max(usual, Self.longest)) }
     private let window: Int
 
     init(window: Int = TransportPolicy().window) { self.window = window }
@@ -103,7 +108,7 @@ struct BandPipe {
         if let i = flights.firstIndex(where: { $0.sequence == s }) {
             settle(i, &r, now)
             // Every frame after a lost one makes the Band ask for it: once is enough.
-            if s != repeated || now.timeIntervalSince(repeatedAt) > patience { again(&r, now) }
+            if s != repeated || now.timeIntervalSince(repeatedAt) > usual { again(&r, now) }
         } else if let last = flights.last, s == last.sequence &+ 1 {
             settle(flights.count, &r, now)
         } else if Self.isLater(s, than: flights.first?.sequence ?? sequence) {
@@ -132,8 +137,9 @@ struct BandPipe {
             return r
         }
         let quiet = max(first.sentAt, movedAt)
-        guard now.timeIntervalSince(quiet) < Self.deadline else { return nil }
         guard now.timeIntervalSince(max(quiet, repeatedAt)) >= patience else { return r }
+        guard vain < Self.tries || now.timeIntervalSince(quiet) < Self.deadline else { return nil }
+        vain += 1
         strain = min(strain * 2, 4)
         // Our numbers went to another app's frames: take the ones after them.
         if let ahead, Self.isLater(ahead, than: first.sequence) { renumber(from: ahead) }
@@ -148,6 +154,7 @@ struct BandPipe {
         flights.removeFirst(count)
         guard count > 0 else { return }
         movedAt = now
+        vain = 0
         // The answer to a repeated frame may be a late one to the first try: that is no reason to wait less.
         if r.arrived.last?.sends == 1 { strain = 1 }
     }

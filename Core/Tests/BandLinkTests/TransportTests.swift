@@ -45,6 +45,35 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(pipe.confirmed(0, t0 + 1.2).arrived.map(\.sentAt), [t0])
     }
 
+    /// A slow Band makes the phone wait longer before it repeats, but never so long that a single lost frame looks like a dead link.
+    func testALostFrameIsNoDeadLink() {
+        var pipe = BandPipe(), now = t0
+        // Every answer comes only after a repeat: the phone gets used to waiting.
+        for i in 0..<4 as Range<UInt8> {
+            _ = pipe.add(packet(i), now)
+            while pipe.tick(now, radioBusy: false)?.send.isEmpty ?? false { now += 0.25 }
+            _ = pipe.confirmed(i, now)
+        }
+        _ = pipe.add(.init(channel: .bulk, body: Bytes(repeating: 0, count: 3000)), now)
+        var repeats = 0, from = now
+        while let r = pipe.tick(now, radioBusy: false) {
+            if !r.send.isEmpty { repeats += 1 }
+            now += 0.25
+            if now.timeIntervalSince(from) > 60 { return XCTFail("never gives up") }
+        }
+        XCTAssertGreaterThanOrEqual(repeats, 3)
+        XCTAssertLessThan(now.timeIntervalSince(from), 8)
+
+        // One frame gets lost, its repeat does not.
+        pipe = BandPipe()
+        now = t0
+        from = now
+        _ = pipe.add(.init(channel: .bulk, body: Bytes(repeating: 0, count: 3000)), now)
+        while pipe.tick(now, radioBusy: false)?.send.isEmpty ?? false { now += 0.25 }
+        XCTAssertLessThan(now.timeIntervalSince(from), 2)
+        XCTAssertEqual(pipe.confirmed(0, now + 1).arrived.count, 1)
+    }
+
     func testTraceExportsNdjson() throws {
         let trace = LatencyTrace(sessionID: "s")
         trace.record(traceID: "t", sequence: 3, kind: "position", stage: "ble_write", bytes: 12)
