@@ -9,6 +9,8 @@ final class RideMeter {
     private static let file = UserDefaults.standard.string(forKey: "frameLog")
     /// About ten minutes; longer rides are judged by their beginning.
     private static let most = 30_000
+    /// Seconds at the start, while the map flies to the rider.
+    private static let flight = 2.0
 
     private let note: String
     private let battery = RideMeter.charge()
@@ -47,7 +49,7 @@ final class RideMeter {
 
     /// Where the map stands. `arrow`: the one on the glass; without it the rider is a part of the map.
     func sample(_ map: MLNMapView, y: Double, arrow: CGPoint?, at time: CFTimeInterval) {
-        guard samples.count < Self.most else { return }
+        guard watched > Self.flight, samples.count < Self.most else { return }
         let middle = CGPoint(x: (map.contentInset.left + map.bounds.width - map.contentInset.right) / 2, y: y)
         let c = map.convert(middle, toCoordinateFrom: map), here = Coord(c.latitude, c.longitude)
         let point = max(map.metersPerPoint(atLatitude: here.lat), 0.001)

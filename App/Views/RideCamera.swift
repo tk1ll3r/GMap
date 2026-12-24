@@ -17,6 +17,14 @@ final class RideCamera: NSObject {
     private var motion = RideMotion()
     private var place: RideMotion.Place?
     private let arrow = UIImageView(image: RiderArrow.picture)
+    /// The arrow leans back. Right on the map its tip would be behind the map and out of sight, and the compass with it.
+    private lazy var pane: UIView = {
+        let pane = UIView()
+        pane.isUserInteractionEnabled = false
+        pane.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        pane.addSubview(arrow)
+        return pane
+    }()
     /// How far down the screen the arrow is to stand: above the panel, whose height changes.
     var standing = 0.0
     /// That, and how far the map leans. Both change at once, the camera gets there without a jerk.
@@ -35,7 +43,8 @@ final class RideCamera: NSObject {
         guard link == nil else { return }
         self.map = map
         arrow.isHidden = true
-        map.addSubview(arrow)
+        pane.frame = map.bounds
+        map.addSubview(pane)
         meter = RideMeter(note)
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = Self.rate(60)
@@ -48,7 +57,7 @@ final class RideCamera: NSObject {
         letGo()
         link?.invalidate()
         link = nil
-        arrow.removeFromSuperview()
+        pane.removeFromSuperview()
         NotificationCenter.default.removeObserver(self)
         meter?.finish()
         meter = nil
