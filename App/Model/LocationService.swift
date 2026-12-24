@@ -22,6 +22,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private var filter = FixFilter()
     private var driving: Bool { mode == .ride }
     private var isOnScreen = true
+    /// While riding only the way of travel counts. The compass would turn the whole page over many times a second for nothing.
+    var needsCompass = true { didSet { if needsCompass != oldValue { turnCompass() } } }
     /// CLBackgroundActivitySession, which iOS 16 does not have.
     private var background: AnyObject?
     private var watchdog: Timer?
@@ -75,7 +77,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard on != isOnScreen else { return }
         isOnScreen = on
         tune()
-        if !on { manager.stopUpdatingHeading() } else if located, CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        turnCompass()
+    }
+    private func turnCompass() {
+        if isOnScreen, needsCompass, located, CLLocationManager.headingAvailable() { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
     }
     /// Exact places cost the most battery. Without a distance filter iOS keeps the app awake at 100 m, too.
     private func tune() {

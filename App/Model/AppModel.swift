@@ -12,8 +12,10 @@ final class AppModel: ObservableObject {
         case roaming
     }
 
-    @Published private(set) var stage = Stage.browse
+    @Published private(set) var stage = Stage.browse { didSet { location.needsCompass = !isRiding } }
     @Published private(set) var fix: Fix?
+    /// Where the last fix that was good for anything has the rider, for drawing them until the next one.
+    private(set) var rider: RideMotion.Place?
     /// Where the phone points; only of use while standing.
     @Published private(set) var compass: Double?
     @Published private(set) var routes: [Route] = []
@@ -144,7 +146,7 @@ final class AppModel: ObservableObject {
         }
         location.onRough = { [weak self] in if self?.isRough != $0 { self?.isRough = $0 } }
         location.onSilence = { [weak self] in if self?.isTrial == false { self?.lostSignal() } }
-        location.onHeading = { [weak self] in self?.compass = $0 }
+        location.onHeading = { [weak self] in if self?.isRiding == false { self?.compass = $0 } }
         library.$cameras.sink { [weak self] mine in
             guard let self else { return }
             let own = mine.map {
@@ -405,6 +407,7 @@ final class AppModel: ObservableObject {
     }
     private func roam(_ fix: Fix) {
         follow(fix)
+        rider = offLine(fix)
         band.move(MapRider(coord: fix.coord, heading: heading, speed: fix.speed ?? 0))
         band.show(bandFace, camera: nextCamera)
         activity.update(roadState)
@@ -599,6 +602,7 @@ final class AppModel: ObservableObject {
         voice.stop()
         leaveRoad()
         guide = nil
+        rider = nil
         routes = []
         speeds = []
         progress = nil
@@ -687,17 +691,20 @@ final class AppModel: ObservableObject {
         case .drifting:
             problem = nil
             isOnLine = false
+            rider = offLine(fix)
             moveBand(fix, nil)
             if !memory.away(fix.time) { lose(rerouting ? .searching : .away(guide.away ?? 0, guide.street)) }
         case .offRoute:
             problem = nil
             _ = memory.away(fix.time)
+            rider = offLine(fix)
             moveBand(fix, nil)
             lose(rerouting ? .searching : searchFailed ? .failed : .away(guide.away ?? 0, guide.street))
             reroute(fix, trip, guide)
         case .onRoute(let p):
             memory.onRoute(fix.time)
             (progress, isOnLine) = (p, true)
+            rider = .init(coord: p.coord, heading: p.heading, speed: fix.speed ?? 0, along: p.along, time: fix.time)
             note = rerouting && !changingTrip ? .searching : nil
             remaining = (p.secondsLeft, p.left)
             moveBand(fix, p)
@@ -732,6 +739,7 @@ final class AppModel: ObservableObject {
         band.show(bandFace, camera: progress.map { cameraWatch.next(along: $0.along) } ?? CameraWatch.next(fix, cameras: cameras))
     }
     /// `p` is nil away from the route.
+    private func offLine(_ fix: Fix) -> RideMotion.Place { .init(coord: fix.coord, heading: lastCourse, speed: fix.speed ?? 0, time: fix.time) }
     private func moveBand(_ fix: Fix, _ p: RideProgress?) {
         band.move(MapRider(coord: p?.coord ?? fix.coord, heading: p?.heading ?? lastCourse, speed: fix.speed ?? 0,
                            along: p?.along, toNext: p?.toNext))

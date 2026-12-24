@@ -37,6 +37,9 @@ struct MapChoices: View {
                 Toggle("Nhà 3D", isOn: $settings.buildings)
                 Toggle("Bóng địa hình", isOn: $settings.terrain)
             } footer: { Text("Bóng địa hình cho thấy đồi núi khi bản đồ thu xa. Mục này tải thêm dữ liệu.") }
+            Section {
+                Toggle("Chuyển động mới", isOn: $settings.glides)
+            } footer: { Text("Đang thử: khi đi, bản đồ trượt liên tục theo xe thay vì nhích theo từng tín hiệu GPS.") }
         }
     }
 

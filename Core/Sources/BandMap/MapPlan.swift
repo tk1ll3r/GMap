@@ -158,13 +158,7 @@ public struct MapPlanner: Sendable {
         guard let along = rider.along, let route = route?.route else { return rider.heading }
         return heading(route, along + later, speed: rider.speed)
     }
-    /// The way the map points at `m`: a little ahead of the ride, and further the faster it goes.
-    /// The stretch also evens out the jitter of single points.
-    static func heading(_ route: Route, _ m: Double, speed: Double = 0) -> Double {
-        let span = min(min(max(speed * 1.5, 12), 36), route.length)
-        let from = min(max(m - span / 3, 0), route.length - span)
-        return Geo.bearing(route.position(at: from).0, route.position(at: from + span).0)
-    }
+    static func heading(_ route: Route, _ m: Double, speed: Double = 0) -> Double { route.way(at: m, speed: speed) }
     /// Which of the eight directions the names are written for.
     static func turn(_ current: Int?, _ heading: Double, soon: Double? = nil) -> Int {
         func gap(_ t: Int) -> Double { Geo.headingGap(heading, Double(t) * 45) }

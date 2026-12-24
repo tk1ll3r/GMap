@@ -264,6 +264,34 @@ final class RideTests: XCTestCase {
         end()
     }
 
+    /// The sample ride with the map moved the old way and the new way, 40 seconds each, three times in turn.
+    /// The app writes down where map and arrow were in every frame, so a slow simulator shows fewer of them but does not spoil the numbers.
+    func testSmoothRide() throws {
+        for round in 1...3 {
+            for (glides, name) in [("NO", "cũ"), ("YES", "mới")] {
+                let file = "/tmp/gnavi-khung-\(round)-\(glides).csv"
+                try? FileManager.default.removeItem(atPath: file)
+                launch(["-glides", glides, "-frameLog", file])
+                tab("Đồng hồ")
+                let trial = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Chạy thử 30 km/h'")).firstMatch
+                scroll(to: trial)
+                tap(trial, "sample trial")
+                XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the sample trial does not start")
+                Thread.sleep(forTimeInterval: 20)
+                if round == 1 { shot("70 chuyển động \(name)") }
+                Thread.sleep(forTimeInterval: 20)
+                end()
+                for _ in 0..<20 where !FileManager.default.fileExists(atPath: file) { Thread.sleep(forTimeInterval: 0.5) }
+                let log = try String(contentsOfFile: file, encoding: .utf8), line = String(log.prefix { $0 != "\n" })
+                print("SMOOTH \(round) \(line)")
+                let paper = XCTAttachment(string: log)
+                paper.name = "khung-\(name)-\(round).csv"
+                paper.lifetime = .keepAlways
+                add(paper)
+            }
+        }
+    }
+
     func testRoaming() throws {
         launch()
         let roam = app.buttons["Chạy không có tuyến"]

@@ -25,6 +25,8 @@ final class Settings: ObservableObject {
     /// The map seen at a slant: while riding, and at other times.
     @Published var tiltedRide: Bool { didSet { store.set(tiltedRide, forKey: "tiltedRide") } }
     @Published var tiltedMap: Bool { didSet { store.set(tiltedMap, forKey: "tiltedMap") } }
+    /// The map glides with the rider instead of jumping from fix to fix. Can be turned off as long as it is being tried out.
+    @Published var glides: Bool { didSet { store.set(glides, forKey: "glides") } }
     /// Routes from the roads on this phone even when there is a network.
     @Published var ownRoads: Bool { didSet { store.set(ownRoads, forKey: "ownRoads") } }
     /// Limit, speed and signs on the Band while no ride is on, and whether they are read out.
@@ -33,7 +35,7 @@ final class Settings: ObservableObject {
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true, "hudVoice": true])
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true, "glides": true, "hudVoice": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
         speedWarning = store.bool(forKey: "speedWarning")
@@ -49,6 +51,7 @@ final class Settings: ObservableObject {
         terrain = store.bool(forKey: "terrain")
         tiltedRide = store.bool(forKey: "tiltedRide")
         tiltedMap = store.bool(forKey: "tiltedMap")
+        glides = store.bool(forKey: "glides")
         ownRoads = store.bool(forKey: "ownRoads")
         hud = store.bool(forKey: "hud")
         hudVoice = store.bool(forKey: "hudVoice")

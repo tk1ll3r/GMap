@@ -31,6 +31,7 @@ struct MapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MLNMapView {
         let map = MLNMapView(frame: .zero, styleJSON: StyleStore.style(choice))
         context.coordinator.choice = choice
+        context.coordinator.map = map
         map.delegate = context.coordinator
         map.setCenter(CLLocationCoordinate2D(latitude: 16.05, longitude: 107.5), zoomLevel: 4.6, animated: false)
         map.logoView.isHidden = true
@@ -87,7 +88,15 @@ struct MapView: UIViewRepresentable {
         private var lastTilt = false
         private var pitch: CGFloat { isTilted ? 50 : 0 }
 
-        init(_ model: AppModel) { self.model = model }
+        /// Keeps the map under the rider between two fixes.
+        private let ride = RideCamera()
+
+        init(_ model: AppModel) {
+            self.model = model
+            super.init()
+            ride.onArrow = { [weak self] in self?.map?.style.map { self?.drawRider($0) } }
+        }
+        weak var map: MLNMapView?
 
         func styleChanging() {
             drawnRoutes = nil
@@ -102,6 +111,9 @@ struct MapView: UIViewRepresentable {
                 styleChanging()
                 update(map)
             }
+        }
+        nonisolated func mapViewDidFinishRenderingFrame(_ map: MLNMapView, fullyRendered: Bool, frameEncodingTime: Double, frameRenderingTime: Double) {
+            MainActor.assumeIsolated { ride.drawn(encoding: frameEncodingTime, rendering: frameRenderingTime) }
         }
         nonisolated func mapView(_ map: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
             let byHand: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureTilt]
@@ -173,7 +185,7 @@ struct MapView: UIViewRepresentable {
             style.addLayer(stops)
             symbols("start", icon("figure.walk.departure", .systemBlue, size: 30), style, minimumZoom: 0)
             symbols("destination", icon("flag.checkered", .black, size: 34), style, minimumZoom: 0)
-            symbols("rider", rider(), style, minimumZoom: 0)
+            symbols("rider", RiderArrow.picture, style, minimumZoom: 0)
             if let l = style.layer(withIdentifier: "rider") as? MLNSymbolStyleLayer {
                 l.iconRotation = NSExpression(forKeyPath: "heading")
                 l.iconRotationAlignment = NSExpression(forConstantValue: "map")
@@ -182,22 +194,6 @@ struct MapView: UIViewRepresentable {
                 l.iconIgnoresPlacement = NSExpression(forConstantValue: true)
             }
             (style.layer(withIdentifier: "destination") as? MLNSymbolStyleLayer)?.iconAllowsOverlap = NSExpression(forConstantValue: true)
-        }
-        private func rider() -> UIImage {
-            UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in
-                let p = UIBezierPath()
-                p.move(to: CGPoint(x: 20, y: 3))
-                p.addLine(to: CGPoint(x: 34, y: 35))
-                p.addLine(to: CGPoint(x: 20, y: 27))
-                p.addLine(to: CGPoint(x: 6, y: 35))
-                p.close()
-                p.lineJoinStyle = .round
-                p.lineWidth = 5
-                UIColor.white.setStroke()
-                p.stroke()
-                UIColor.systemBlue.setFill()
-                p.fill()
-            }
         }
         private func signIcon(_ category: TrafficSign.Category) -> UIImage {
             switch category {
@@ -284,15 +280,22 @@ struct MapView: UIViewRepresentable {
                     point(stop.coord, ["image": "stop\(i + 1)"])
                 }), style)
             }
-            let position = model.place, heading = model.heading
-            if let position { set("rider", point(position, ["heading": heading]), style) }
-            moveCamera(map, position, heading)
+            if model.isRiding { ride.begin(map, note: model.settings.glides ? "mới" : "cũ") } else { ride.end() }
+            moveCamera(map, model.place, model.heading)
+            drawRider(style)
+        }
+        /// As a part of the map, unless it stands on the glass.
+        private func drawRider(_ style: MLNStyle) {
+            let place = ride.hasArrow ? nil : model.place
+            ride.drawnRider = place
+            set("rider", place.map { point($0, ["heading": model.heading]) }, style)
         }
 
         private func moveCamera(_ map: MLNMapView, _ position: Coord?, _ heading: Double) {
             // Heights turn into zoom levels by the size of the view.
             guard map.bounds.height > 0 else { return }
             if let c = model.focus {
+                ride.letGo()
                 DispatchQueue.main.async { self.model.focus = nil }
                 map.setCenter(c.cl, zoomLevel: max(map.zoomLevel, 15), animated: true)
                 return
@@ -313,6 +316,7 @@ struct MapView: UIViewRepresentable {
             }
             framed = []
             guard model.following, let position else {
+                ride.letGo()
                 lastSight = nil
                 if lastTilt != isTilted {
                     let camera = map.camera
@@ -322,15 +326,22 @@ struct MapView: UIViewRepresentable {
                 return
             }
             let driving = model.isRiding
-            // Faster means further ahead: 350 m high in traffic, 900 m on a highway.
-            let altitude = driving ? 350 + min(model.kph, 100) * 5.5 : 1800
+            // Riders look ahead, so the arrow stands just above the panel.
+            let above = max(map.bounds.height - (covered?.bottom ?? 0) - 150, 0)
+            ride.standing = (above + map.bounds.height + (covered?.top ?? 0) - (covered?.bottom ?? 0)) / 2
+            if driving, model.settings.glides, let place = model.rider {
+                lastSight = nil
+                ride.follow(place, on: model.route, pitch: pitch, flies: located)
+                located = true
+                return
+            }
+            ride.letGo()
+            let altitude = driving ? RideCamera.altitude(model.kph) : 1800
             // The compass may turn the arrow many times a second; the map itself stays.
             let sight = Sight(coord: position, altitude: altitude, heading: driving ? heading : 0, pitch: pitch, driving: driving)
             guard sight != lastSight else { return }
             lastSight = sight
             let camera = MLNMapCamera(lookingAtCenter: position.cl, altitude: altitude, pitch: pitch, heading: driving ? heading : 0)
-            // Riders look ahead, so the arrow stands just above the panel.
-            let above = max(map.bounds.height - (covered?.bottom ?? 0) - 150, 0)
             let inset = UIEdgeInsets(top: driving ? above : 0, left: 0, bottom: 0, right: 0)
             if !located {
                 located = true
