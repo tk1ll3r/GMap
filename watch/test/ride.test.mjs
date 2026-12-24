@@ -13,19 +13,42 @@ test('reads text and objects, ignores the rest', () => {
   assert.equal(open('{"n":1}'), null)
   assert.equal(open(null), null)
 })
-test('accepts a new session and rejects duplicate or expired envelopes', () => {
-  const state = { session: null, sequence: 0, source: 0, sequences: {} }
-  const first = open({ v: 2, s: 'a', n: 2, ts: 1000, t: 'PING' })
-  assert.equal(accept(first, state, 1200), true)
-  assert.deepEqual(state, { session: 'a', sequence: 2, source: 1000, sequences: { PING: 2 } })
+const fresh = () => ({ session: null, sequence: 0, sequences: {}, delay: 0, missed: false })
+test('accepts a new session and rejects duplicates', () => {
+  const state = fresh()
+  assert.equal(accept(open({ v: 2, s: 'a', n: 2, ts: 1000, t: 'PING' }), state, 1200), true)
+  assert.equal(state.sequence, 2)
   assert.equal(accept(open({ v: 2, s: 'a', n: 2, ts: 1000, t: 'PING' }), state, 1200), false)
-  assert.equal(accept(open({ v: 2, s: 'a', n: 3, ts: 1000, e: 1100, t: 'PING' }), state, 1200), false)
-  assert.equal(accept(open({ v: 2, s: 'a', n: 4, ts: 1000, e: 1200, t: 'PING' }), state, 1200), false)
+  assert.equal(accept(open({ v: 2, s: 'a', n: 3, ts: 1000, t: 'PING' }), state, 1200), true)
   assert.equal(accept(open({ v: 2, s: 'b', n: 1, ts: 1200, t: 'PING' }), state, 1200), true)
-  assert.deepEqual(state, { session: 'b', sequence: 1, source: 1200, sequences: { PING: 1 } })
+  assert.equal(state.sequence, 1)
+})
+test("the Band's clock need not agree with the phone's", () => {
+  for (const skew of [-20000, 0, 20000]) {
+    const state = fresh()
+    // The first two messages take 150 and 80 ms, the third is held up.
+    for (const [n, sent, trip] of [[1, 1000, 150], [2, 2000, 80], [3, 3000, 980]]) {
+      // An older phone app may still say when a message expires.
+      assert.equal(accept(open({ v: 2, s: 'a', n, ts: sent, e: sent + 900, t: 'NAVIGATION_UPDATE', p: { kph: n } }), state, sent + trip + skew), true)
+    }
+    assert.equal(state.delay, 900)
+  }
+})
+test('an update that builds on a missing one is noticed', () => {
+  const state = fresh(), update = (n, b) => accept(open({ s: 'a', n, b, t: 'NAVIGATION_UPDATE', p: { kph: n } }), state)
+  update(1)
+  update(4, 1)
+  assert.equal(state.missed, false)
+  assert.equal(update(9, 7), true)
+  assert.equal(state.missed, true)
+  // The page asks; what comes next is complete.
+  state.missed = false
+  update(12)
+  update(13, 12)
+  assert.equal(state.missed, false)
 })
 test('map pieces can overtake a newer control message', () => {
-  const state = { session: null, sequence: 0, source: 0, sequences: {} }
+  const state = fresh()
   assert.equal(accept(open({ s: 'a', n: 2, t: 'NAVIGATION_UPDATE', p: {} }), state), true)
   assert.equal(accept(open({ s: 'a', n: 1, t: 'MAP_TILE', p: { k: 'tile', id: 'x', i: 0 } }), state), true)
 })

@@ -348,7 +348,7 @@ final class MapTests: XCTestCase {
             }
         }
         XCTAssertEqual(page.have.count, drawn)
-        XCTAssertEqual(page.pieces.values.first?.count, 3)
+        XCTAssertEqual(page.pieces.values.first?.count, 5)
         XCTAssertNotNil(page.pieces.values.first?[0]["x"])
         XCTAssertTrue(feed.isShowing)
         XCTAssertNil(feed.pos(rider, route: route), "the set carried this position already")
@@ -385,7 +385,7 @@ final class MapTests: XCTestCase {
         // As the page's own test packs it: watch/test/map.test.mjs.
         XCTAssertEqual(Parcel.wide([0x89, 0x50, 5, 0, 0, 0xD9])[0], ["d": "\u{5089}\u{100}\u{100}", "x": "\u{101}\u{8005}\u{102}\u{5900}", "s": 3])
         let picture = Bytes((0..<3400).map { UInt8(truncatingIfNeeded: $0 &* $0 &* 31 &+ $0 >> 4) })
-        XCTAssertLessThan(Parcel.wide(picture).map { wire.message(.map, $0).count }.max() ?? 0, 3600)
+        XCTAssertLessThan(Parcel.wide(picture).map { wire.message(.map, $0).count }.max() ?? 0, 1800)
     }
     func testGoesBackToBase64() throws {
         let route = try route()
@@ -402,7 +402,7 @@ final class MapTests: XCTestCase {
         feed.drawn(first.name, Bytes(repeating: 7, count: 5000))
         let piece = try XCTUnwrap(feed.next(t0))
         XCTAssertNil(piece["x"])
-        XCTAssertEqual(piece["n"], .int(3))
+        XCTAssertEqual(piece["n"], .int(5))
         // An app on the Band from before version 4 knows nothing else.
         var old = MapFeed()
         old.restart(have: [], wide: false)

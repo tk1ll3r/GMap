@@ -2,16 +2,10 @@ name: Band latency
 
 on:
   workflow_dispatch:
-    inputs:
-      runs:
-        description: Deterministic repetitions per condition
-        default: "30"
-        required: false
   push:
     branches: [main]
     paths:
       - "Core/Sources/BandLink/**"
-      - "Core/Sources/LatencyBench/**"
       - "Core/Tests/BandLinkTests/**"
       - "App/Model/BandManager.swift"
       - "App/Model/BandRadio.swift"
@@ -36,20 +30,18 @@ jobs:
         run: swift test --package-path Core
       - name: Band page tests
         run: node --test watch/test/*.mjs
-      - name: Transport experiment
+      # The app's own code over a made-up link: how old the words on the glass are, for slow and quick links, busy Bands and lost frames.
+      - name: Ride over a slow link
         env:
-          RUNS: ${{ inputs.runs || '30' }}
+          LINK_BENCH: ${{ github.workspace }}/link.csv
         run: |
-          swift run --package-path Core LatencyBench --runs "$RUNS" \
-            --duration-ms 30000 --output latency-results.json > latency-results.stdout.json
-          python3 scripts/latency-report.py latency-results.json latency-results.csv | tee latency-summary.csv
+          swift test --package-path Core --filter LinkBench
+          python3 scripts/latency-report.py link.csv | tee link.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: band-latency-${{ github.sha }}
           path: |
-            latency-results.json
-            latency-results.stdout.json
-            latency-results.csv
-            latency-summary.csv
+            link.csv
+            link.txt
           retention-days: 30

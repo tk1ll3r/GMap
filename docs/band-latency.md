@@ -1,61 +1,56 @@
-# Nghiên cứu độ trễ iOS và Xiaomi Smart Band 10
+# Độ trễ từ iPhone tới Xiaomi Smart Band 10
 
-## Phạm vi đo
+## Đo cái gì
 
-Độ trễ chính được tính từ sự kiện vị trí hoặc cảnh báo được tạo trên iPhone đến khi Band chấp nhận bản tin và bắt đầu render hoặc rung. P95 là chỉ số xếp hạng chính, P50 là chỉ số phụ. Mỗi kết quả phải kèm firmware, phiên bản app, RSSI, MTU, commit và điều kiện radio.
+- Tuổi của chữ: từ lúc GPS báo vị trí tới lúc chữ của vị trí đó còn nằm trên vòng, lấy mẫu 20 lần mỗi giây. GPS báo mỗi giây một lần nên dù đường truyền tức thời thì trung vị cũng là 0,5 s và p95 là 0,95 s.
+- Mũi tên: từ lúc điện thoại đổi mũi tên tới lúc vòng hiện mũi tên đó. Một mũi tên không bao giờ tới được tính bằng cả khoảng thời gian đáng lẽ phải hiện.
+- So sánh bằng p95 và p99. Cùng một trung bình, đuôi dài vẫn là lúc người lái thấy sai.
 
-## Hiện trạng GNavi
+## Luật gửi (`RideLink`, `BandPipe`)
 
-- `BandPipe` trước đây có cửa sổ bốn frame, ACK khoảng 500 ms và tối đa bốn lần lặp.
-- Mặt chỉ dẫn trước đây bị giới hạn ở 900 ms.
-- Map pieces có thể chiếm toàn bộ slot đang bay.
-- FIFO trên iPhone không giữ lại bản vị trí mới nhất.
-- Sequence của RideWire chưa được Band page dùng để loại bản tin cũ.
+- Chữ đi theo phần khác nhau, nên không được mất phần nào. Mỗi lúc chỉ có một tin chữ trên đường. Tin sau đợi tin trước được xác nhận; nếu nó còn nằm trong điện thoại mà có vị trí mới thì bị rút lại và thay bằng tin mới, tính từ những gì trang trên vòng thật sự có.
+- Mỗi phần khác nhau ghi số của tin nó dựa vào (`b`). Trang trên vòng thấy thiếu thì gửi `WATCH_COMMAND` với `again`, điện thoại gửi lại đủ.
+- Vị trí trên bản đồ (`pos`): chỉ tin mới nhất đáng gửi.
+- Cảnh báo bỏ sau 3 s, vì rung muộn là rung cho chỗ rẽ đã qua. Mọi tin khác (bắt đầu, cài đặt, ảnh nào treo ở đâu, kết thúc) không có hạn.
+- Ảnh bản đồ cắt thành mảnh khoảng 1.500 byte, tối đa 2 mảnh trên đường. Chữ phải xếp sau các mảnh này nên không được nhiều hơn. Tối đa 2 ảnh mà vòng chưa báo đã lưu.
+- Chờ xác nhận 0,5 s cộng thời gian một đường truyền 3 KB/s cần cho số byte đang bay, rồi mới gửi lại; mỗi lần chờ hụt thì gấp đôi. Không có tiến triển nào trong 4 s thì coi như đứt.
+- Trang trên vòng chỉ xét số thứ tự. Đồng hồ vòng do app khác chỉnh và có thể lệch vài giây, nên giờ gửi `ts` chỉ dùng để đo: tuổi báo về là phần trễ nhiều hơn tin nhanh nhất của chuyến (cách của [Connected but Late](https://arxiv.org/abs/2611.30774)).
 
-## Thay đổi đã triển khai
+## Kết quả
 
-- `TransportPolicy` giữ cửa sổ, reserved slots, deadline và chế độ latest-value.
-- Hai slot được giữ cho control và position theo mặc định. Renderer chậm vẫn giữ reserve hai, còn feedback renderer nhanh có thể giảm reserve xuống một.
-- Packet có deadline, coalesce key, trace ID, queue timestamp và send timestamp.
-- Position dùng `coalesceKey = position`, ưu tiên cao và deadline ngắn.
-- Map pieces có deadline riêng và dùng các slot còn lại. Envelope của tile có thể bỏ metadata để giữ payload nhỏ, còn control và position giữ metadata để đo freshness.
-- RideWire v2 thêm version, session, sequence, source timestamp và expiry timestamp.
-- Band page kiểm tra expiry, session và sequence theo từng stream. Map tile có thể đến lệch thứ tự vì Gatherer đã xử lý duplicate theo tile và part.
-- `LatencyTrace` xuất NDJSON. Journal của app ghép trace vào file chia sẻ nhật ký.
-- Receipt của Band gửi queue sequence, số bản tin stale và tuổi bản tin về iPhone.
+`LinkBench` chạy đúng mã của app (`RideLink`, `BandSession`, `BandPipe`, cả đăng nhập và mã hoá) với một vòng giả và một đường truyền giả: 7 KB/s, trễ 30 ms mỗi chiều, vòng bận 0,1 / 0,6 / 0,9 s cho mỗi ảnh, mất 0 hoặc 2% gói, mỗi 2 s một ảnh mới, ba chuyến 120 s cho mỗi điều kiện.
 
-## Mã mẫu trong `gnavi-work/build`
+| | tuổi chữ p50 | p95 | p99 | mũi tên p50 | p95 | lâu nhất |
+|---|---|---|---|---|---|---|
+| bản 1.3 | 2,17 s | 5,78 s | 8,51 s | 1,62 s | 4,73 s | 7,36 s |
+| `8f90e68` | 2,25 s | 6,66 s | 9,79 s | 1,75 s | 7,66 s | 11,67 s |
+| luật mới | 0,96 s | 1,67 s | 1,97 s | 0,48 s | 1,55 s | 2,05 s |
 
-Mã mẫu đã decompile có các ý tưởng cần đối chiếu bằng benchmark gồm ACK tuần tự, giới hạn map in-flight, đo queue age, pacing theo byte mỗi mili giây, `partWindow`, capability negotiation và fallback giữa file với message pieces. Binary đã strip không đủ để xác định firmware, connection interval hoặc cùng điều kiện radio. Vì vậy benchmark cùng thiết bị là điều kiện để kết luận.
+Bản 1.3 chỉ gửi chữ khi không còn tin gấp nào trên đường, mà tin vị trí luôn vừa được gửi ngay trước chữ. `8f90e68` còn để vòng bỏ tin quá hạn: ở 3,5 KB/s mọi tin chữ đều tới trễ hơn hạn nên chữ đứng yên cả chuyến.
 
-## Tài liệu tham khảo ban đầu
+Trong 10.000 s giả lập có mất gói, có lúc đứng 3 s và vòng nuốt 0,5% số tin đã xác nhận, không mũi tên nào mất (`testNoArrowIsLost`).
+
+Đây là mô hình. Nó so được các luật gửi với nhau, còn con số thật phải đo trên vòng thật: nhật ký trong app có thời gian đi về của từng tin, `RASTER_RECEIPT` có thời gian vẽ và tuổi tin.
+
+## Chạy lại
+
+```sh
+LINK_BENCH=$PWD/link.csv swift test --package-path Core --filter LinkBench
+python3 scripts/latency-report.py link.csv
+```
+
+`LINK_BENCH_CUTS="1500,6,2,2;3000,3,1,3"` so các cách cắt ảnh: số ký tự mỗi mảnh, số mảnh mỗi ảnh, số mảnh trên đường, số ảnh vòng chưa báo.
+
+## Chưa biết
+
+Thông số công khai của Band 10: Bluetooth 5.4, màn hình AMOLED 212×520 ở 60 Hz, pin 233 mAh. Xiaomi chưa công bố chip, RAM và nhịp kết nối. iOS tự chọn nhịp kết nối; app chỉ thấy cỡ gói (`maximumWriteValueLength`), thời gian xác nhận và `canSendWriteWithoutResponse`.
+
+## Tài liệu gom từ trước, chưa dùng tới
 
 - BLE latency survey và thực nghiệm, DOI `10.1007/978-3-032-47006-5_4`.
 - Delay-sensitive BLE transmission, DOI `10.1109/access.2025.3601116`.
 - BLE reliability trong wearable, DOI `10.1109/ccnc65079.2026.11366362`.
 - Tối ưu lưu trữ và truyền dữ liệu wearable, DOI `10.1007/978-3-031-91481-2_14`.
 - Đồng bộ thời gian BLE ở tầng ứng dụng, DOI `10.1007/978-981-95-5021-0_44`.
-- Adaptive flow control cho BLE, DOI `10.1109/access.2026.3705713`.
+- Adaptive flow control cho BLE (CrediBLE), DOI `10.1109/access.2026.3705713`.
 - OTA test cho thiết bị đeo, DOI `10.1109/isceic63613.2024.10810244`.
-
-Gap còn lại là đánh giá end-to-end trên iOS CoreBluetooth với Xiaomi Vela quick app, kênh dùng chung với Mi Fitness, hàng đợi ảnh và renderer thực tế của Band 10.
-
-## Phần cứng cần xác nhận
-
-Thông số công khai gồm Bluetooth 5.4, màn hình AMOLED 212×520 ở 60 Hz, pin 233 mAh, cảm biến gia tốc, con quay, la bàn, nhịp tim, SpO₂ và ánh sáng môi trường. Xiaomi chưa công bố SoC, RAM, connection interval thực tế hoặc lịch renderer. Các giá trị này được ghi từ GATT discovery, `maximumWriteValueLength`, PacketLogger hoặc HCI log, trace ứng dụng và video quay đồng thời.
-
-## Chạy benchmark
-
-```sh
-swift run --package-path Core LatencyBench --runs 30 \
-  --duration-ms 30000 --output latency-results.json
-python3 scripts/latency-report.py latency-results.json latency-results.csv
-node --test watch/test/*.mjs
-```
-
-`LatencyBench` là mô hình deterministic để so sánh scheduler và kiểm tra hồi quy trong GitHub Actions. Nó không thay thế phép đo BLE trên Band thật. GitHub-hosted macOS không đảm bảo quyền truy cập Bluetooth vật lý, vì vậy thử nghiệm Band thật cần self-hosted Mac.
-`latency-report.py` giữ các dòng thô trong CSV và xếp hạng theo median P95 của các lần lặp, sau đó dùng P50 và stale ratio để phá hoà.
-
-## Tiêu chí chọn cấu hình
-
-Chỉ nhận cấu hình đạt tỷ lệ control và alert hợp lệ ít nhất 99,5%, giữ thứ tự chỉ dẫn, không rung do ảnh cũ và vẫn fallback được về JSON. Trong nhóm hợp lệ, chọn P95 thấp nhất, sau đó P50, stale ratio, retry, reconnect, byte truyền và ảnh hưởng pin.

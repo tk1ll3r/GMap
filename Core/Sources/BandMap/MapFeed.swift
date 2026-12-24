@@ -16,7 +16,7 @@ public struct MapFeed: Sendable {
     /// Pictures the page can hang up at once.
     static let slots = 12
     /// Pictures the page may still be storing when the next one is sent. A Band that has fallen behind must not get more and more.
-    static let window = 3
+    static let window = 2
     /// Seconds between two pictures that can wait: the Band moves the map in between.
     static let pause = 1.0
 

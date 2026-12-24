@@ -7,7 +7,7 @@ private func hex(_ s: String) -> Bytes {
 }
 
 /// The Band's side of the conversation, written separately from BandSession.
-private final class FakeBand {
+final class FakeBand {
     let key: Bytes
     var nonce = Bytes(repeating: 7, count: 16)
     var decoder = FrameDecoder()
@@ -146,7 +146,7 @@ private final class FakeBand {
 }
 
 /// A phone and a Band with a clock the test moves.
-private final class Pair {
+final class Pair {
     let band: FakeBand
     private(set) var events: [BandEvent] = []
     private(set) var session: BandSession!
@@ -397,19 +397,24 @@ final class BandTests: XCTestCase {
         pair.session.onRoom = { rooms += 1 }
         XCTAssertTrue(pair.session.hasRoom)
         pair.band.silent = true
-        for i in 0..<8 { pair.session.message(package, [UInt8(i)], urgent: false) }
+        for i in 0..<4 { pair.session.message(package, [UInt8(i)], urgent: false) }
         XCTAssertFalse(pair.session.hasRoom)
-        XCTAssertEqual(pair.session.urgentBacklog, 0)
-        pair.session.message(package, [99])
-        XCTAssertEqual(pair.session.urgentBacklog, 1)
+        pair.session.message(package, [98], coalesceKey: "words")
+        XCTAssertFalse(pair.session.isUnderway("words"))
+        pair.session.message(package, [99], coalesceKey: "words")
+        for i in 4..<8 { pair.session.message(package, [UInt8(i)], urgent: false) }
         XCTAssertEqual(rooms, 0)
         pair.band.silent = false
         pair.pass(3)
         XCTAssertEqual(pair.session.backlog, 0)
         XCTAssertGreaterThan(rooms, 0)
         let order = pair.band.commands.compactMap { $0.0 == 20 && $0.1 == 8 ? $0.2.message(22)?.message(9)?.data(2)?.first : nil }
-        // Two picture frames are in flight because two slots are reserved for directions.
-        XCTAssertEqual(order, [0, 1, 99, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(order, [0, 1, 2, 3, 99, 4, 5, 6, 7])
+        // Directions on their way do not keep a picture back.
+        pair.band.silent = true
+        pair.session.message(package, [1])
+        pair.session.message(package, [2])
+        XCTAssertTrue(pair.session.hasRoom)
     }
     func testRegistersAsAndroidThenAsPhone() {
         let p = ready()

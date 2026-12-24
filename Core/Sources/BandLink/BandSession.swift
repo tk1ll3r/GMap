@@ -97,7 +97,7 @@ public final class BandSession {
     private let candidates: [Bytes]
     private let newNonce: () -> Bytes
     private let clock: () -> Date
-    private var policy: TransportPolicy
+    private let policy: TransportPolicy
     public let trace: LatencyTrace?
     private var now: Date { clock() }
     /// True while the phone still has bytes waiting for the radio; the Band cannot have answered them.
@@ -141,24 +141,21 @@ public final class BandSession {
     /// Messages still on their way.
     public var backlog: Int { pipe.backlog + held.count }
     public var backlogBytes: Int { pipe.backlogBytes }
-    /// Current deadline for a position update after renderer feedback.
-    public var positionDeadline: TimeInterval { policy.positionDeadline }
-    /// The same without what can wait, such as map pictures.
-    public var urgentBacklog: Int { pipe.urgentBacklog + held.filter(\.urgent).count }
     /// Called when the Band has confirmed something and the link can carry more.
     public var onRoom: () -> Void = {}
-    public var hasRoom: Bool { isReady && !isHeld && upload == nil && backlog < 2 }
+    /// The link can take another piece of a picture.
+    public var hasRoom: Bool { isReady && !isHeld && upload == nil && pipe.patientBacklog < policy.pictures }
 
     /// `keys`: every pairing key that might fit. The Band's answer shows which one does.
     public init?(keys: [Bytes], nonce: (() -> Bytes)? = nil, clock: @escaping () -> Date = Date.init, write: @escaping (Data) -> Void,
                  event: @escaping (BandEvent) -> Void, log: @escaping (String) -> Void = { _ in },
-                 policy: TransportPolicy = .default, trace: LatencyTrace? = nil) {
+                 policy: TransportPolicy = TransportPolicy(), trace: LatencyTrace? = nil) {
         candidates = keys.filter { $0.count == 16 }
         guard !candidates.isEmpty else { return nil }
         self.clock = clock
         self.policy = policy
         self.trace = trace
-        self.pipe = BandPipe(policy: policy)
+        self.pipe = BandPipe(window: policy.window)
         self.write = write
         self.event = event
         self.log = log
@@ -212,7 +209,7 @@ public final class BandSession {
 
     private func command(_ type: Int, _ subtype: Int, urgent: Bool = false, traceID: String? = nil,
                          kind: String = "command", coalesceKey: String? = nil,
-                         deadline: TimeInterval? = nil, usesUrgentReserve: Bool = false,
+                         deadline: TimeInterval? = nil,
                          _ body: ((inout Proto) -> Void)? = nil) {
         let message = Proto.build {
             $0.int(1, type)
@@ -222,9 +219,7 @@ public final class BandSession {
         // Everything after the login is encrypted; the login itself cannot be.
         let packet = BandPipe.Packet(channel: .command, body: message, encrypted: type != 1, urgent: urgent,
                                      coalesceKey: coalesceKey,
-                                     expiresAt: deadline.map { now.addingTimeInterval($0) },
-                                     usesUrgentReserve: usesUrgentReserve,
-                                     traceID: traceID, kind: kind)
+                                     expiresAt: deadline.map { now.addingTimeInterval($0) }, traceID: traceID, kind: kind)
         if packet.encrypted, login != nil || isTaken || keys == nil { held.append(packet) } else { carry(pipe.add(packet, now)) }
     }
     private func carry(_ r: BandPipe.Result) {
@@ -236,16 +231,15 @@ public final class BandSession {
             // Sealed only now, so that a repeat after a new login uses the new key.
             let body = packet.encrypted ? keys?.seal(packet.body) ?? [] : packet.body
             send(Frame(kind: .data, sequence: sequence, payload: [packet.channel.rawValue, packet.encrypted ? 2 : 1] + body))
-            let repeated = packet.sentAt != packet.queuedAt && packet.sentAt != nil
+            let repeated = packet.sends > 1
             linkStats.sent(bytes: packet.body.count, at: now, queuedAt: packet.queuedAt)
             if repeated { linkStats.retried() }
             record(packet: packet, stage: repeated ? "retry" : "ble_write", sequence: sequence,
-                   bytes: packet.body.count, retry: repeated ? 1 : 0)
+                   bytes: packet.body.count, retry: packet.sends - 1)
         }
         for packet in r.arrived {
             let rtt = packet.sentAt.map { now.timeIntervalSince($0) }
-            linkStats.acknowledged(bytes: packet.body.count, rtt: rtt ?? 0, at: now,
-                                   sentAt: packet.sentAt, queuedAt: packet.queuedAt)
+            linkStats.acknowledged(bytes: packet.body.count, rtt: rtt ?? 0)
             record(packet: packet, stage: "ack", bytes: packet.body.count, rtt: rtt)
             if let part = packet.part, let parts = upload?.parts, parts > 0 {
                 upload?.movedAt = now
@@ -578,23 +572,24 @@ public final class BandSession {
         command(20, 4, urgent: true) { $0.message(22) { $0.message(6) { $0.message(1, app); $0.text(2, "") } } }
         return true
     }
-    /// `urgent` messages overtake map pictures that are still waiting.
-    @discardableResult
-    public func message(_ package: String, _ payload: Bytes, urgent: Bool = true,
-                        kind: String = "app", coalesceKey: String? = nil,
-                        deadline: TimeInterval? = nil) -> String? {
-        guard let app = reference(package) else { return nil }
+    /// `urgent` messages overtake map pictures that are still waiting. Of those with the same `coalesceKey` only the newest is sent.
+    /// `deadline`: seconds after which the message is no longer worth sending.
+    public func message(_ package: String, _ payload: Bytes, urgent: Bool = true, kind: String = "app", coalesceKey: String? = nil, deadline: TimeInterval? = nil) {
+        guard let app = reference(package) else { return }
         let traceID = makeTraceID()
-        let key = kind == "position" && !policy.coalescePosition ? nil : coalesceKey
-        command(20, 8, urgent: urgent, traceID: traceID, kind: kind,
-                coalesceKey: key,
-                deadline: deadline,
-                usesUrgentReserve: !urgent) {
+        if let coalesceKey { takeBack(coalesceKey) }
+        command(20, 8, urgent: urgent, traceID: traceID, kind: kind, coalesceKey: coalesceKey, deadline: deadline) {
             $0.message(22) { $0.message(9) { $0.message(1, app); $0.data(2, payload) } }
         }
-        record(traceID: traceID, kind: kind, stage: "app_enqueue", bytes: payload.count,
-               queueDepth: backlog)
-        return traceID
+        record(traceID: traceID, kind: kind, stage: "app_enqueue", bytes: payload.count, queueDepth: backlog)
+    }
+    /// A message with this key has left the phone, but the Band has not confirmed it yet.
+    public func isUnderway(_ coalesceKey: String) -> Bool { pipe.isUnderway(coalesceKey) }
+    /// True when a message with this key was still waiting. The Band will never get it.
+    @discardableResult public func takeBack(_ coalesceKey: String) -> Bool {
+        let before = held.count
+        held.removeAll { $0.coalesceKey == coalesceKey }
+        return pipe.takeBack(coalesceKey) || held.count < before
     }
     /// Forgets messages that have not left yet and can wait, for example an outdated map.
     public func dropWaiting() { pipe.dropWaiting { !$0.urgent && $0.channel == .command } }
@@ -604,17 +599,10 @@ public final class BandSession {
         command(20, 7, urgent: true) { $0.message(22) { $0.message(8) { $0.message(1, app); $0.int(2, here ? 1 : 2) } } }
     }
 
-    /// Feeds renderer measurements back into the transport trace without coupling BandLink to the UI.
+    /// What the page says about its drawing, for the trace.
     public func recordRenderer(draw: Int, total: Int, queueDepth: Int = 0,
                                watchSequence: Int? = nil, stale: Int = 0, sourceAge: Int = 0) {
         linkStats.renderer(draw: draw, total: total)
-        var adjusted = policy
-        // A slow renderer benefits from a second reserved slot. A fast renderer
-        // returns to the default map throughput on the next receipt.
-        adjusted.urgentReserve = draw >= 200 ? min(adjusted.window - 1, 2) : min(adjusted.urgentReserve, 1)
-        adjusted.positionDeadline = min(max((Double(max(draw, 80)) * 2.0) / 1000.0, 0.4), 1.2)
-        policy = adjusted
-        pipe.update(policy: adjusted)
         record(sequence: watchSequence, kind: "renderer", stage: "receipt", bytes: 0, queueDepth: queueDepth,
                detail: "draw=\(draw),total=\(total),stale=\(stale),age=\(sourceAge)")
     }

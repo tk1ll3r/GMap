@@ -61,7 +61,10 @@ public struct RideWire: Sendable {
     }
 
     private var number = 0
-    private var shown: [String: WireValue] = [:]
+    /// What the page shows, and the number of the update that told it so.
+    private var shown: [String: WireValue] = [:], told = 0
+    /// The same before the last update.
+    private var before: (shown: [String: WireValue], told: Int) = ([:], 0)
     private let sessionID: String
     private let clock: @Sendable () -> Date
     private let metadata: Bool
@@ -72,29 +75,33 @@ public struct RideWire: Sendable {
     }
 
     /// The page starts from nothing: the next update carries everything.
-    public mutating func forget() { shown = [:] }
+    public mutating func forget() { (shown, told) = ([:], 0) }
+    /// The last update never left the phone.
+    public mutating func undo() { (shown, told) = before }
 
-    public mutating func message(_ kind: Kind, _ payload: [String: WireValue] = [:], ttl: TimeInterval? = nil,
-                                 envelope: Bool? = nil) -> Bytes {
+    /// `s` names the ride: a page that has been open since the last one starts counting anew. `ts`: milliseconds on this phone's clock,
+    /// which need not be the Band's. `b`: the update that this one builds on, so that the page notices when it has missed one.
+    public mutating func message(_ kind: Kind, _ payload: [String: WireValue] = [:], envelope: Bool? = nil, on base: Int = 0) -> Bytes {
         number += 1
         var m: [String: Any] = ["t": kind.rawValue, "n": number]
         if envelope ?? metadata {
             m["v"] = 2
             m["s"] = sessionID
             m["ts"] = Int(clock().timeIntervalSince1970 * 1000)
-            if let ttl { m["e"] = Int(clock().timeIntervalSince1970 * 1000 + max(ttl, 0) * 1000) }
         }
+        if base > 0 { m["b"] = base }
         if !payload.isEmpty { m["p"] = payload.mapValues(\.plain) }
         return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys, .withoutEscapingSlashes])).map(Bytes.init) ?? []
     }
 
     /// Only what differs from the last update; nil when nothing does.
-    public mutating func update(_ face: [String: WireValue], ttl: TimeInterval? = nil,
-                                envelope: Bool? = nil) -> Bytes? {
+    public mutating func update(_ face: [String: WireValue]) -> Bytes? {
         let news = face.filter { shown[$0.key] != $0.value }
         guard !news.isEmpty else { return nil }
+        before = (shown, told)
         shown.merge(news) { $1 }
-        return message(.update, news, ttl: ttl, envelope: envelope)
+        defer { told = number }
+        return message(.update, news, on: told)
     }
 
     public static func read(_ bytes: Bytes) -> Word? {

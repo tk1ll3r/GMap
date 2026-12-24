@@ -1,32 +1,14 @@
 import Foundation
 
-/// How messages compete for the small application channel on the Band.
-///
-/// The defaults leave two link slots available for a control or alert message while
-/// map pictures are being uploaded. Values are deliberately conservative because
-/// the actual connection interval is chosen by iOS and the Band.
+/// How messages compete for the narrow link to the Band.
 public struct TransportPolicy: Codable, Equatable, Sendable {
-    public var window: Int
-    public var urgentReserve: Int
-    public var controlDeadline: TimeInterval
-    public var positionDeadline: TimeInterval
-    public var mapDeadline: TimeInterval
-    public var coalescePosition: Bool
-
-    public init(window: Int = 4, urgentReserve: Int = 2,
-                controlDeadline: TimeInterval = 1.0,
-                positionDeadline: TimeInterval = 0.9,
-                mapDeadline: TimeInterval = 4.0,
-                coalescePosition: Bool = true) {
-        self.window = max(window, 1)
-        self.urgentReserve = min(max(urgentReserve, 0), self.window - 1)
-        self.controlDeadline = max(controlDeadline, 0.05)
-        self.positionDeadline = max(positionDeadline, 0.05)
-        self.mapDeadline = max(mapDeadline, 0.1)
-        self.coalescePosition = coalescePosition
-    }
-
-    public static let `default` = Self()
+    /// Frames that may wait for their confirmation at the same time.
+    public var window = 4
+    /// Pieces of map pictures among them. The words of the ride have to wait behind these.
+    public var pictures = 2
+    /// Seconds after which a buzz would be for a turn already taken.
+    public var alertDeadline = 3.0
+    public init() {}
 }
 
 /// Running link measurements exposed to the app and written into latency traces.
@@ -53,19 +35,12 @@ public struct LinkStats: Codable, Equatable, Sendable {
         }
     }
 
-    mutating func acknowledged(bytes: Int, rtt: TimeInterval, at: Date, sentAt: Date?, queuedAt: Date?) {
+    mutating func acknowledged(bytes: Int, rtt: TimeInterval) {
         samples += 1
         bytesAcknowledged += bytes
         let rttMs = max(0, rtt * 1000)
         rttMilliseconds = Self.ewma(rttMilliseconds, rttMs, samples == 1 ? 1 : 0.2)
-        if let sentAt {
-            let elapsed = max(0.001, at.timeIntervalSince(sentAt))
-            throughputBytesPerSecond = Self.ewma(throughputBytesPerSecond, Double(bytes) / elapsed, samples == 1 ? 1 : 0.2)
-        }
-        if let queuedAt {
-            let age = max(0, at.timeIntervalSince(queuedAt) * 1000)
-            queueAgeMilliseconds = Self.ewma(queueAgeMilliseconds, age, samples == 1 ? 1 : 0.2)
-        }
+        throughputBytesPerSecond = Self.ewma(throughputBytesPerSecond, Double(bytes) / max(0.001, rtt), samples == 1 ? 1 : 0.2)
     }
 
     mutating func retried() { retries += 1 }
@@ -116,6 +91,8 @@ public struct TraceEvent: Codable, Equatable, Sendable {
 /// Thread-safe in-memory trace collector. The app can export `ndjson` to a file or a
 /// GitHub Actions artifact without changing the transport implementation.
 public final class LatencyTrace: @unchecked Sendable {
+    /// A ride makes some twenty events a second: older ones than these are dropped.
+    static let limit = 5000
     private let lock = NSLock()
     private var values: [TraceEvent] = []
     public let sessionID: String
@@ -136,13 +113,15 @@ public final class LatencyTrace: @unchecked Sendable {
                                retry: retry, detail: detail)
         lock.lock()
         values.append(event)
+        // Not one by one: each cut moves all the others.
+        if values.count >= Self.limit * 5 / 4 { values.removeFirst(values.count - Self.limit) }
         lock.unlock()
         return event
     }
 
     public var events: [TraceEvent] {
         lock.lock(); defer { lock.unlock() }
-        return values
+        return values.suffix(Self.limit)
     }
 
     public var ndjson: Data {

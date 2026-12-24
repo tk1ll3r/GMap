@@ -53,35 +53,43 @@ export function open(raw) {
     if (Number.isFinite(m.n)) Object.defineProperty(out, 'sequence', { value: m.n })
     if (typeof m.s === 'string') Object.defineProperty(out, 'session', { value: m.s })
     if (Number.isFinite(m.ts)) Object.defineProperty(out, 'timestamp', { value: m.ts })
-    if (Number.isFinite(m.e)) Object.defineProperty(out, 'expires', { value: m.e })
+    if (Number.isFinite(m.b)) Object.defineProperty(out, 'base', { value: m.b })
     return out
   } catch (e) {
     return null
   }
 }
 
-// Accepts one phone envelope and rejects duplicates, old sequence numbers and
-// messages whose deadline passed while they were waiting behind a map tile.
+// Accepts one phone envelope and rejects duplicates and old sequence numbers. The clocks of the phone and the Band need not agree, so a
+// time stamp never decides. `state.delay`: how long this message has been under way, more than the quickest one of the ride.
+// `state.missed`: the update builds on one that never came.
 // `state` is intentionally plain so the page and Node benchmark share the same rule.
 export function accept(message, state, now = Date.now()) {
-  if (message.expires && now >= message.expires) return false
   if (!message.session) return true
   if (message.session !== state.session) {
     state.session = message.session
     state.sequence = 0
     state.sequences = {}
+    state.missed = false
+    state.quickest = undefined
   }
   // Map pieces are independently addressed and may legitimately overtake a
   // position update. The tile gatherer already ignores duplicate pieces. All
   // other streams keep only their latest sequence.
   const tile = message.type === 'MAP_TILE' && message.body && message.body.k === 'tile'
   const stream = tile ? null : message.type
-  if (stream && message.sequence !== undefined && message.sequence <= (state.sequences[stream] || 0)) return false
+  const last = state.sequences[stream] || 0
+  if (stream && message.sequence !== undefined && message.sequence <= last) return false
+  if (message.base && message.base !== last) state.missed = true
   if (message.sequence !== undefined) {
     state.sequence = Math.max(state.sequence, message.sequence)
     if (stream) state.sequences[stream] = message.sequence
   }
-  state.source = message.timestamp || state.source || 0
+  if (message.timestamp) {
+    const trip = now - message.timestamp
+    if (state.quickest === undefined || trip < state.quickest) state.quickest = trip
+    state.delay = trip - state.quickest
+  }
   return true
 }
 

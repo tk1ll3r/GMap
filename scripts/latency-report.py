@@ -1,45 +1,28 @@
 #!/usr/bin/env python3
-"""Turn LatencyBench JSON into a flat CSV and print the best P95 per condition."""
+"""Sums up what LinkBench has written: latency-report.py link.csv [another.csv …]
+
+One line for each way of sending, link and load, averaged over how busy the Band is and how many frames get lost.
+"""
 import csv
-import json
-import pathlib
 import statistics
 import sys
 
 
 def main() -> int:
-    if len(sys.argv) not in (2, 3):
-        print(f"usage: {sys.argv[0]} results.json [results.csv]", file=sys.stderr)
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
         return 2
-    source = pathlib.Path(sys.argv[1])
-    report = json.loads(source.read_text())
-    rows = report.get("results", [])
-    target = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else source.with_suffix(".csv")
-    fields = [
-        "variant", "rttMilliseconds", "updateHz", "mapIntervalMilliseconds",
-        "p50Milliseconds", "p95Milliseconds", "samples", "stalePositions", "deliveredMaps",
-    ]
-    with target.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows({field: row.get(field) for field in fields} for row in rows)
-
     groups = {}
-    for row in rows:
-        key = (row["updateHz"], row["rttMilliseconds"], row["mapIntervalMilliseconds"])
-        groups.setdefault(key, {}).setdefault(row["variant"], []).append(row)
-    print("updateHz,rttMs,mapMs,bestVariant,bestP95MedianMs,bestP50MedianMs")
-    for key, variants in sorted(groups.items()):
-        summary = []
-        for variant, values in variants.items():
-            summary.append((
-                variant,
-                statistics.median(row["p95Milliseconds"] for row in values),
-                statistics.median(row["p50Milliseconds"] for row in values),
-                statistics.median(row["stalePositions"] for row in values),
-            ))
-        best = min(summary, key=lambda row: (row[1], row[2], row[3]))
-        print(*key, best[0], best[1], best[2], sep=",")
+    for name in sys.argv[1:]:
+        with open(name, newline="") as stream:
+            for row in csv.DictReader(stream):
+                groups.setdefault((row["name"], int(row["bytes/s"]), float(row["picture every"])), []).append(row)
+    print("Seconds. age: since the GPS fix the words on the glass belong to. arrow: from a new arrow on the phone to the same on the glass.")
+    columns = ["age p50", "age p95", "age p99", "arrow p50", "arrow p95", "pictures/min", "repeats/min"]
+    print(f"{'':20}{'B/s':>6} {'every':>5} " + " ".join(f"{c:>12}" for c in columns) + f"{'arrow max':>12}")
+    for (name, rate, every), rows in groups.items():
+        means = " ".join(f"{statistics.mean(float(r[c]) for r in rows):12.2f}" for c in columns)
+        print(f"{name:20}{rate:6} {every:5.1f} {means}{max(float(r['arrow max']) for r in rows):12.2f}")
     return 0
 
 

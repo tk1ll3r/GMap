@@ -5,25 +5,13 @@ import XCTest
 final class TransportTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func packet(_ value: UInt8, urgent: Bool = false, key: String? = nil,
-                        expiresAt: Date? = nil, reserve: Bool = true) -> BandPipe.Packet {
-        BandPipe.Packet(channel: .command, body: [value], urgent: urgent,
-                        coalesceKey: key, expiresAt: expiresAt,
-                        usesUrgentReserve: reserve, kind: urgent ? "control" : "position")
-    }
-
-    func testReservedSlotLetsUrgentMessagePassMapPictures() {
-        var pipe = BandPipe(policy: TransportPolicy(window: 4, urgentReserve: 1))
-        var order: [UInt8] = []
-        for i in 0..<4 { order += pipe.add(packet(UInt8(i)), t0).send.map { $0.packet.body[0] } }
-        XCTAssertEqual(order, [0, 1, 2])
-        let urgent = pipe.add(packet(99, urgent: true), t0).send.map { $0.packet.body[0] }
-        XCTAssertEqual(urgent, [99])
+    private func packet(_ value: UInt8, urgent: Bool = false, key: String? = nil, expiresAt: Date? = nil) -> BandPipe.Packet {
+        BandPipe.Packet(channel: .command, body: [value], urgent: urgent, coalesceKey: key, expiresAt: expiresAt)
     }
 
     func testLatestValueReplacesQueuedPosition() {
-        var pipe = BandPipe(policy: TransportPolicy(window: 1, urgentReserve: 0))
-        _ = pipe.add(packet(1, urgent: true, reserve: false), t0)
+        var pipe = BandPipe(window: 1)
+        _ = pipe.add(packet(1, urgent: true), t0)
         _ = pipe.add(packet(3, key: "position"), t0)
         _ = pipe.add(packet(4, key: "position"), t0)
         XCTAssertEqual(pipe.backlog, 2)
@@ -31,15 +19,30 @@ final class TransportTests: XCTestCase {
         let result = pipe.confirmed(0, t0)
         XCTAssertEqual(result.arrived.map { $0.body[0] }, [1])
         XCTAssertEqual(result.send.map { $0.packet.body[0] }, [4])
+        // What has been sent can be neither replaced nor taken back.
+        XCTAssertTrue(pipe.isUnderway("position"))
+        XCTAssertFalse(pipe.takeBack("position"))
+        _ = pipe.add(packet(5, key: "position"), t0)
+        XCTAssertTrue(pipe.takeBack("position"))
+        XCTAssertEqual(pipe.backlog, 1)
     }
 
     func testExpiredQueuedPacketsAreDropped() {
-        var pipe = BandPipe(policy: TransportPolicy(window: 2, urgentReserve: 1))
-        _ = pipe.add(packet(1, expiresAt: t0.addingTimeInterval(1)), t0)
-        _ = pipe.add(packet(2, expiresAt: t0.addingTimeInterval(1)), t0)
-        _ = pipe.add(packet(3, expiresAt: t0.addingTimeInterval(1)), t0)
-        let result = pipe.tick(t0.addingTimeInterval(2), radioBusy: true)
+        var pipe = BandPipe(window: 1)
+        for i in 1...3 { _ = pipe.add(packet(UInt8(i), expiresAt: t0 + 1), t0) }
+        let result = pipe.tick(t0 + 2, radioBusy: true)
         XCTAssertEqual(result?.dropped.map { $0.body[0] }, [2, 3])
+        XCTAssertEqual(pipe.backlog, 1, "the first is on the air")
+    }
+
+    /// The time an answer takes counts from the first try.
+    func testARepeatKeepsItsFirstTime() {
+        var pipe = BandPipe()
+        _ = pipe.add(packet(1), t0)
+        _ = pipe.tick(t0 + 0.3, radioBusy: true)
+        let again = pipe.tick(t0 + 1, radioBusy: false)
+        XCTAssertEqual(again?.send.map(\.packet.sends), [2])
+        XCTAssertEqual(pipe.confirmed(0, t0 + 1.2).arrived.map(\.sentAt), [t0])
     }
 
     func testTraceExportsNdjson() throws {
@@ -52,24 +55,38 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(object["bytes"] as? Int, 12)
     }
 
-    func testRendererFeedbackAdjustsPositionDeadline() throws {
-        let session = try XCTUnwrap(BandSession(keys: [Array(repeating: 7, count: 16)], write: { _ in }, event: { _ in }))
-        XCTAssertEqual(session.positionDeadline, 0.9, accuracy: 0.001)
-        session.recordRenderer(draw: 40, total: 80)
-        XCTAssertEqual(session.positionDeadline, 0.4, accuracy: 0.001)
-        session.recordRenderer(draw: 300, total: 500)
-        XCTAssertEqual(session.positionDeadline, 0.6, accuracy: 0.001)
+    func testTheTraceDoesNotGrowForEver() {
+        let trace = LatencyTrace(sessionID: "s")
+        for i in 0..<20_000 { trace.record(traceID: "", sequence: i, kind: "position", stage: "ack") }
+        XCTAssertEqual(trace.events.count, 5000)
+        XCTAssertEqual(trace.events.first?.sequence, 15_000)
+        XCTAssertEqual(trace.events.last?.sequence, 19_999)
     }
 
-    func testRideEnvelopeCarriesSessionTimeAndExpiry() throws {
+    func testRideEnvelopeCarriesSessionAndTime() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var wire = RideWire(sessionID: "ride", clock: { now }, metadata: true)
-        let bytes = wire.message(.alert, ["text": "turn"], ttl: 0.9)
+        let bytes = wire.message(.alert, ["text": "turn"])
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any])
         XCTAssertEqual(object["v"] as? Int, 2)
         XCTAssertEqual(object["s"] as? String, "ride")
         XCTAssertEqual(object["n"] as? Int, 1)
         XCTAssertEqual(object["ts"] as? Int, 1_800_000_000_000)
-        XCTAssertEqual(object["e"] as? Int, 1_800_000_000_900)
+    }
+
+    /// An update names the one it builds on; one that is complete, or was never sent, is not built on.
+    func testAnUpdateNamesTheOneBefore() throws {
+        var wire = RideWire()
+        func base(_ bytes: Bytes?) throws -> Int? {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(bytes))) as? [String: Any])["b"] as? Int
+        }
+        XCTAssertNil(try base(wire.update(["kph": 1])))
+        _ = wire.message(.ping)
+        XCTAssertEqual(try base(wire.update(["kph": 2])), 1)
+        XCTAssertEqual(try base(wire.update(["kph": 3])), 3)
+        wire.undo()
+        XCTAssertEqual(try base(wire.update(["kph": 4])), 3)
+        wire.forget()
+        XCTAssertNil(try base(wire.update(["kph": 4])))
     }
 }
