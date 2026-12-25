@@ -15,7 +15,7 @@ struct GoogleMapsGuide: View {
                     VStack(alignment: .leading, spacing: 16) {
                         step(1, Text("Mở địa điểm trong Google Maps."))
                         step(2, Text("Bấm Chia sẻ \(Image(systemName: "square.and.arrow.up"))."))
-                        step(3, Text("Chọn GNavi trong hàng ứng dụng. Nếu chưa thấy, kéo hàng đó sang trái, bấm Thêm rồi bật GNavi."))
+                        step(3, Text("Chọn GNavi trong hàng ứng dụng. Nếu chưa thấy, kéo hàng đó sang trái, bấm Thêm rồi chọn GNavi."))
                     }
                     .card()
                 }

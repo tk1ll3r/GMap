@@ -13,6 +13,7 @@ struct SearchView: View {
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var height
     @State private var text = ""
     @State private var results: [SavedPlace] = []
     /// What the app knows by itself about a house number: there at once, and without a network.
@@ -30,6 +31,8 @@ struct SearchView: View {
             List {
                 if SharedLink.read(text) != nil {
                     Button { openLink() } label: { Label("Mở địa điểm này", systemImage: "mappin") }
+                    if searching { HStack { ProgressView(); Text("Đang tìm…") } }
+                    if let problem { Text(problem).foregroundStyle(.secondary) }
                 } else if text.isEmpty {
                     if purpose?.here == true {
                         Button { purpose?.done(nil); dismiss() } label: { PlaceRow(symbol: "location.fill", colour: .blue, name: "Vị trí của tôi", note: "") }
@@ -37,7 +40,6 @@ struct SearchView: View {
                     ForEach(Library.Spot.allCases, id: \.self) { spotRow($0) }
                     nearby(.fuel, "Trạm xăng gần đây", "fuelpump.fill", .orange)
                     nearby(.charging, "Trạm sạc gần đây", "bolt.car.fill", .green)
-                    guide
                     section("Đã lưu", model.library.favourites, "star.fill", .yellow)
                     section("Gần đây", model.library.recents, "clock.fill", .gray)
                     if !model.library.recents.isEmpty { Button("Xoá lịch sử", role: .destructive) { model.library.clearRecents() } }
@@ -47,7 +49,6 @@ struct SearchView: View {
                     if searching { HStack { ProgressView(); Text("Đang tìm…") } }
                     if let problem { Text(problem).foregroundStyle(.secondary) }
                     ForEach(results) { row($0, "mappin", .red) }
-                    if !searching { guide }
                 }
             }
             .listStyle(.plain)
@@ -62,36 +63,40 @@ struct SearchView: View {
                 .padding(.horizontal, 14).frame(minHeight: 50).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
+            .safeAreaInset(edge: .bottom) { guide }
             .navigationTitle(purpose?.title ?? "Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
             .sheet(item: $setting) { SpotPicker(spot: $0) }
-            .sheet(isPresented: $guiding) { GoogleMapsGuide(words: address ?? text) }
+            .sheet(isPresented: $guiding) { GoogleMapsGuide(words: shared?.full ?? text) }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
             .onAppear {
                 // A shared link that only has a name lands here with its words filled in.
-                if model.searchFor != nil { takeShared() } else { focused = true }
+                if let words = model.searchFor { take(words) } else { focused = true }
             }
             // It may also come while this page is open.
-            .onChange(of: model.searchFor) { if $0 != nil { takeShared() } }
+            .onChange(of: model.searchFor) { if let words = $0 { take(words) } }
             .onChange(of: text) { if $0 != shared?.words { shared = nil } }
             // Restarts on every keystroke, so only a pause in typing sends a request.
             .task(id: text) { await search() }
         }
     }
 
-    /// The whole line of a shared link, while only the best words of it stand in the field.
-    private var address: String? { shared.flatMap { $0.full.isEmpty ? nil : $0.full } }
-    private func takeShared() {
-        shared = model.searchFor
-        text = shared?.words ?? ""
+    /// The link is of no more use, so its words are looked for.
+    private func take(_ words: AppModel.SharedWords) {
+        shared = words
+        text = words.words
         model.searchFor = nil
         guiding = false
     }
-    /// Google knows shops and houses that OpenStreetMap does not. What is shared from there opens on the map, so not while a stop is being chosen.
+    /// Google knows shops and houses that OpenStreetMap does not. Always in sight above the keyboard, except where that leaves no room for the list.
+    /// What is shared from there opens on the map, so not while a stop is being chosen.
     @ViewBuilder private var guide: some View {
-        if purpose == nil {
+        if purpose == nil, height != .compact || !focused {
             Button { guiding = true } label: {
-                PlaceRow(symbol: "square.and.arrow.up", colour: .indigo, name: "Tìm bằng Google Maps", note: "Không thấy nơi cần đến? Tìm bên đó rồi chia sẻ sang GNavi")
+                Label("Tìm bằng Google Maps", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 18).frame(minHeight: 44).contentShape(Capsule()).glass(in: Capsule())
             }
+            .buttonStyle(Pressable())
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
     }
 
@@ -99,7 +104,7 @@ struct SearchView: View {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = nil
         guard query.count >= 2, SharedLink.read(query) == nil else { results = []; doors = []; searching = false; return }
-        let known = await model.doors(address ?? query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
+        let known = await model.doors(shared?.full ?? query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
         guard !Task.isCancelled else { return }
         doors = known
         do {
@@ -134,10 +139,17 @@ struct SearchView: View {
     }
     private func openLink() {
         guard let purpose else { model.open(text: text); return dismiss() }
+        problem = nil
+        searching = true
         Task {
+            defer { searching = false }
             do {
-                purpose.done(try await model.place(from: text))
-                dismiss()
+                switch try await model.target(of: text) {
+                case .place(let place):
+                    purpose.done(place)
+                    dismiss()
+                case .words(let words): take(words)
+                }
             } catch { problem = error.localizedDescription }
         }
     }

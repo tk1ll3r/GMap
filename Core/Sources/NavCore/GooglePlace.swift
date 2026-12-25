@@ -37,7 +37,7 @@ public enum GooglePlace {
     public static func search(for text: String) -> String {
         let name = split(text).name
         let folded = HouseAddress.fold(text)
-        let city = [("ho chi minh", "Hồ Chí Minh"), ("ha noi", "Hà Nội"), ("hanoi", "Hà Nội"), ("da nang", "Đà Nẵng"), ("hai phong", "Hải Phòng"), ("can tho", "Cần Thơ")]
+        let city = [("ho chi minh", "Hồ Chí Minh"), ("hcm", "Hồ Chí Minh"), ("ha noi", "Hà Nội"), ("hanoi", "Hà Nội"), ("da nang", "Đà Nẵng"), ("hai phong", "Hải Phòng"), ("can tho", "Cần Thơ")]
             .first { folded.contains($0.0) }?.1
         // Elsewhere the last part without its postcode is the province.
         let parts = text.split(separator: ",").dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }

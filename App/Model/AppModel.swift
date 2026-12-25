@@ -218,12 +218,20 @@ final class AppModel: ObservableObject {
         /// For the search field.
         let words: String
         /// With ward and district, which tell streets of the same name apart.
-        var full = ""
-        /// The link has no place, and Google did not tell either.
-        var isFromLink = false
+        let full: String
+        /// There was a link, but nobody could say which place it means.
+        let isFromLink: Bool
     }
     private enum Found { case place(SavedPlace), point(Coord, String?), words(SharedWords) }
     private func read(_ text: String) async throws -> Found {
+        do { return try await follow(text) } catch ServiceError.deadLink {
+            // Words without a link, an address from a message say, or beside one that leads nowhere.
+            let words = SharedLink.words(in: text)
+            guard !words.isEmpty else { throw ServiceError.deadLink }
+            return .words(SharedWords(words: GooglePlace.search(for: words), full: words, isFromLink: text.contains("://")))
+        }
+    }
+    private func follow(_ text: String) async throws -> Found {
         var text = text
         var found = SharedLink.read(text)
         if case .short(let link)? = found {
@@ -246,21 +254,18 @@ final class AppModel: ObservableObject {
             if !code.isFull, !code.locality.isEmpty { near = try await Services.search(code.locality, near: near).first?.place.coord ?? near }
             guard let c = code.coordinate(near: near) else { throw ServiceError.deadLink }
             return .point(c, nil)
-        // Shared words without a link: an address from a message, say.
-        case nil where !text.contains("://") && !text.isEmpty: return .words(SharedWords(words: String(text.prefix(120))))
         default: throw ServiceError.deadLink
         }
     }
-    /// The place behind a link, for a stop or a start.
-    func place(from text: String) async throws -> SavedPlace {
+    /// What a link leads to, for a stop or a start: a place, or words to look for when the link does not tell.
+    enum Target { case place(SavedPlace), words(SharedWords) }
+    func target(of text: String) async throws -> Target {
         switch try await read(text) {
-        case .place(let place): return place
+        case .place(let place): return .place(place)
         case .point(let c, let name):
             let known = await Services.name(of: c)
-            return SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c)
-        case .words(let shared):
-            guard let first = try await Services.search(shared.words, near: fix?.coord).first?.place else { throw ServiceError.deadLink }
-            return first
+            return .place(SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c))
+        case .words(let words): return .words(words)
         }
     }
     /// A point from the map or a link: shown at once, named when the answer arrives.

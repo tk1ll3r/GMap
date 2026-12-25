@@ -57,18 +57,19 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil)
     }
 
-    /// Google Maps shares "name, address, link" as text, Apple Maps a link; take both when both are there.
+    /// A link, words, or both, in one piece or in several: everything is handed over, because the words help when the link does not tell the place.
     private func sharedText() async -> String {
         var parts: [String] = []
         for case let item as NSExtensionItem in extensionContext?.inputItems ?? [] {
             for provider in item.attachments ?? [] {
                 for type in [UTType.url, .plainText] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
                     let found = try? await provider.loadItem(forTypeIdentifier: type.identifier)
-                    if let url = found as? URL { parts.append(url.absoluteString) } else if let text = found as? String { parts.append(text) }
+                    guard let text = (found as? URL)?.absoluteString ?? found as? String ?? (found as? Data).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
+                    parts.append(text)
                     break
                 }
             }
-            if parts.isEmpty, let text = item.attributedContentText?.string { parts.append(text) }
+            if let text = item.attributedContentText?.string, !parts.contains(where: { $0.contains(text) }) { parts.append(text) }
         }
         return String(parts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
     }

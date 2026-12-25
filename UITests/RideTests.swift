@@ -567,9 +567,13 @@ final class RideTests: XCTestCase {
         tap(app.buttons["Đóng"], "close the routes")
         tap(app.buttons["Đóng"], "close the place")
 
-        // How it is done, from the search.
+        // How it is done, from the search. The button has to be in sight above the keyboard and the results.
         tap(search, "search bar")
-        tap(line("Tìm bằng Google Maps"), "guide")
+        let guide = app.buttons["Tìm bằng Google Maps"]
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { app.textFields.firstMatch.tap() }
+        XCTAssertTrue(guide.waitForExistence(timeout: 5) && guide.isHittable, "the way to Google Maps is out of sight")
+        shot("52a tìm kiếm, có bàn phím", after: 1)
+        tap(guide, "guide")
         shot("52 hướng dẫn chia sẻ", after: 1)
         XCTAssertTrue(app.buttons["Mở Google Maps"].isHittable, "the button is out of sight")
         // The place comes while both sheets are open, and has to be seen all the same.
@@ -584,6 +588,37 @@ final class RideTests: XCTestCase {
         XCTAssertTrue(text("Liên kết không cho biết").waitForExistence(timeout: 20), "the search does not say why")
         XCTAssertTrue(line("Bánh Mì Hu").waitForExistence(timeout: 20), "nothing found for the words of the link")
         shot("54 liên kết không có vị trí", after: 1)
+        // Without Google's app its website opens, with what was looked for.
+        tap(app.buttons["Tìm bằng Google Maps"], "guide")
+        tap(app.buttons["Tìm trên Google Maps"], "open Google Maps")
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 20), "the website does not open")
+        shot("55 trang Google Maps", after: 8)
+    }
+    private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+
+    /// The share button of another app. Any page will do whose address holds a place.
+    func testTheShareButton() {
+        launch()
+        safari.launch()
+        safari.open(URL(string: "https://example.com/?q=10.7725,106.698")!)
+        // Newer versions keep the button in a menu.
+        let button = safari.buttons["Share"].firstMatch
+        if !button.waitForExistence(timeout: 15) {
+            tap(safari.buttons.matching(NSPredicate(format: "label IN {'More', 'Page Menu', 'Menu'} OR identifier CONTAINS[c] 'more'")).firstMatch, "Safari's menu")
+        }
+        tap(button, "Safari's share button")
+        shot("56 bảng chia sẻ", after: 3)
+        let gnavi = safari.cells.matching(NSPredicate(format: "label == 'GNavi'")).firstMatch
+        if !gnavi.waitForExistence(timeout: 10) {
+            let tree = XCTAttachment(string: safari.debugDescription)
+            tree.name = "cây giao diện Safari"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        tap(gnavi, "GNavi in the row of apps")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "GNavi does not open")
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 20), "the shared place is missing")
+        shot("57 sau khi bấm chia sẻ", after: 3)
     }
     private func share(_ link: String) {
         var url = URLComponents(string: "duongdi://share")!

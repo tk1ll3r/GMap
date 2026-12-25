@@ -17,6 +17,7 @@ final class LinkTests: XCTestCase {
         XCTAssertEqual(SharedLink.read("Chợ Bến Thành\nhttps://maps.app.goo.gl/AbC123?g_st=ic"),
                        .short(URL(string: "https://maps.app.goo.gl/AbC123?g_st=ic")!))
         XCTAssertEqual(SharedLink.read("https://goo.gl/maps/xyz"), .short(URL(string: "https://goo.gl/maps/xyz")!))
+        XCTAssertEqual(SharedLink.read("Quán ở đây (https://maps.app.goo.gl/AbC123)."), .short(URL(string: "https://maps.app.goo.gl/AbC123")!))
         // What a short link from the iPhone app turns into: a name and a number, no coordinates.
         let phone = "https://maps.google.com/?q=Ch%E1%BB%A3+B%E1%BA%BFn+Th%C3%A0nh,+Qu%E1%BA%ADn+1&ftid=0x31752f:0x5e26be111bfd42e3&entry=gps"
         XCTAssertEqual(SharedLink.read(phone), .google(0x5e26be111bfd42e3, name: "Chợ Bến Thành, Quận 1"))
@@ -34,6 +35,15 @@ final class LinkTests: XCTestCase {
         // The pin is there: nobody has to be asked.
         XCTAssertEqual(SharedLink.read("https://www.google.com/maps/place/X1/@10.7,106.6,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d10.7725!4d106.698"),
                        .point(Coord(10.7725, 106.698), name: "X1"))
+        XCTAssertEqual(SharedLink.read("https://maps.google.com/maps?q=Lao+Chai&ll=22.3,103.8&cid=12"), .google(12, name: "Lao Chai"), "ll is the view")
+        // Exact coordinates beside the number.
+        XCTAssertEqual(SharedLink.read("https://maps.google.com/?q=10.7725,106.698&ftid=0x1:0x2"), .point(Coord(10.7725, 106.698), name: nil))
+        // As websites link to a place: the same number in other letters.
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/search/?api=1&query=Ho%C3%A0n+Ki%E1%BA%BFm&query_place_id=ChIJlclXM5WrNTERDqL5tGu_ugE"),
+                       .google(0x1babf6bb4f9a20e, name: "Hoàn Kiếm"))
+        // What was looked at before the place itself.
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/place/X1/@10.7,106.6,14z/data=!4m18!1m12!4m11!1m6!1m2!1s0x3:0x4!2m2!1d106.75!2d10.9!3m5!1s0x1:0x2"),
+                       .google(2, name: "X1"))
         XCTAssertNil(SharedLink.read("https://example.com/?ftid=0x1:0x2"), "not Google")
         XCTAssertNil(SharedLink.read("https://notgoogle.com/?ftid=0x1:0x2"), "not Google")
     }
@@ -44,6 +54,12 @@ final class LinkTests: XCTestCase {
         XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir/10.7798,106.699/Nh%C3%A0+h%C3%A1t/@10.77,106.6,13z/data=!4m10!4m9!1m1!4e1!1m5!1m1!1s0x1:0x2!2m2!1d106.7031715!2d10.7766128!3e0?entry=tts"),
                        .point(Coord(10.7766128, 106.7031715), name: "Nhà hát"))
         XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir//Nh%C3%A0+h%C3%A1t"), .name("Nhà hát"))
+        let known = "https://www.google.com/maps/dir//Nh%C3%A0+h%C3%A1t/data=!4m6!4m5!1m1!4e2!1m2!1m1!1s0x31752f4649e7ca29:0x55f531b6120cae3b?sa=X"
+        XCTAssertEqual(SharedLink.read(known), .google(0x55f531b6120cae3b, name: "Nhà hát"))
+        XCTAssertEqual(SharedLink.read(known, asksGoogle: false), .name("Nhà hát"))
+        // Only the start is known here, and it must not be taken for the end.
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir/Ch%E1%BB%A3/Nh%C3%A0+h%C3%A1t/@10.77,106.6,13z/data=!4m8!4m7!1m5!1m1!1s0x1:0x2!2m2!1d106.698!2d10.7725!1m0"),
+                       .name("Nhà hát"))
     }
     /// Pieces of Google's own answers.
     func testGoogleAnswers() throws {
@@ -65,12 +81,20 @@ final class LinkTests: XCTestCase {
         XCTAssertNil(GooglePlace.read(house, id: 2, name: "25 Đặng Thai Mai, Phường 7, Phú Nhuận"))
         XCTAssertNil(GooglePlace.read(#"["0x1:0x2","Dĩ An, Bình Dương",[10.9,106.75]],"Dĩ An""#, id: 2, name: "76-5 Phạm Hồng Thái, Quận 1"), "the whole town")
     }
+    func testWordsBesideALink() {
+        XCTAssertEqual(SharedLink.words(in: "Google Maps\nNhà hát Thành phố\n7 Lam Sơn, Quận 1, TP.HCM\nhttps://maps.app.goo.gl/AbC123?g_st=ic"),
+                       "Nhà hát Thành phố, 7 Lam Sơn, Quận 1, TP.HCM")
+        XCTAssertEqual(SharedLink.words(in: "Gặp ở đây: https://maps.app.goo.gl/AbC123 nhé"), "Gặp ở đây, nhé")
+        XCTAssertEqual(SharedLink.words(in: "https://maps.app.goo.gl/AbC123"), "")
+        XCTAssertEqual(SharedLink.words(in: "  391/31/9 Trần Hưng Đạo "), "391/31/9 Trần Hưng Đạo")
+    }
     func testWordsForTheSearch() {
         for (text, words) in [
             ("Bánh Mì Huynh Hoa, 26 Đ. Lê Thị Riêng, Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh 700000", "Bánh Mì Huynh Hoa, Hồ Chí Minh"),
             ("K-Timbers, 5 Ng. 1 P. Âu Cơ, Tây Hồ, Hanoi, Vietnam", "K-Timbers, Hà Nội"),
             ("Tuan Nam Homestay, Ninh Hải, Hoa Lư, Ninh Bình 430000, Việt Nam", "Tuan Nam Homestay, Ninh Bình"),
             ("Trường Đại học Bách khoa Hà Nội, 1 Đại Cồ Việt, Hà Nội", "Trường Đại học Bách khoa Hà Nội"), ("Nhà hát", "Nhà hát"),
+            ("Nhà hát Thành phố, 7 Lam Sơn, Quận 1, TP.HCM", "Nhà hát Thành phố, Hồ Chí Minh"), ("391/31/9 Trần Hưng Đạo, Quận 1", "391/31/9 Trần Hưng Đạo, Quận 1"),
         ] { XCTAssertEqual(GooglePlace.search(for: text), words) }
     }
     func testDegrees() throws {
