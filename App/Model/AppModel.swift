@@ -43,7 +43,9 @@ final class AppModel: ObservableObject {
     /// Set to move the map once; the map clears it.
     @Published var focus: Coord?
     /// Words from a shared link that only has a name; the search screen opens with them.
-    @Published var searchFor: String?
+    @Published var searchFor: SharedWords?
+    /// A shared link is being read, which takes a second or two.
+    @Published private(set) var isReadingLink = false
 
     let moment = RideMoment()
     let settings = Settings()
@@ -193,42 +195,71 @@ final class AppModel: ObservableObject {
     func open(text: String) {
         guard !isDriving else { message = "Đang dẫn đường. Kết thúc chuyến này rồi mở lại liên kết."; return }
         work?.cancel()
+        isReadingLink = true
         work = Task {
             do {
                 let found = try await read(text)
                 guard !Task.isCancelled else { return }
+                isReadingLink = false
                 switch found {
+                case .place(let place): show(place)
                 case .point(let c, let name): pick(c, name: name)
-                case .words(let name): searchFor = name
+                case .words(let words): searchFor = words
                 }
-            } catch is CancellationError {} catch { message = error.localizedDescription }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                isReadingLink = false
+                message = error.localizedDescription
+            }
         }
     }
-    private enum Found { case point(Coord, String?), words(String) }
+    /// What is left of a shared place when nobody can say where it is.
+    struct SharedWords: Equatable {
+        /// For the search field.
+        let words: String
+        /// With ward and district, which tell streets of the same name apart.
+        var full = ""
+        /// The link has no place, and Google did not tell either.
+        var isFromLink = false
+    }
+    private enum Found { case place(SavedPlace), point(Coord, String?), words(SharedWords) }
     private func read(_ text: String) async throws -> Found {
+        var text = text
         var found = SharedLink.read(text)
-        if case .short(let link)? = found { found = SharedLink.read(try await Services.expand(link).absoluteString) }
+        if case .short(let link)? = found {
+            text = try await Services.expand(link).absoluteString
+            found = SharedLink.read(text)
+        }
+        if case .google(let id, let name)? = found {
+            if let place = try await Services.googlePlace(id, name: name) { return .place(place) }
+            found = SharedLink.read(text, asksGoogle: false)
+        }
         switch found {
-        case .point(let c, let name)?: return .point(c, name)
-        case .name(let name)?: return .words(name)
+        case .point(let c, let name)?:
+            // "82 Đường Số 27, Phường 6, Gò Vấp": the link itself knows the address.
+            guard let name, name.contains(",") else { return .point(c, name) }
+            let (title, address) = GooglePlace.split(name)
+            return .place(SavedPlace(name: title, address: address, coord: c))
+        case .name(let name)?: return .words(SharedWords(words: GooglePlace.search(for: name), full: name, isFromLink: true))
         case .plusCode(let code)?:
             var near = fix?.coord
             if !code.isFull, !code.locality.isEmpty { near = try await Services.search(code.locality, near: near).first?.place.coord ?? near }
             guard let c = code.coordinate(near: near) else { throw ServiceError.deadLink }
             return .point(c, nil)
         // Shared words without a link: an address from a message, say.
-        case nil where !text.contains("://") && !text.isEmpty: return .words(String(text.prefix(120)))
+        case nil where !text.contains("://") && !text.isEmpty: return .words(SharedWords(words: String(text.prefix(120))))
         default: throw ServiceError.deadLink
         }
     }
     /// The place behind a link, for a stop or a start.
     func place(from text: String) async throws -> SavedPlace {
         switch try await read(text) {
+        case .place(let place): return place
         case .point(let c, let name):
             let known = await Services.name(of: c)
             return SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c)
-        case .words(let words):
-            guard let first = try await Services.search(words, near: fix?.coord).first?.place else { throw ServiceError.deadLink }
+        case .words(let shared):
+            guard let first = try await Services.search(shared.words, near: fix?.coord).first?.place else { throw ServiceError.deadLink }
             return first
         }
     }
@@ -257,6 +288,7 @@ final class AppModel: ObservableObject {
     }
     private func cancelSearch() {
         work?.cancel()
+        isReadingLink = false
         loading = false
         startWhenFound = false
         routes = []
@@ -265,6 +297,7 @@ final class AppModel: ObservableObject {
     func findRoutes(_ trip: Trip) {
         guard !locationDenied || trip.start != nil else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
         work?.cancel()
+        isReadingLink = false
         stage = .choosing(trip)
         routes = []
         loading = true

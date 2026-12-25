@@ -150,11 +150,30 @@ enum Services {
         return try SpeedRules.stretch(data, vehicle: vehicle)
     }
 
+    /// Where Google says a shared place is. nil when it does not tell; the name is all there is then.
+    static func googlePlace(_ id: UInt64, name: String) async throws -> SavedPlace? {
+        let started = Date()
+        let answer: (data: Data, status: Int)
+        do { answer = try await within(8) { try await load(URLRequest(url: GooglePlace.request(id))) } } catch ServiceError.busy { return nil }
+        let place = answer.status == 200 ? GooglePlace.read(String(decoding: answer.data, as: UTF8.self), id: id, name: name) : nil
+        // Without the place: the journal can be handed on.
+        Journal.add(.route, "Hỏi Google về nơi được chia sẻ: \(Int(-started.timeIntervalSinceNow * 1000)) ms, \(answer.status), \(place == nil ? "không có vị trí" : "có vị trí")")
+        return place
+    }
+
     /// Where a short map link leads. Only the redirect is read; the page behind it is never opened.
     static func expand(_ link: URL) async throws -> URL {
         var url = link
         for _ in 0..<5 where SharedLink.isShort(url) {
-            let (_, response) = try await session.data(for: URLRequest(url: url), delegate: NoRedirect())
+            guard !isOff else { throw ServiceError.offline }
+            let response: URLResponse
+            do { response = try await session.data(for: URLRequest(url: url), delegate: NoRedirect()).1 } catch let error as URLError {
+                switch error.code {
+                case .cancelled: throw CancellationError()
+                case .notConnectedToInternet: throw ServiceError.offline
+                default: throw ServiceError.busy
+                }
+            }
             guard let answer = response as? HTTPURLResponse, let next = answer.value(forHTTPHeaderField: "Location"),
                   let target = URL(string: next, relativeTo: url)?.absoluteURL else { throw ServiceError.deadLink }
             url = target

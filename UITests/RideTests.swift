@@ -554,6 +554,44 @@ final class RideTests: XCTestCase {
         }
     }
 
+    /// Places as the share button hands them over: links of the kind Google Maps makes on an iPhone, without coordinates.
+    func testASharedPlace() {
+        launch()
+        share("https://maps.google.com/?q=The+Hummingbird+Caf%C3%A9+%26+Roastery,+103BIS+V%C3%B5+Th%E1%BB%8B+S%C3%A1u,+Ph%C6%B0%E1%BB%9Dng+6,+Qu%E1%BA%ADn+3&ftid=0x31752f6a86db62e3:0x5e26be111bfd42e3&entry=gps")
+        XCTAssertTrue(text("The Hummingbird").waitForExistence(timeout: 20), "the shared place is missing")
+        XCTAssertTrue(app.buttons["Chỉ đường"].exists, "no card of the place")
+        shot("50 nơi được chia sẻ", after: 3)
+        tap(app.buttons["Chỉ đường"], "directions")
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route to the shared place")
+        shot("51 đường tới nơi được chia sẻ", after: 2)
+        tap(app.buttons["Đóng"], "close the routes")
+        tap(app.buttons["Đóng"], "close the place")
+
+        // How it is done, from the search.
+        tap(search, "search bar")
+        tap(line("Tìm bằng Google Maps"), "guide")
+        shot("52 hướng dẫn chia sẻ", after: 1)
+        XCTAssertTrue(app.buttons["Mở Google Maps"].isHittable, "the button is out of sight")
+        // The place comes while both sheets are open, and has to be seen all the same.
+        share("https://www.google.com/maps/place/Nh%C3%A0+h%C3%A1t+Th%C3%A0nh+ph%E1%BB%91/@10.77,106.70,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d10.7766128!4d106.7031715")
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 15), "the place is behind the sheets")
+        shot("53 chia sẻ lúc đang mở tìm kiếm", after: 2)
+        XCTAssertTrue(app.buttons["Chỉ đường"].isHittable, "the place is behind the sheets")
+        tap(app.buttons["Đóng"], "close the place")
+
+        // A number Google does not know.
+        share("https://maps.google.com/?q=B%C3%A1nh+M%C3%AC+Huynh+Hoa,+26+%C4%90.+L%C3%AA+Th%E1%BB%8B+Ri%C3%AAng,+Qu%E1%BA%ADn+1,+H%E1%BB%93+Ch%C3%AD+Minh+700000&ftid=0x31752f:0x1&entry=gps")
+        XCTAssertTrue(text("Liên kết không cho biết").waitForExistence(timeout: 20), "the search does not say why")
+        XCTAssertTrue(line("Bánh Mì Hu").waitForExistence(timeout: 20), "nothing found for the words of the link")
+        shot("54 liên kết không có vị trí", after: 1)
+    }
+    private func share(_ link: String) {
+        var url = URLComponents(string: "duongdi://share")!
+        url.queryItems = [URLQueryItem(name: "text", value: link)]
+        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        app.open(url.url!)
+    }
+
     /// White ground, letters of the usual size.
     func testByDay() {
         launch(["-sampleBand", "6"], size: "L", look: "light")

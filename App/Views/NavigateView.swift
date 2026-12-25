@@ -34,7 +34,13 @@ struct NavigateView: View {
         .sheet(isPresented: $editing) { if case .choosing(let trip) = model.stage { TripEditor(trip: trip) } }
         .onChange(of: settings.vehicle) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
         .onChange(of: model.searchFor) { if $0 != nil { searching = true } }
-        .onChange(of: model.stage) { if $0 != .browse { isOpen = false } }
+        .onChange(of: model.stage) {
+            guard $0 != .browse else { return }
+            isOpen = false
+            // A place shared from another app must not end up behind the sheet it was looked for in.
+            searching = false
+            if case .choosing = $0 {} else { editing = false }
+        }
     }
 
     private func upright(_ height: CGFloat) -> some View {
@@ -74,6 +80,10 @@ struct NavigateView: View {
         case .driving: DrivingTop()
         case .roaming: RoamingTop()
         default:
+            if model.isReadingLink {
+                HStack(spacing: 10) { ProgressView(); Text("Đang tìm nơi được chia sẻ…").font(.subheadline.weight(.semibold)) }
+                    .padding(.horizontal, 16).padding(.vertical, 12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+            }
             if model.locationDenied {
                 notice("Bật quyền vị trí để chỉ đường", "location.slash.fill") { PhoneSettings.open() }
             } else if model.isRough {

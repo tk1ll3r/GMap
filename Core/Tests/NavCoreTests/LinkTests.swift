@@ -17,12 +17,61 @@ final class LinkTests: XCTestCase {
         XCTAssertEqual(SharedLink.read("Chợ Bến Thành\nhttps://maps.app.goo.gl/AbC123?g_st=ic"),
                        .short(URL(string: "https://maps.app.goo.gl/AbC123?g_st=ic")!))
         XCTAssertEqual(SharedLink.read("https://goo.gl/maps/xyz"), .short(URL(string: "https://goo.gl/maps/xyz")!))
-        // What a short link from the iPhone app turns into: a name and an id, no coordinates.
-        XCTAssertEqual(SharedLink.read("https://maps.google.com/?q=Ch%E1%BB%A3+B%E1%BA%BFn+Th%C3%A0nh,+Qu%E1%BA%ADn+1&ftid=0x31752f:0x1&entry=gps"),
-                       .name("Chợ Bến Thành, Quận 1"))
+        // What a short link from the iPhone app turns into: a name and a number, no coordinates.
+        let phone = "https://maps.google.com/?q=Ch%E1%BB%A3+B%E1%BA%BFn+Th%C3%A0nh,+Qu%E1%BA%ADn+1&ftid=0x31752f:0x5e26be111bfd42e3&entry=gps"
+        XCTAssertEqual(SharedLink.read(phone), .google(0x5e26be111bfd42e3, name: "Chợ Bến Thành, Quận 1"))
+        XCTAssertEqual(SharedLink.read(phone, asksGoogle: false), .name("Chợ Bến Thành, Quận 1"))
         XCTAssertNil(SharedLink.read("https://example.com/hello"))
         XCTAssertNil(SharedLink.read("chợ bến thành"))
         XCTAssertNil(SharedLink.read("  "))
+    }
+    func testGoogleNumbers() {
+        // A place without a pin: the middle of the map view must not be taken for it.
+        let view = "https://www.google.com/maps/place/Lao+Chai/@22.3,103.8,14z/data=!4m2!3m1!1s0x36cd46db29177ed7:0xef48006267426244?entry=gps"
+        XCTAssertEqual(SharedLink.read(view), .google(0xef48006267426244, name: "Lao Chai"))
+        XCTAssertEqual(SharedLink.read(view, asksGoogle: false), .point(Coord(22.3, 103.8), name: "Lao Chai"))
+        XCTAssertEqual(SharedLink.read("https://www.google.com.vn/maps?cid=12"), .google(12, name: ""))
+        // The pin is there: nobody has to be asked.
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/place/X1/@10.7,106.6,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d10.7725!4d106.698"),
+                       .point(Coord(10.7725, 106.698), name: "X1"))
+        XCTAssertNil(SharedLink.read("https://example.com/?ftid=0x1:0x2"), "not Google")
+        XCTAssertNil(SharedLink.read("https://notgoogle.com/?ftid=0x1:0x2"), "not Google")
+    }
+    func testWays() {
+        // The end counts, neither the start nor the middle of the map view.
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir/10.7798,106.699/10.7725,106.698/@10.776,106.69,15z/data=!3m1!4b1"),
+                       .point(Coord(10.7725, 106.698), name: nil))
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir/10.7798,106.699/Nh%C3%A0+h%C3%A1t/@10.77,106.6,13z/data=!4m10!4m9!1m1!4e1!1m5!1m1!1s0x1:0x2!2m2!1d106.7031715!2d10.7766128!3e0?entry=tts"),
+                       .point(Coord(10.7766128, 106.7031715), name: "Nhà hát"))
+        XCTAssertEqual(SharedLink.read("https://www.google.com/maps/dir//Nh%C3%A0+h%C3%A1t"), .name("Nhà hát"))
+    }
+    /// Pieces of Google's own answers.
+    func testGoogleAnswers() throws {
+        let cafe = #"[["0x31752f6a86db62e3:0x5e26be111bfd42e3","The Hummingbird Café \u0026 Roastery, 103BIS Võ Thị Sáu, Xuân Hòa, Hồ Chí Minh",[10.7864174,106.6910119],"6784318869373534947"],"The Hummingbird Café \u0026 Roastery",["103BIS Võ Thị Sáu"]"#
+        let place = try XCTUnwrap(GooglePlace.read(cafe, id: 0x5e26be111bfd42e3, name: "The Hummingbird Café & Roastery, 103BIS Võ Thị Sáu"))
+        XCTAssertEqual(place.name, "The Hummingbird Café & Roastery")
+        XCTAssertEqual(place.address, "103BIS Võ Thị Sáu, Xuân Hòa, Hồ Chí Minh")
+        XCTAssertEqual(place.coord, Coord(10.7864174, 106.6910119))
+        XCTAssertNil(GooglePlace.read(cafe, id: 1, name: "The Hummingbird Café"), "another place")
+        XCTAssertNil(GooglePlace.read("initEmbed([null,null,null,null,null,[],null,[\"vi\"]", id: 1, name: "X"), "no place at all")
+
+        let circus = #"["0x31752f0044ed09dd:0xa7292212cfaecce","QMC4+63C Rạp Xiếc, Đ. Lữ Gia, Phú Thọ, Hồ Chí Minh",[10.7705747,106.6551327]],"Rạp Xiếc""#
+        XCTAssertEqual(GooglePlace.read(circus, id: 0xa7292212cfaecce, name: "QMC4 63C Rạp Xiếc")?.address, "Đ. Lữ Gia, Phú Thọ, Hồ Chí Minh")
+    }
+    func testGoogleHouses() {
+        let house = #"["0x1:0x2","25A Đặng Thai Mai, Cầu Kiệu, Hồ Chí Minh",[10.8,106.68]],"25A Đặng Thai Mai""#
+        // Houses get new numbers at Google; the one on the door has to be the same.
+        XCTAssertEqual(GooglePlace.read(house, id: 9, name: "25A Đặng Thai Mai, Phường 7, Phú Nhuận")?.name, "25A Đặng Thai Mai")
+        XCTAssertNil(GooglePlace.read(house, id: 2, name: "25 Đặng Thai Mai, Phường 7, Phú Nhuận"))
+        XCTAssertNil(GooglePlace.read(#"["0x1:0x2","Dĩ An, Bình Dương",[10.9,106.75]],"Dĩ An""#, id: 2, name: "76-5 Phạm Hồng Thái, Quận 1"), "the whole town")
+    }
+    func testWordsForTheSearch() {
+        for (text, words) in [
+            ("Bánh Mì Huynh Hoa, 26 Đ. Lê Thị Riêng, Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh 700000", "Bánh Mì Huynh Hoa, Hồ Chí Minh"),
+            ("K-Timbers, 5 Ng. 1 P. Âu Cơ, Tây Hồ, Hanoi, Vietnam", "K-Timbers, Hà Nội"),
+            ("Tuan Nam Homestay, Ninh Hải, Hoa Lư, Ninh Bình 430000, Việt Nam", "Tuan Nam Homestay, Ninh Bình"),
+            ("Trường Đại học Bách khoa Hà Nội, 1 Đại Cồ Việt, Hà Nội", "Trường Đại học Bách khoa Hà Nội"), ("Nhà hát", "Nhà hát"),
+        ] { XCTAssertEqual(GooglePlace.search(for: text), words) }
     }
     func testDegrees() throws {
         let c = try XCTUnwrap(SharedLink.coordinate(in: "10°46'37.0\"N 106°41'43.0\"E"))
@@ -56,7 +105,7 @@ final class LinkTests: XCTestCase {
     }
     func testPlusCodeInText() {
         XCTAssertEqual(PlusCode.find(in: "QMFX+2W Quận 1, Hồ Chí Minh"), PlusCode(code: "QMFX+2W", locality: "Quận 1, Hồ Chí Minh"))
-        XCTAssertEqual(SharedLink.read("https://maps.google.com/?q=QMFX%2B2W+Qu%E1%BA%ADn+1&ftid=0x1:0x2"),
+        XCTAssertEqual(SharedLink.read("https://maps.google.com/?q=QMFX%2B2W+Qu%E1%BA%ADn+1&ftid=0x1:0x2", asksGoogle: false),
                        .plusCode(PlusCode(code: "QMFX+2W", locality: "Quận 1")))
         XCTAssertNil(PlusCode.find(in: "1+1 là 2, gọi 0903+123"))
         XCTAssertNil(PlusCode.find(in: "https://www.google.com/maps/@10.7,106.6,15z"))

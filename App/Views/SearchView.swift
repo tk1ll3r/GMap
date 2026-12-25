@@ -20,6 +20,9 @@ struct SearchView: View {
     @State private var searching = false
     @State private var problem: String?
     @FocusState private var focused: Bool
+    /// What came with a shared link, as long as its words stand in the field.
+    @State private var shared: AppModel.SharedWords?
+    @State private var guiding = false
     @State private var setting: Library.Spot?
 
     var body: some View {
@@ -34,14 +37,17 @@ struct SearchView: View {
                     ForEach(Library.Spot.allCases, id: \.self) { spotRow($0) }
                     nearby(.fuel, "Trạm xăng gần đây", "fuelpump.fill", .orange)
                     nearby(.charging, "Trạm sạc gần đây", "bolt.car.fill", .green)
+                    guide
                     section("Đã lưu", model.library.favourites, "star.fill", .yellow)
                     section("Gần đây", model.library.recents, "clock.fill", .gray)
                     if !model.library.recents.isEmpty { Button("Xoá lịch sử", role: .destructive) { model.library.clearRecents() } }
                 } else {
+                    if shared?.isFromLink == true { Text("Liên kết không cho biết nơi này nằm ở đâu. Chọn trong các kết quả dưới đây.").foregroundStyle(.secondary) }
                     ForEach(doors) { row($0, "signpost.right.fill", .blue) }
                     if searching { HStack { ProgressView(); Text("Đang tìm…") } }
                     if let problem { Text(problem).foregroundStyle(.secondary) }
                     ForEach(results) { row($0, "mappin", .red) }
+                    if !searching { guide }
                 }
             }
             .listStyle(.plain)
@@ -58,13 +64,34 @@ struct SearchView: View {
             }
             .navigationTitle(purpose?.title ?? "Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
             .sheet(item: $setting) { SpotPicker(spot: $0) }
+            .sheet(isPresented: $guiding) { GoogleMapsGuide(words: address ?? text) }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
             .onAppear {
                 // A shared link that only has a name lands here with its words filled in.
-                if let words = model.searchFor { text = words; model.searchFor = nil } else { focused = true }
+                if model.searchFor != nil { takeShared() } else { focused = true }
             }
+            // It may also come while this page is open.
+            .onChange(of: model.searchFor) { if $0 != nil { takeShared() } }
+            .onChange(of: text) { if $0 != shared?.words { shared = nil } }
             // Restarts on every keystroke, so only a pause in typing sends a request.
             .task(id: text) { await search() }
+        }
+    }
+
+    /// The whole line of a shared link, while only the best words of it stand in the field.
+    private var address: String? { shared.flatMap { $0.full.isEmpty ? nil : $0.full } }
+    private func takeShared() {
+        shared = model.searchFor
+        text = shared?.words ?? ""
+        model.searchFor = nil
+        guiding = false
+    }
+    /// Google knows shops and houses that OpenStreetMap does not. What is shared from there opens on the map, so not while a stop is being chosen.
+    @ViewBuilder private var guide: some View {
+        if purpose == nil {
+            Button { guiding = true } label: {
+                PlaceRow(symbol: "square.and.arrow.up", colour: .indigo, name: "Tìm bằng Google Maps", note: "Không thấy nơi cần đến? Tìm bên đó rồi chia sẻ sang GNavi")
+            }
         }
     }
 
@@ -72,7 +99,7 @@ struct SearchView: View {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = nil
         guard query.count >= 2, SharedLink.read(query) == nil else { results = []; doors = []; searching = false; return }
-        let known = await model.doors(query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
+        let known = await model.doors(address ?? query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
         guard !Task.isCancelled else { return }
         doors = known
         do {
