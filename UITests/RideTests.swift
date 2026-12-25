@@ -289,6 +289,10 @@ final class RideTests: XCTestCase {
                 paper.name = "khung-\(name)-\(round).csv"
                 paper.lifetime = .keepAlways
                 add(paper)
+                // In the middle of a ride a slow simulator may take too long to end the app, which counts as a failure of the next launch.
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 2)
+                app.terminate()
             }
         }
     }

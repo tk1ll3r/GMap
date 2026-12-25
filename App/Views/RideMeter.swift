@@ -25,9 +25,13 @@ final class RideMeter {
     /// How long a GPS fix keeps the main thread busy, from its waking up to its next rest: no frame comes meanwhile.
     private var watcher: CFRunLoopObserver?
     private var woke = 0.0, hasFix = false, holds: [Double] = []
+    /// The part of it that is the app's own thinking: where on the route, what to say, what to send. The rest is drawing.
+    private var thinking: [Double] = []
+    private(set) static weak var current: RideMeter?
 
     init(_ note: String) {
         self.note = note
+        Self.current = self
         // The last in line: what SwiftUI and the animations do with the fix counts too.
         watcher = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.afterWaiting, .beforeWaiting]).rawValue, true, .max) { [weak self] _, activity in
             MainActor.assumeIsolated { self?.turn(activity) }
@@ -41,6 +45,7 @@ final class RideMeter {
     }
     /// A new place of the rider has just come to the map.
     func fixed() { hasFix = true }
+    func thought(_ seconds: Double) { thinking.append(seconds) }
 
     func tick(_ link: CADisplayLink) {
         if Self.file != nil, watched > Self.trial { finish() }
@@ -88,11 +93,12 @@ final class RideMeter {
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watcher, .commonModes)
         self.watcher = nil
         guard watched > 1 else { return }
-        let holds = holds.sorted()
+        let holds = holds.sorted(), thinking = thinking.sorted()
         let heat = ProcessInfo.processInfo.thermalState.rawValue, samples = samples, file = Self.file
         let start = String(format: "Bản đồ %@: %.0f s, %d nhịp, trễ %d (%.1f ms/s, lâu nhất %.0f ms), vẽ %d khung, mỗi khung %.1f ms, lâu nhất %.0f ms",
                            note, watched, beats, late, hitch / watched * 1000, longest * 1000, frames, work / Double(max(frames, 1)) * 1000, hardest * 1000)
-        let hold = holds.isEmpty ? "" : String(format: "mỗi tín hiệu GPS giữ máy %.0f ms, lâu nhất %.0f ms; ", holds[holds.count / 2] * 1000, holds[holds.count - 1] * 1000)
+        let hold = holds.isEmpty ? "" : String(format: "mỗi tín hiệu GPS giữ máy %.1f ms, lâu nhất %.0f ms, trong đó tính toán %.1f ms; ",
+                                               holds[holds.count / 2] * 1000, holds[holds.count - 1] * 1000, thinking.isEmpty ? 0 : thinking[thinking.count / 2] * 1000)
         let end = hold + "pin \(battery)→\(Self.charge())%, nhiệt \(heat)"
         Task.detached(priority: .utility) {
             let line = "\(start); \(MotionScore(samples).line); \(end)"

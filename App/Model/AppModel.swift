@@ -637,6 +637,8 @@ final class AppModel: ObservableObject {
     }
 
     private func received(_ fix: Fix) {
+        let from = CACurrentMediaTime()
+        defer { RideMeter.current?.thought(CACurrentMediaTime() - from) }
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
         switch stage {

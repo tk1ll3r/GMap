@@ -7,6 +7,10 @@ on:
       only:
         description: Names of single tests, separated by spaces. Empty runs all of them.
         default: ""
+      release:
+        description: Test the app as it is released, with optimised code. For measuring.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,9 +25,11 @@ jobs:
       - name: Ride
         env:
           ONLY: ${{ inputs.only }}
+          RELEASE: ${{ inputs.release }}
         run: |
           code=0
           for name in $ONLY; do set -- "$@" "-only-testing:DuongDiUITests/RideTests/$name"; done
+          [ "$RELEASE" != true ] || set -- "$@" -configuration Release
           xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
             -clonedSourcePackagesDirPath packages -derivedDataPath build -resultBundlePath ride.xcresult \
             COMPILER_INDEX_STORE_ENABLE=NO "$@" > test.log 2>&1 || code=$?
