@@ -260,6 +260,49 @@ final class MapTests: XCTestCase {
             }
         }
     }
+    /// Pictures that can wait do so while the map turns, and come less often to a Band that draws slowly. No place under the glass stays empty for that.
+    func testPicturesWaitForTheBand() throws {
+        let route = try route(), speed = 8.0
+        for draw in [80, 300, 900] {
+            var planner = MapPlanner(), feed = MapFeed(), have: [String] = [], writing: [(name: String, done: Double)] = [], starts: [Double] = [], sent: [String: Int] = [:]
+            var turning = false, bare = 0, seconds = 0.0
+            func name(_ c: MapCell) -> String { "\(c.frame.up)/\(c.frame.corner)/\(c.column)/\(c.row)/\(c.turn)" }
+            feed.draw = draw
+            while seconds * speed < route.route.length {
+                let rider = rider(route, at: seconds * speed, speed: speed), plan = planner.plan(rider, route: route)
+                feed.update(plan, name: name)
+                while let next = feed.missing() { feed.drawn(next.name, Bytes(repeating: 7, count: 4000)) }
+                let waiting = Set((plan.now + plan.soon).dropFirst(plan.now.count + plan.near).map(name))
+                for part in stride(from: seconds, to: seconds + 1, by: 0.25) {
+                    have += writing.filter { $0.done <= part }.map(\.name)
+                    writing.removeAll { $0.done <= part }
+                    feed.receipt(have)
+                    let set = feed.show(rider, route: route, now: t0 + part)
+                    var pos = feed.pos(rider, route: route)
+                    if case .table(let p)? = set?["pos"] { pos = p }
+                    if let pos, case .int(let a)? = pos["a"], case .list(let to)? = pos["to"] {
+                        turning = to.contains { if case .list(let p) = $0, case .int(let b) = p[2] { return Geo.headingGap(Double(a), Double(b)) > MapFeed.turn } else { return false } }
+                    }
+                    for _ in 0..<3 {
+                        guard let piece = feed.next(t0 + part), case .text(let id)? = piece["id"], case .int(let i)? = piece["i"], case .int(let n)? = piece["n"] else { break }
+                        if i == 0, waiting.contains(id) {
+                            XCTAssertFalse(turning, "\(id) at \(part) s")
+                            starts.append(part)
+                        }
+                        guard i == n - 1 else { continue }
+                        sent[id, default: 0] += 1
+                        writing.append((id, max(writing.last?.done ?? part, part) + 0.6))
+                    }
+                }
+                if seconds > 15, !Set(plan.now.map(\.place)).isSubset(of: Set((plan.now + plan.soon).filter { have.contains(name($0)) }.map(\.place))) { bare += 1 }
+                seconds += 1
+            }
+            XCTAssertEqual(sent.values.max(), 1)
+            let gaps = zip(starts, starts.dropFirst()).map { $1 - $0 }
+            XCTAssertGreaterThanOrEqual(gaps.min() ?? 0, min(max(1, Double(draw) / 100), 6) - 0.5)
+            XCTAssertLessThan(Double(bare), seconds / 40, "\(bare) of \(seconds) s, \(draw) ms")
+        }
+    }
     func testStandingRiderGetsTheSurroundings() throws {
         let route = try route()
         var planner = MapPlanner()

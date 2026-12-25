@@ -98,6 +98,12 @@ export function hang(cell, at) {
   const p = turned(cell[1] - 1 - at.x, cell[2] - 1 - at.y, at.a)
   return spin(HALF + p.x, HALF + p.y, -at.a)
 }
+// Whether a picture lies on the glass, or so near that the next moves may bring it there.
+export function seen(cell, view, spot) {
+  const p = turned(cell[1] + 128 - view.x, cell[2] + 128 - view.y, view.a), r = (view.a * Math.PI) / 180
+  const reach = 128 * (Math.abs(Math.cos(r)) + Math.abs(Math.sin(r))) + 40, x = p.x + spot.x, y = p.y + spot.y
+  return x > -reach && x < 212 + reach && y > -reach && y < 520 + reach
+}
 // Time to hang everything anew: the direction has changed, or the ride has come near the edge of the sheet.
 export const stale = (at, view) => !at || Math.abs(swing(at.a, view.a)) >= 2 || Math.max(Math.abs(at.x - view.x), Math.abs(at.y - view.y)) > 500
 
@@ -111,9 +117,11 @@ export function mark(ride, view, spot) {
 
 // Hands the cells of a set to picture slots. A cell that stays keeps its slot and stays the very same object: the page hangs up
 // every picture whose cell is another one, and that holds a slow Band up for a third of a second.
+//
+// Another picture of the same place gets the slot of the old one, which can then stay on the glass until its turn comes.
 export function assign(slots, cells) {
-  const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
-  const next = slots.map((s) => (s && cells.some((c) => same(c, s)) ? s : null))
+  const there = (a, b) => a[1] === b[1] && a[2] === b[2], same = (a, b) => a[0] === b[0] && there(a, b)
+  const next = slots.map((s) => (s && (cells.find((c) => same(c, s)) ? s : cells.find((c) => there(c, s)))) || null)
   for (const c of cells) {
     if (next.some((s) => s && same(c, s))) continue
     const free = next.indexOf(null)
@@ -121,6 +129,29 @@ export function assign(slots, cells) {
     next[free] = c
   }
   return next
+}
+// What hangs on the sheet. Each new picture on the glass has to be unpacked, and that holds a slow Band up: there is one with every
+// move of the map, and until its turn comes the old picture of the place stays. Pictures beside the glass are put away, so that a turn
+// of the map does not have to turn them as well.
+export class Wall {
+  constructor() { this.hung = Array(SLOTS).fill(null); this.gone = Array(SLOTS).fill(false); this.late = false }
+  // The slots to change now: [slot, cell, put away?]. `all`: the map has turned. `fresh`: it is another map, no picture of the old one may stay.
+  change(cells, view, spot, all, fresh) {
+    const list = []
+    let room = fresh ? SLOTS : 1
+    this.late = false
+    cells.forEach((want, k) => {
+      const old = this.hung[k], other = want !== old, wait = other && !!want && !room && seen(want, view, spot)
+      const cell = wait ? old : want, near = !!cell && seen(cell, view, spot), gone = !!cell && !near
+      if (wait) this.late = true
+      else if (other && near) room--
+      if (cell === old && !(near && (all || this.gone[k])) && !(gone && all && !this.gone[k])) return
+      this.hung[k] = cell
+      this.gone[k] = gone
+      list.push([k, cell, gone])
+    })
+    return list
+  }
 }
 
 // Moves the map between two messages. The phone says where the ride is now and will be in 1.2, 2.4 and 3.6 s.
@@ -183,9 +214,11 @@ export class Finger {
   late(now) { return !!this.view && now > this.until }
 }
 
-// How often the Band moves the map: as often as it can draw it. Messages and fingers are heard between two drawings.
-export const QUICK = 80
+// How often the Band moves the map: as often as it can draw it. A move that comes late says that a drawing or a message took longer
+// than the wait before it: then the next ones come less often, and soon a little more often again.
+export const QUICK = 50
 export const SLOW = 260
+const LATE = 25
 export class Pace {
   constructor() { this.wait = 120; this.mean = 0; this.most = 0; this.draw = 0; this.drawn = []; this.clear() }
   clear() { this.last = 0; this.count = 0; this.sum = 0 }
@@ -196,6 +229,7 @@ export class Pace {
     this.last = now
     if (!took) return false
     this.most = Math.max(this.most, took)
+    this.wait = took > this.wait + LATE ? Math.min(this.wait * 1.25, SLOW) : Math.max(this.wait * 0.93, QUICK)
     if (busy) return false
     this.sum += took
     if (++this.count < 8) return false
@@ -204,13 +238,9 @@ export class Pace {
     this.sum = 0
     return true
   }
-  // One drawing took so long. True when the wait has changed.
+  // One drawing took so long: the phone keeps a note of it.
   drew(ms) {
     this.drawn = this.drawn.concat(ms).slice(-5)
     this.draw = this.drawn.slice().sort((a, b) => a - b)[this.drawn.length >> 1]
-    const wait = Math.min(Math.max(this.draw, QUICK), SLOW)
-    if (Math.abs(wait - this.wait) < this.wait / 10) return false
-    this.wait = wait
-    return true
   }
 }

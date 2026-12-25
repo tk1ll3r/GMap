@@ -87,6 +87,10 @@ var straight = 0, under = 0
 var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
 feed.tilt = window.tilt
+/// `DRAW=600`: a Band that needs so many milliseconds to draw the map.
+feed.draw = Int(ProcessInfo.processInfo.environment["DRAW"] ?? "") ?? 0
+/// Seconds in which a place under the glass had no picture yet, or an old one.
+var behind = 0
 
 func note(_ at: Double, _ message: Bytes) {
     if let m = try? JSONSerialization.jsonObject(with: Data(message)) { script.append([Int(at * 1000), m]) }
@@ -165,6 +169,7 @@ while meters <= to {
     if !feed.isShowing { late += 1 }
     if feed.isStraight { straight += 1 }
     under += plan.now.count
+    if feed.isShowing, plan.now.contains(where: { !hung.contains(painter.name($0, tiles: tiles, route: mapRoute)) }) { behind += 1 }
     var face = BandFace()
     face.progress = p
     face.kph = Int(speed * 3.6)
@@ -183,7 +188,7 @@ while meters <= to {
     second += 1
     meters += speed
 }
-print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, \(Int(100 * Double(straight) / second)) % of the time straight, \(under * 10 / max(frames.count, 1)) tenths of a picture under the glass, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
+print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, \(behind) s with an old picture, \(Int(100 * Double(straight) / second)) % of the time straight, \(under * 10 / max(frames.count, 1)) tenths of a picture under the glass, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
 try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
 let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
 try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

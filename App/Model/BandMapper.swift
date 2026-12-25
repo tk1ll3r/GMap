@@ -100,6 +100,7 @@ final class BandMapper {
         if word.plain, !isPlain { Journal.add(.band, "Ảnh tới vòng bị sai ký tự, chuyển sang base64") }
         isPlain = word.plain
         feed.receipt(word.have, plain: word.plain)
+        feed.draw = word.draw
         looking = feed.spot(word.look).map { ($0, Date()) }
         longest = max(longest, word.most)
         if notedAt.timeIntervalSinceNow < -10 {

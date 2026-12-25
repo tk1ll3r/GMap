@@ -17,8 +17,12 @@ public struct MapFeed: Sendable {
     static let slots = 12
     /// Pictures the page may still be storing when the next one is sent. A Band that has fallen behind must not get more and more.
     static let window = 2
-    /// Seconds between two pictures that can wait: the Band moves the map in between.
+    /// Seconds between two pictures that can wait: the Band moves the map in between. One that draws slowly takes as much longer
+    /// to store a picture and to unpack it.
     static let pause = 1.0
+    static let longestPause = 6.0
+    /// The map turns when its direction changes by more than this many degrees within the next seconds.
+    static let turn = 15.0
 
     private struct Picture { let pieces: [[String: WireValue]]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
     private var names: [MapCell: String] = [:]
@@ -27,7 +31,7 @@ public struct MapFeed: Sendable {
     private var pictures: [String: Picture] = [:]
     /// Sent in full, and when. The page has not reported them yet.
     private var underway: [String: Date] = [:]
-    /// When the last picture that could wait was sent.
+    /// When the last piece of a picture that could wait was sent.
     private var spareAt = Date.distantPast
     /// The pictures the page has, by its own account.
     private var have: Set<String> = []
@@ -47,6 +51,8 @@ public struct MapFeed: Sendable {
     private var isWide = true
     /// See `MapWindow.tilt`.
     public var tilt = 0
+    /// Milliseconds the Band needs to draw the map once, by its own account.
+    public var draw = 0
 
     public init() {}
 
@@ -122,19 +128,25 @@ public struct MapFeed: Sendable {
                 picture.sent = 0
             }
             let canWait = place >= plan.now.count + plan.near
-            if canWait, picture.sent == 0, now.timeIntervalSince(spareAt) < Self.pause { return nil }
+            if canWait, picture.sent == 0, isTurning || now.timeIntervalSince(spareAt) < min(max(Self.pause, Double(draw) / 100), Self.longestPause) { return nil }
             let i = picture.sent
             picture.sent += 1
+            if canWait { spareAt = now }
             if picture.sent == picture.pieces.count {
                 picture.tries += 1
                 picture.doneAt = now
                 underway[name] = now
-                if canWait { spareAt = now }
             }
             pictures[name] = picture
             return picture.pieces[i].merging(["k": "tile", "id": .text(name), "i": .int(i), "n": .int(picture.pieces.count)]) { $1 }
         }
         return nil
+    }
+
+    /// Within the next seconds the Band has to turn all its pictures again and again: nothing else may come then that can wait.
+    private var isTurning: Bool {
+        guard case .int(let now)? = told["a"], case .list(let ahead)? = told["to"] else { return false }
+        return ahead.contains { if case .list(let p) = $0, case .int(let a) = p[2] { return Geo.headingGap(Double(a), Double(now)) > Self.turn } else { return false } }
     }
 
     /// What the page should show from now on, or nil when only the position changes.

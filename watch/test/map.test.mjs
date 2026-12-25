@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, QUICK, SLOW, assign, hang, latest, mark, plain, spin, stale, surplus, swing, turned, wide } from '../src/common/map.js'
+import { BACK, FILES, Finger, Gatherer, Glide, HALF, MARK, Pace, QUICK, SLOTS, SLOW, Wall, assign, hang, latest, mark, plain, spin, stale, surplus, swing, turned, wide } from '../src/common/map.js'
 
 // Where a point of a turned picture lands: the Band turns it around its top left corner.
 const land = (style, x, y) => {
@@ -8,6 +8,8 @@ const land = (style, x, y) => {
   return { x: parseInt(style.left) + p.x, y: parseInt(style.top) + p.y }
 }
 const RIDER = { x: 106, y: 329, tilt: 0 }
+// From the glass to the sheet: the other way round than `turned`.
+const back = (x, y, a) => turned(x, y, -a)
 const near = (a, b, by = 1) => assert.ok(Math.abs(a.x - b.x) <= by && Math.abs(a.y - b.y) <= by, `${JSON.stringify(a)} is not ${JSON.stringify(b)}`)
 
 const sample = (size) => Uint8Array.from({ length: size }, (_, i) => (i * i * 37 + (i >> 3)) & 255)
@@ -143,16 +145,31 @@ test('moves as often as the Band can draw, slower and quicker', () => {
   pace.clear()
   assert.ok(!pace.beat(1e6))
   for (let i = 0; i < 5; i++) pace.drew(200)
-  assert.equal(pace.wait, 200)
-  // One slow drawing changes nothing, a quicker Band does.
-  assert.ok(!pace.drew(900))
-  assert.equal(pace.wait, 200)
-  for (let i = 0; i < 5; i++) pace.drew(95)
-  assert.equal(pace.wait, 95)
-  for (let i = 0; i < 5; i++) pace.drew(10)
+  assert.equal(pace.draw, 200)
+  // One slow drawing changes nothing.
+  pace.drew(900)
+  assert.equal(pace.draw, 200)
+})
+// A Band that needs `draw` ms for a picture: a move comes when its wait is over and the last picture is drawn.
+const drawing = (pace, draw, moves, from = 1e6) => {
+  let now = from
+  for (let i = 0; i < moves; i++) { now += Math.max(pace.wait, draw); pace.beat(now, i % 3 === 0) }
+  return now
+}
+test('comes back to its pace after one long wait, and never asks for more than the Band can draw', () => {
+  const pace = new Pace()
+  let now = drawing(pace, 20, 40)
   assert.equal(pace.wait, QUICK)
-  for (let i = 0; i < 5; i++) pace.drew(2000)
+  pace.beat((now += 700))
+  assert.ok(pace.wait < QUICK * 1.3)
+  now = drawing(pace, 20, 5, now)
+  assert.equal(pace.wait, QUICK)
+  now = drawing(pace, 150, 60, now)
+  assert.ok(pace.wait > 110 && pace.wait < 160, String(pace.wait))
+  now = drawing(pace, 900, 60, now)
   assert.equal(pace.wait, SLOW)
+  drawing(pace, 90, 60, now)
+  assert.ok(pace.wait > 55 && pace.wait < 95, String(pace.wait))
 })
 test('cells that stay keep their slot', () => {
   const none = [null, null, null]
@@ -164,6 +181,46 @@ test('cells that stay keep their slot', () => {
   assert.equal(second[1], first[1])
   // The same picture at another place is another cell.
   assert.deepEqual(assign([['a', 0, 0]], [['a', 0, 512]]), [['a', 0, 512]])
+  // Two places get other pictures at once: each of them stays in its slot.
+  assert.deepEqual(assign([['a', 0, 0], ['b', 256, 0], null], [['c', 512, 0], ['B', 256, 0], ['A', 0, 0]]), [['A', 0, 0], ['B', 256, 0], ['c', 512, 0]])
+})
+test('hangs up one picture on the glass with every move', () => {
+  const fill = (list) => list.concat(Array(SLOTS - list.length).fill(null)), wall = new Wall(), view = { x: 128, y: 300, a: 0 }
+  // A column under the rider and a picture far ahead.
+  const first = fill([['a', 0, 0], ['b', 0, 256], ['c', 0, 512], ['far', 0, -1024]])
+  assert.deepEqual(wall.change(first, view, RIDER, true, true).map((c) => [c[0], c[2]]), [[0, false], [1, false], [2, false], [3, true]])
+  assert.ok(!wall.late)
+  assert.deepEqual(wall.change(first, view, RIDER, false, false), [])
+  // Other pictures of the same places, and the one far ahead.
+  const second = assign(first, [['A', 0, 0], ['B', 0, 256], ['C', 0, 512], ['FAR', 0, -1024]])
+  assert.deepEqual(wall.change(second, view, RIDER, false, false).map((c) => c[1][0]), ['A', 'FAR'])
+  assert.ok(wall.late)
+  // The map turns meanwhile: every picture on the glass is turned, still only one of them is another one.
+  assert.deepEqual(wall.change(second, { ...view, a: 5 }, RIDER, true, false).map((c) => c[1][0]), ['A', 'B', 'c'])
+  assert.deepEqual(wall.change(second, { ...view, a: 5 }, RIDER, false, false).map((c) => c[1][0]), ['C'])
+  assert.ok(!wall.late)
+  assert.deepEqual(wall.hung, second)
+  // Another map: nothing of the old one stays.
+  assert.equal(wall.change(first.slice().reverse(), view, RIDER, true, true).length, 8)
+  assert.ok(!wall.late)
+})
+test('puts pictures beside the glass away and brings them back in time', () => {
+  const wall = new Wall(), cells = Array(SLOTS).fill(null)
+  for (let k = 0; k < 9; k++) cells[k] = ['p' + k, ((k % 3) - 1) * 256, (Math.floor(k / 3) - 1) * 256]
+  let seen = 0, moves = 0
+  for (let i = 0; i <= 90; i++) {
+    const view = { x: 128, y: 128 - i * 3, a: i }, turned = i % 2 === 0
+    const list = wall.change(cells, view, RIDER, turned, i === 0)
+    seen += list.filter((c) => !c[2]).length
+    if (turned) moves++
+    // Whatever has a point on the glass hangs there.
+    for (let x = 0; x <= 212; x += 53) for (let y = 0; y <= 520; y += 52) {
+      const p = back(x - RIDER.x, y - RIDER.y, view.a), at = [Math.floor((view.x + p.x) / 256) * 256, Math.floor((view.y + p.y) / 256) * 256]
+      const k = cells.findIndex((c) => c && c[1] === at[0] && c[2] === at[1])
+      if (k >= 0) assert.ok(wall.hung[k] === cells[k] && !wall.gone[k], `${cells[k]} is missing at ${i}°`)
+    }
+  }
+  assert.ok(seen / moves < 7, `${seen / moves} pictures turned with every move`)
 })
 test('glides along the way ahead and stops at its end', () => {
   const g = new Glide()

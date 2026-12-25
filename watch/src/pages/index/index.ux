@@ -80,7 +80,7 @@ import file from '@system.file'
 import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
-import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
+import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { CARD, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
@@ -95,6 +95,8 @@ const BUSY = 400
 const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
 const empty = () => Array.from({ length: SLOTS }, (_, k) => slot(k))
 const NOWHERE = spin(0, 0, 0)
+// Beyond the edge of the sheet, where nothing is drawn.
+const AWAY = spin(-600, 0, 0)
 
 export default {
   private: Object.assign(blank(), choices(), { lost: false, asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
@@ -106,6 +108,7 @@ export default {
     this.timers = []
     this.have = []
     this.cells = Array(SLOTS).fill(null)
+    this.wall = new Wall()
     this.gatherer = new Gatherer()
     this.glide = new Glide()
     this.finger = new Finger()
@@ -249,9 +252,7 @@ export default {
       this.frame = p.f
       // A picture may have been deleted while this message was on its way: leave its place empty and say so.
       const there = p.cells.filter((c) => this.have.includes(c[0]))
-      const cells = assign(p.new ? this.cells.map(() => null) : this.cells, there)
-      if (this.at) cells.forEach((c, k) => { if (c !== this.cells[k]) this.put(k, c) })
-      this.cells = cells
+      this.cells = assign(p.new ? this.cells.map(() => null) : this.cells, there)
       this.have = latest(this.have, there.map((c) => c[0]))
       this.glide.set(p.pos, Date.now(), !!p.new || !this.charted)
       this.charted = true
@@ -268,7 +269,7 @@ export default {
         this.spent.got++
         this.spent.write += Date.now() - from
         this.have = latest(this.have, [id])
-        const old = surplus(this.have, this.cells.map((c) => (c ? c[0] : '')))
+        const old = surplus(this.have, this.cells.concat(this.wall.hung).map((c) => (c ? c[0] : '')))
         this.have = this.have.filter((name) => !old.includes(name))
         old.forEach((name) => file.delete({ uri: FOLDER + name + '.png' }))
         this.tell()
@@ -296,12 +297,13 @@ export default {
     if (!this.mapped || !this.glide.path) return
     if (!this.moving) {
       this.pace.clear()
-      this.moving = setInterval(() => this.beat(), this.pace.wait)
+      this.moving = setTimeout(() => this.beat(), this.pace.wait)
     }
     this.step()
   },
   beat() {
     const now = Date.now(), measure = this.pace.beat(now, now < this.busyUntil)
+    this.moving = setTimeout(() => this.beat(), this.pace.wait)
     this.step()
     if (measure && this.moving) this.watch()
   },
@@ -314,21 +316,17 @@ export default {
       gap = Math.max(gap, now - last)
       last = now
       if (now - from < this.pace.wait * 0.8) return setTimeout(next, 2)
-      if (now < this.busyUntil || !this.pace.drew(gap) || !this.moving) return
-      this.halt()
-      this.move()
+      if (now >= this.busyUntil) this.pace.drew(gap)
     }
     setTimeout(next, 2)
   },
   step() {
     const now = Date.now(), ride = this.glide.at(now), spot = this.spot
     if (this.finger.late(now)) this.home()
-    const view = this.finger.view || ride
-    if (stale(this.at, view)) {
-      this.at = { x: Math.round(view.x), y: Math.round(view.y), a: view.a }
-      this.cells.forEach((c, k) => { if (c || this.slots[k].src) this.put(k, c) })
-      this.cost = Date.now() - now
-    }
+    const view = this.finger.view || ride, all = stale(this.at, view), fresh = !this.at
+    if (all) this.at = { x: Math.round(view.x), y: Math.round(view.y), a: view.a }
+    for (const [k, cell, gone] of this.wall.change(this.cells, view, spot, all, fresh)) this.put(k, cell, gone)
+    if (all) this.cost = Date.now() - now
     const p = turned(view.x - this.at.x, view.y - this.at.y, this.at.a)
     const x = Math.round(spot.x - spot.left - HALF - p.x), y = Math.round(spot.y - spot.top - HALF - p.y)
     if (x !== this.mx) this.mx = x
@@ -338,17 +336,17 @@ export default {
       this.marked = key
       this.ms = m
     }
-    if (ride.done && !this.finger.view) this.halt()
+    if (ride.done && !this.finger.view && !this.wall.late) this.halt()
   },
   // Only what has changed: with another entry in its list the page would go through all of them, which takes a slow Band
   // a third of a second.
-  put(k, cell) {
+  put(k, cell, gone) {
     const now = this.slots[k], next = slot(k, cell, this.at)
     if (now.src !== next.src) now.src = next.src
-    now.s = next.s
+    now.s = gone ? AWAY : next.s
   },
   halt() {
-    clearInterval(this.moving)
+    clearTimeout(this.moving)
     this.moving = null
   },
 
