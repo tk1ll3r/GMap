@@ -31,7 +31,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 6
+    static let watchVersion = 7
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
