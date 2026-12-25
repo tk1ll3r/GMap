@@ -5,8 +5,8 @@ import UIKit
 /// How smooth the map of a ride was, in numbers: one line for the journal at its end. The old way and the new one are measured alike.
 @MainActor
 final class RideMeter {
-    /// `-frameLog <file>`: every sample goes there, for `testSmoothRide`.
-    private static let file = UserDefaults.standard.string(forKey: "frameLog")
+    /// `-frameLog <file>`: every sample goes there after so many seconds, for `testSmoothRide`.
+    private static let file = UserDefaults.standard.string(forKey: "frameLog"), trial = 40.0
     /// About ten minutes; longer rides are judged by their beginning.
     private static let most = 30_000
     /// Seconds at the start, while the map flies to the rider.
@@ -22,10 +22,28 @@ final class RideMeter {
     private var samples: [MotionScore.Frame] = []
     private var ground: (coord: Coord, x: Double, y: Double)?
     var rider: Coord?
+    /// How long a GPS fix keeps the main thread busy, from its waking up to its next rest: no frame comes meanwhile.
+    private var watcher: CFRunLoopObserver?
+    private var woke = 0.0, hasFix = false, holds: [Double] = []
 
-    init(_ note: String) { self.note = note }
+    init(_ note: String) {
+        self.note = note
+        // The last in line: what SwiftUI and the animations do with the fix counts too.
+        watcher = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.afterWaiting, .beforeWaiting]).rawValue, true, .max) { [weak self] _, activity in
+            MainActor.assumeIsolated { self?.turn(activity) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watcher, .commonModes)
+    }
+    private func turn(_ activity: CFRunLoopActivity) {
+        if activity == .afterWaiting { return woke = CACurrentMediaTime() }
+        if hasFix, woke > 0 { holds.append(CACurrentMediaTime() - woke) }
+        hasFix = false
+    }
+    /// A new place of the rider has just come to the map.
+    func fixed() { hasFix = true }
 
     func tick(_ link: CADisplayLink) {
+        if Self.file != nil, watched > Self.trial { finish() }
         if let last {
             let over = link.timestamp - last.next
             watched += link.timestamp - last.at
@@ -66,11 +84,16 @@ final class RideMeter {
         return Int((UIDevice.current.batteryLevel * 100).rounded())
     }
     func finish() {
+        guard let watcher else { return }
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), watcher, .commonModes)
+        self.watcher = nil
         guard watched > 1 else { return }
+        let holds = holds.sorted()
         let heat = ProcessInfo.processInfo.thermalState.rawValue, samples = samples, file = Self.file
         let start = String(format: "Bản đồ %@: %.0f s, %d nhịp, trễ %d (%.1f ms/s, lâu nhất %.0f ms), vẽ %d khung, mỗi khung %.1f ms, lâu nhất %.0f ms",
                            note, watched, beats, late, hitch / watched * 1000, longest * 1000, frames, work / Double(max(frames, 1)) * 1000, hardest * 1000)
-        let end = "pin \(battery)→\(Self.charge())%, nhiệt \(heat)"
+        let hold = holds.isEmpty ? "" : String(format: "mỗi tín hiệu GPS giữ máy %.0f ms, lâu nhất %.0f ms; ", holds[holds.count / 2] * 1000, holds[holds.count - 1] * 1000)
+        let end = hold + "pin \(battery)→\(Self.charge())%, nhiệt \(heat)"
         Task.detached(priority: .utility) {
             let line = "\(start); \(MotionScore(samples).line); \(end)"
             Journal.add(.app, line)

@@ -110,6 +110,8 @@ final class RideTests: XCTestCase {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         if pictures { shot("02 tìm kiếm", after: 1) }
+        // On a slow machine the letters would come before the field is ready for them.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { field.tap() }
         field.typeText(words)
         // Until the answer comes, the list holds places of earlier rides, which may have the same name.
         Thread.sleep(forTimeInterval: 3)
@@ -276,12 +278,11 @@ final class RideTests: XCTestCase {
                 let trial = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Chạy thử 30 km/h'")).firstMatch
                 scroll(to: trial)
                 tap(trial, "sample trial")
-                XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the sample trial does not start")
+                // From here on nobody asks the app anything: questions about its screen take the time of its frames.
                 Thread.sleep(forTimeInterval: 20)
                 if round == 1 { shot("70 chuyển động \(name)") }
                 Thread.sleep(forTimeInterval: 20)
-                end()
-                for _ in 0..<20 where !FileManager.default.fileExists(atPath: file) { Thread.sleep(forTimeInterval: 0.5) }
+                for _ in 0..<60 where !FileManager.default.fileExists(atPath: file) { Thread.sleep(forTimeInterval: 1) }
                 let log = try String(contentsOfFile: file, encoding: .utf8), line = String(log.prefix { $0 != "\n" })
                 print("SMOOTH \(round) \(line)")
                 let paper = XCTAttachment(string: log)

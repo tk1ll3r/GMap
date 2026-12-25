@@ -69,6 +69,7 @@ final class RideCamera: NSObject {
         if next != place {
             place = next
             motion.follow(next, on: route)
+            meter?.fixed()
         }
         goal = Pose(y: standing, pitch: pitch)
         wake(link)
@@ -148,7 +149,12 @@ final class RideCamera: NSObject {
     // MARK: Measuring
 
     /// The rider as a part of the map, when there is no arrow on the glass.
-    var drawnRider: Coord? { didSet { meter?.rider = drawnRider } }
+    var drawnRider: Coord? {
+        didSet {
+            meter?.rider = drawnRider
+            if drawnRider != nil, drawnRider != oldValue { meter?.fixed() }
+        }
+    }
     func drawn(encoding: Double, rendering: Double) { meter?.drawn(encoding + rendering) }
 }
 
