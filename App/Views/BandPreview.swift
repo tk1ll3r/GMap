@@ -72,7 +72,7 @@ struct BandPreview: View {
         .clipShape(Capsule())
         .background { Capsule().inset(by: -8).fill(Color(white: 0.16)).overlay(Capsule().inset(by: -8).strokeBorder(Color(white: 0.36), lineWidth: 1.5)) }
     }
-    /// The pictures have north up, with one pixel of their neighbours all around; the glass turns them.
+    /// Every picture has one pixel of its neighbours all around. The glass turns those that are not turned already.
     private func map(_ window: MapWindow) -> some View {
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -259,6 +259,6 @@ struct BandSample: @unchecked Sendable {
             guard let png = painter.paint(cell, tiles: [place: tile], route: map), let image = UIImage(data: Data(png)) else { return nil }
             return Cell(id: i, x: Double(cell.column * MapCell.side) - corner.x, y: Double(cell.row * MapCell.side) - corner.y, image: image)
         }
-        heading = MapPlanner.heading(rider, map)
+        heading = MapPlanner.heading(rider, map) - Double(plan.frame.up) / 10
     }
 }

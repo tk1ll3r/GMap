@@ -8,7 +8,7 @@ import NavCore
 /// Goes along a ride that was really ridden, one [seconds, latitude, longitude, metres per second, course] for each fix,
 /// and prints for every ten seconds what the Band has to take in. The link and the Band are only as quick as told.
 func replay(_ a: [String]) throws {
-    let folder = URL(fileURLWithPath: a[0]), route = try Route.parse(Data(contentsOf: URL(fileURLWithPath: a[1])))[0], mapRoute = MapRoute(route)
+    let folder = URL(fileURLWithPath: a[0]), route = try Route.parse(Data(contentsOf: URL(fileURLWithPath: a[1])))[0], mapRoute = MapRoute(route, isTurned: ProcessInfo.processInfo.environment["NORTH_UP"] == nil)
     let fixes = try JSONDecoder().decode([[Double]].self, from: Data(contentsOf: URL(fileURLWithPath: a[2])))
     let look = try JSONDecoder().decode(BandLook.self, from: Data(a[3].utf8))
     let link = a.count > 4 ? Double(a[4])! : 7000, storing = a.count > 5 ? Double(a[5])! : 0.3
@@ -17,7 +17,7 @@ func replay(_ a: [String]) throws {
     var tiles: [VectorTile.Place: VectorTile] = [:], missing: Set<VectorTile.Place> = []
     /// Pictures on file, those on the glass, and those that are still being written.
     var have: [String] = [], hung: Set<String> = [], writing: [(id: String, done: Double)] = []
-    var budget = 0.0, zoom = 0, sums = (bytes: 0, pictures: 0, zooms: 0, bare: 0, speed: 0.0, count: 0), total = (bytes: 0, pictures: 0, zooms: 0, bare: 0, most: 0)
+    var budget = 0.0, zoom = 0, sums = (bytes: 0, pictures: 0, zooms: 0, bare: 0, speed: 0.0, count: 0), straight = 0, total = (bytes: 0, pictures: 0, zooms: 0, bare: 0, most: 0)
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     print("  until   km/h      KB  pictures  zoom changes  seconds with a gap in the map")
     for (i, f) in fixes.enumerated() {
@@ -57,6 +57,7 @@ func replay(_ a: [String]) throws {
             }
         }
         _ = feed.pos(rider, route: mapRoute)
+        if feed.isStraight { straight += 1 }
         if plan.frame.zoom != zoom { if zoom != 0 { sums.zooms += 1 }; zoom = plan.frame.zoom }
         // `hung` covers the glass only when every picture under it is there.
         if !plan.now.allSatisfy({ have.contains(painter.name($0, tiles: tiles, route: mapRoute)) }) { sums.bare += 1 }
@@ -68,5 +69,5 @@ func replay(_ a: [String]) throws {
             sums = (0, 0, 0, 0, 0, 0)
         }
     }
-    print(String(format: "together %.0f KB, %d pictures, %d zoom changes, %d s with a gap; most in ten seconds %.0f KB", Double(total.bytes) / 1024, total.pictures, total.zooms, total.bare, Double(total.most) / 1024))
+    print(String(format: "together %.0f KB, %d pictures, %d zoom changes, %d s with a gap, %d s straight; most in ten seconds %.0f KB", Double(total.bytes) / 1024, total.pictures, total.zooms, total.bare, straight, Double(total.most) / 1024))
 }

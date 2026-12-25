@@ -39,7 +39,7 @@ struct MapChoices: View {
             } footer: { Text("Bóng địa hình cho thấy đồi núi khi bản đồ thu xa. Mục này tải thêm dữ liệu.") }
             Section {
                 Toggle("Chuyển động mới", isOn: $settings.glides)
-            } footer: { Text("Đang thử: khi đi, bản đồ trượt liên tục theo xe thay vì nhích theo từng tín hiệu GPS.") }
+            } footer: { Text("Đang thử: khi đi, bản đồ trượt liên tục theo xe thay vì nhích theo từng tín hiệu GPS. Trên vòng, đoạn đường thẳng dùng ảnh xoay sẵn để vòng đỡ phải xoay.") }
         }
     }
 

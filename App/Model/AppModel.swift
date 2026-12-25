@@ -170,6 +170,7 @@ final class AppModel: ObservableObject {
             if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
         }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
+        settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
             UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
         }.store(in: &links)

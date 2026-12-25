@@ -160,6 +160,8 @@ test('cells that stay keep their slot', () => {
   assert.deepEqual(first, [['a', 0, 0], ['b', 256, 0], null])
   const second = assign(first, [['b', 256, 0], ['c', 256, 256], ['d', 0, 256]])
   assert.deepEqual(second, [['c', 256, 256], ['b', 256, 0], ['d', 0, 256]])
+  // The page tells by the object itself what it has to hang up again.
+  assert.equal(second[1], first[1])
   // The same picture at another place is another cell.
   assert.deepEqual(assign([['a', 0, 0]], [['a', 0, 512]]), [['a', 0, 512]])
 })

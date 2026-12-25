@@ -2,34 +2,6 @@ import BandLink
 import Foundation
 import NavCore
 
-/// The route as the map draws it.
-public struct MapRoute: Sendable {
-    public let route: Route
-    let id = UUID()
-    /// Pixels: the route itself, and with its pale edge.
-    static let core: Float = 12.5, width: Float = 17
-    /// The same points as the route's, on the flat world square.
-    let points: [SIMD2<Double>]
-    /// Which way names are read, every `pace` metres. Worked out once: a guess that changes on the way there
-    /// would have the same pictures drawn and sent again.
-    private let turns: [UInt8]
-    private static let pace = 10.0
-
-    public init(_ route: Route) {
-        self.route = route
-        points = route.points.map(MapFrame.flat)
-        let headings = stride(from: 0, through: route.length, by: Self.pace).map { MapPlanner.heading(route, $0) }
-        var turn: Int?
-        turns = headings.indices.map { i in
-            // Straight to what will be right after a bend, instead of turning twice in it.
-            let now = MapPlanner.turn(turn, headings[i], soon: headings[min(i + 6, headings.count - 1)])
-            turn = now
-            return UInt8(now)
-        }
-    }
-    func turn(at meters: Double) -> Int { Int(turns[min(max(Int(meters / Self.pace), 0), turns.count - 1)]) }
-}
-
 /// Draws the squares of the Band's map.
 public struct MapPainter: Sendable {
     private let look: BandLook
@@ -46,6 +18,7 @@ public struct MapPainter: Sendable {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func add(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { for b in $0 { hash = (hash ^ UInt64(b)) &* 0x100_0000_01b3 } } }
         for v in [Self.version, look.sharpness.side, Int(look.route.hex), Int(look.arrow.hex), cell.frame.zoom, cell.column, cell.row] { add(v) }
+        if cell.frame.up != 0 { for v in [cell.frame.up, Int(cell.frame.corner.x), Int(cell.frame.corner.y)] { add(v) } }
         look.paper.rawValue.utf8.forEach { add(Int($0)) }
         for (i, place) in cell.tiles.enumerated() where tiles[place] != nil { add(i) }
         for line in (route?.lines(in: cell) ?? []) + (route?.arrows(in: cell) ?? []) {
@@ -83,6 +56,10 @@ public struct MapPainter: Sendable {
 
     /// The finished picture as PNG; nil only when it cannot be packed.
     public func paint(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> Bytes? {
+        IndexedPNG.encode(pixels(cell, tiles: tiles, route: route), width: look.sharpness.side, palette: palette.colors.map { SIMD3<UInt8>($0) })
+    }
+    /// A number of the palette for each.
+    func pixels(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> [UInt8] {
         let side = look.sharpness.side
         var raster = Raster(side: side, units: MapCell.side + 2 * MapCell.lap, background: palette.land)
         // In a coarse picture the smallest things are only noise, and take room.
@@ -118,11 +95,10 @@ public struct MapPainter: Sendable {
         }
         if let route { draw(route, cell, &raster) }
         if writes { write(names.names(in: cell, tiles: tiles, route: route), cell, &raster) }
-        let indices = raster.pixels.map { p -> UInt8 in
+        return raster.pixels.map { p -> UInt8 in
             let i = SIMD3<Int>(p.clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 255)) / 8)
             return palette.nearest[i.x << 10 | i.y << 5 | i.z]
         }
-        return IndexedPNG.encode(indices, width: side, palette: palette.colors.map { SIMD3<UInt8>($0) })
     }
 
     private func draw(_ route: MapRoute, _ cell: MapCell, _ raster: inout Raster) {
@@ -174,17 +150,22 @@ public struct MapPainter: Sendable {
 
     /// From a tile's own 0...1 square to the pixels of a cell.
     private struct Placement {
-        private let side: Float, start: SIMD2<Float>
+        private let start: SIMD2<Float>
+        /// Along the tile's upper edge, and down its side.
+        private let right: SIMD2<Float>, down: SIMD2<Float>
         init(_ tile: VectorTile.Place, _ cell: MapCell) {
-            let n = Double(1 << tile.zoom)
+            let n = Double(1 << tile.zoom), side = cell.frame.world / n
             let corner = SIMD2(Double(tile.x), Double(tile.y)) / n
-            side = Float(cell.frame.world / n)
+            right = SIMD2<Float>(cell.frame.turned(SIMD2(side, 0)))
+            down = SIMD2<Float>(cell.frame.turned(SIMD2(0, side)))
             start = cell.pixel(cell.frame.point(corner))
         }
-        func point(_ p: SIMD2<Float>) -> SIMD2<Float> { start + side * p }
+        func point(_ p: SIMD2<Float>) -> SIMD2<Float> { start + right * p.x + down * p.y }
         func shows(_ low: SIMD2<Float>, _ high: SIMD2<Float>) -> Bool {
             let margin: Float = 20, end = Float(MapCell.side) + margin
-            return all(point(low) .< end) && all(point(high) .> -margin)
+            let middle = point((low + high) / 2), half = (high - low) / 2
+            let reach = SIMD2(abs(right.x) * half.x + abs(down.x) * half.y, abs(right.y) * half.x + abs(down.y) * half.y)
+            return all(middle - reach .< end) && all(middle + reach .> -margin)
         }
     }
 }

@@ -250,7 +250,7 @@ export default {
       // A picture may have been deleted while this message was on its way: leave its place empty and say so.
       const there = p.cells.filter((c) => this.have.includes(c[0]))
       const cells = assign(p.new ? this.cells.map(() => null) : this.cells, there)
-      if (this.at) cells.forEach((c, k) => { if (c !== this.cells[k]) this.slots.splice(k, 1, slot(k, c, this.at)) })
+      if (this.at) cells.forEach((c, k) => { if (c !== this.cells[k]) this.put(k, c) })
       this.cells = cells
       this.have = latest(this.have, there.map((c) => c[0]))
       this.glide.set(p.pos, Date.now(), !!p.new || !this.charted)
@@ -326,7 +326,7 @@ export default {
     const view = this.finger.view || ride
     if (stale(this.at, view)) {
       this.at = { x: Math.round(view.x), y: Math.round(view.y), a: view.a }
-      this.cells.forEach((c, k) => { if (c || this.slots[k].src) this.slots.splice(k, 1, slot(k, c, this.at)) })
+      this.cells.forEach((c, k) => { if (c || this.slots[k].src) this.put(k, c) })
       this.cost = Date.now() - now
     }
     const p = turned(view.x - this.at.x, view.y - this.at.y, this.at.a)
@@ -339,6 +339,13 @@ export default {
       this.ms = m
     }
     if (ride.done && !this.finger.view) this.halt()
+  },
+  // Only what has changed: with another entry in its list the page would go through all of them, which takes a slow Band
+  // a third of a second.
+  put(k, cell) {
+    const now = this.slots[k], next = slot(k, cell, this.at)
+    if (now.src !== next.src) now.src = next.src
+    now.s = next.s
   },
   halt() {
     clearInterval(this.moving)

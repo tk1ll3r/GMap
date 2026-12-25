@@ -77,6 +77,7 @@ final class BandManager: ObservableObject {
 
     private let radio = BandRadio()
     private let mapper = BandMapper()
+    var turnsPictures: Bool { get { mapper.isTurned } set { mapper.isTurned = newValue } }
     let latencyTrace = LatencyTrace()
     private var session: BandSession? { didSet { wire.session = session } }
     private var keys: [Bytes] = []

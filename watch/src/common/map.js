@@ -109,11 +109,13 @@ export function mark(ride, view, spot) {
   return spin(spot.x + p.x + c.x, spot.y + p.y + c.y, a)
 }
 
-// Hands the cells of a set to picture slots. A cell that stays keeps its slot, so nothing flickers.
+// Hands the cells of a set to picture slots. A cell that stays keeps its slot and stays the very same object: the page hangs up
+// every picture whose cell is another one, and that holds a slow Band up for a third of a second.
 export function assign(slots, cells) {
-  const next = slots.map((s) => (s && cells.find((c) => c[0] === s[0] && c[1] === s[1] && c[2] === s[2])) || null)
+  const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+  const next = slots.map((s) => (s && cells.some((c) => same(c, s)) ? s : null))
   for (const c of cells) {
-    if (next.some((s) => s && s[0] === c[0] && s[1] === c[1] && s[2] === c[2])) continue
+    if (next.some((s) => s && same(c, s))) continue
     const free = next.indexOf(null)
     if (free < 0) break
     next[free] = c

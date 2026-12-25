@@ -63,7 +63,9 @@ if arguments.count >= 4, arguments[1] == "hud" {
 let folder = URL(fileURLWithPath: arguments[1]), out = URL(fileURLWithPath: arguments[3])
 func number(_ i: Int, _ fallback: Double) -> Double { arguments.count > i ? Double(arguments[i]) ?? fallback : fallback }
 let route = try Route.parse(Data(contentsOf: URL(fileURLWithPath: arguments[2])))[0]
-let mapRoute = MapRoute(route)
+/// `NORTH_UP=1`: no pictures that are turned already, for comparison.
+let isTurned = ProcessInfo.processInfo.environment["NORTH_UP"] == nil
+let mapRoute = MapRoute(route, isTurned: isTurned)
 let from = number(4, 0), to = min(number(5, route.length), route.length), speed = number(6, 9)
 /// Bytes a second that the link is taken to carry.
 let link = number(7, 15000)
@@ -78,7 +80,9 @@ var script: [[Any]] = [], frames: [[String: Any]] = []
 var painted = 0, bytes = 0, budget = 0.0, switches = 0, late = 0
 var painting = 0.0
 /// Places and pictures that were on the glass at some time, against all that were sent.
-var places: Set<[Int]> = [], wanted: Set<String> = []
+var places: Set<MapCell> = [], wanted: Set<String> = []
+/// Seconds with pictures that need no turning, and how many were on the glass, second by second.
+var straight = 0, under = 0
 /// The longest time it took to find out the names of the pictures of one plan.
 var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -121,7 +125,7 @@ while meters <= to {
     feed.update(plan) { painter.name($0, tiles: tiles, route: mapRoute) }
     naming = max(naming, Double(DispatchTime.now().uptimeNanoseconds - asked) / 1e6)
     for cell in plan.now {
-        places.insert([cell.frame.zoom, cell.column, cell.row])
+        places.insert(MapCell(frame: cell.frame, column: cell.column, row: cell.row))
         wanted.insert(painter.name(cell, tiles: tiles, route: mapRoute))
     }
     // What came in the last second has been written to file and reported by now.
@@ -159,6 +163,8 @@ while meters <= to {
     }
     if let pos = feed.pos(rider, route: mapRoute) { note(second, wire.message(.map, pos, envelope: true)); shown = pos.merging(shown ?? [:]) { $1 } }
     if !feed.isShowing { late += 1 }
+    if feed.isStraight { straight += 1 }
+    under += plan.now.count
     var face = BandFace()
     face.progress = p
     face.kph = Int(speed * 3.6)
@@ -170,13 +176,14 @@ while meters <= to {
     if let update = wire.update(face.fields(look, on: feed.isShowing ? .map : .text, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom
+    frame["up"] = plan.frame.up
     frame["meters"] = meters
     frame["cells"] = frame["cells"] ?? NSNull()
     frames.append(frame)
     second += 1
     meters += speed
 }
-print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
+print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, \(Int(100 * Double(straight) / second)) % of the time straight, \(under * 10 / max(frames.count, 1)) tenths of a picture under the glass, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
 try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
 let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
 try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

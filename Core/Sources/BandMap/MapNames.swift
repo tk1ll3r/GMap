@@ -6,7 +6,7 @@ struct PlacedName: Sendable {
     let text: String
     let size: Float
     /// Middle of the text, on the middle of the street.
-    let middle: SIMD2<Double>
+    var middle: SIMD2<Double>
     /// Along the text, one pixel long.
     var along: SIMD2<Float>
     let half: Float
@@ -15,6 +15,13 @@ struct PlacedName: Sendable {
         let reach = SIMD2<Double>(SIMD2(abs(along.x), abs(along.y)) * half + size)
         let low = middle - reach - cell.origin, high = middle + reach - cell.origin, side = Double(MapCell.side)
         return low.x < side && low.y < side && high.x > 0 && high.y > 0
+    }
+    /// From the pictures with north up to those of `frame`.
+    func placed(_ frame: MapFrame) -> PlacedName {
+        var name = self
+        name.middle = frame.place(middle)
+        name.along = SIMD2<Float>(frame.turned(SIMD2<Double>(along)))
+        return name
     }
     /// The right way round for a ride in the direction `turn`: from the left, or from below when it runs nearly straight up.
     func upright(_ turn: Int) -> PlacedName {
@@ -26,6 +33,7 @@ struct PlacedName: Sendable {
 }
 
 /// Works out where names go. Every tile is on its own, so that the pictures on both sides of an edge agree.
+/// The places are the same whichever way the pictures are turned.
 final class MapNames: @unchecked Sendable {
     private struct Key: Hashable { let place: VectorTile.Place; let zoom: Int; let route: UUID? }
     private let lock = NSLock()
@@ -36,14 +44,14 @@ final class MapNames: @unchecked Sendable {
             guard let tile = tiles[place] else { return [] }
             let key = Key(place: place, zoom: cell.frame.zoom, route: route?.id)
             if let names = lock.withLock({ known[key] }) { return names }
-            let names = Self.place(tile, place, cell.frame, route)
+            let names = Self.place(tile, place, MapFrame(zoom: cell.frame.zoom), route)
             lock.withLock {
                 if known.count > 40 { known = [:] }
                 known[key] = names
             }
             return names
         }
-        .filter { $0.touches(cell) }.map { $0.upright(cell.turn) }
+        .map { $0.placed(cell.frame) }.filter { $0.touches(cell) }.map { $0.upright(cell.turn) }
     }
 
     /// From the middle of a letter to the top of its accents, for a letter size of 1.
@@ -54,6 +62,7 @@ final class MapNames: @unchecked Sendable {
     /// Too many, and too short for a name.
     private static let alleys = ["Hẻm ", "Ngõ ", "Ngách ", "Kiệt "]
 
+    /// `frame`: with north up.
     static func place(_ tile: VectorTile, _ place: VectorTile.Place, _ frame: MapFrame, _ route: MapRoute?) -> [PlacedName] {
         guard let letters = Letters.shared else { return [] }
         let n = Double(1 << place.zoom)

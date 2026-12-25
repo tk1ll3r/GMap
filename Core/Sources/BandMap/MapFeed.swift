@@ -38,10 +38,11 @@ public struct MapFeed: Sendable {
     private var origin = SIMD2<Int>(0, 0)
     /// What the page was last told to show.
     private var shown: [Tile] = []
-    private struct Tile: Equatable { let cell: MapCell; let name: String }
+    private struct Tile: Hashable { let cell: MapCell; let name: String }
     private var told: [String: WireValue] = [:]
     private var waitingSince: Date?
-    private var angle = 0
+    /// The direction that points up the glass.
+    private var angle = 0.0
     /// How pictures are packed; not every page and perhaps not every Band takes the quicker way.
     private var isWide = true
     /// See `MapWindow.tilt`.
@@ -61,6 +62,8 @@ public struct MapFeed: Sendable {
     public var isShowing: Bool { frame != nil }
     /// Ten times the zoom of the shown map.
     public var zoom: Int? { frame?.zoom }
+    /// The Band hangs the pictures up as they are, without turning them.
+    public var isStraight: Bool { told["a"] == .int(0) }
 
     /// The page has just opened; it still has these pictures. `wide`: it can read `Parcel.wide`.
     public mutating func restart(have: [String], wide: Bool = true) {
@@ -165,7 +168,8 @@ public struct MapFeed: Sendable {
             } else { continue }
             places.insert(cell.place)
         }
-        guard tiles != shown else { return nil }
+        // In another order they are still the same map.
+        guard Set(tiles) != Set(shown) else { return nil }
         shown = tiles
         told = position(rider, route)
         // `new`: positions do not compare with those of the last set.
@@ -187,7 +191,7 @@ public struct MapFeed: Sendable {
     /// A position is this old when the page gets it.
     static let lag = 0.4
     /// Degrees between two directions of the map.
-    static let step = 5
+    static let step = 5.0
     private mutating func position(_ rider: MapRider, _ route: MapRoute?) -> [String: WireValue] {
         guard let frame else { return [:] }
         var angle = angle
@@ -199,10 +203,13 @@ public struct MapFeed: Sendable {
             } else if meters > 0 { coord = Geo.move(coord, bearing: rider.heading, meters: meters) }
             // Up on the glass, which is not where the ride goes when everything lies across the wrist.
             let heading = Geo.normalize(MapPlanner.heading(rider, route, later: meters) - Double(tilt))
-            // A road that runs between two steps must not make the map waver.
-            if Geo.headingGap(heading, Double(angle)) > Double(Self.step) * 0.7 { angle = Int((heading / Double(Self.step)).rounded()) * Self.step % 360 }
+            // Along a straight stretch the way of the pictures themselves. Elsewhere in steps, and
+            // a road that runs between two of them must not make the map waver.
+            if let along = rider.along, route?.straight(at: along + meters) != nil {
+                angle = heading
+            } else if Geo.headingGap(heading, angle) > Self.step * 0.7 { angle = (heading / Self.step).rounded() * Self.step }
             let p = frame.point(coord) - SIMD2(Double(origin.x), Double(origin.y)) * Double(MapCell.side)
-            return [.int(Int(p.x.rounded())), .int(Int(p.y.rounded())), .int(angle)]
+            return [.int(Int(p.x.rounded())), .int(Int(p.y.rounded())), .int(Int(Geo.normalize(angle - Double(frame.up) / 10).rounded()) % 360)]
         }
         let here = place(0)
         self.angle = angle
@@ -214,6 +221,6 @@ public struct MapFeed: Sendable {
     public func spot(_ look: [Int]) -> MapSpot? {
         guard look.count == 4, let frame, look[0] == number, look[1...2].allSatisfy({ abs($0) < 20_000 }) else { return nil }
         let p = SIMD2(Double(look[1] + origin.x * MapCell.side), Double(look[2] + origin.y * MapCell.side))
-        return MapSpot(flat: frame.flat(p), heading: Geo.normalize(Double(look[3])))
+        return MapSpot(flat: frame.flat(p), heading: Geo.normalize(Double(look[3]) + Double(frame.up) / 10))
     }
 }

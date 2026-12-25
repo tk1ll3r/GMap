@@ -12,6 +12,11 @@ final class BandMapper {
     /// The map has just come onto the glass or left it: time for the words of the other face.
     var onFace: () -> Void = {}
 
+    /// Straight stretches of the road get pictures that are turned already.
+    var isTurned = true {
+        didSet { if isTurned != oldValue, let route { self.route(route.route) } }
+    }
+
     private let store = TileStore.shared
     private var look = BandLook()
     private var painter = MapPainter()
@@ -74,7 +79,7 @@ final class BandMapper {
         names = [:]
     }
     func route(_ new: Route) {
-        route = MapRoute(new)
+        route = MapRoute(new, isTurned: isTurned)
         names = [:]
         fetchedTo = 0
         fetch(from: 0)
@@ -100,7 +105,7 @@ final class BandMapper {
         if notedAt.timeIntervalSinceNow < -10 {
             notedAt = Date()
             Journal.add(.band, "Bản đồ trên vòng: \(word.have.count) ảnh, đã nhận \(word.load) KB trong \(Int(-openedAt.timeIntervalSinceNow)) s, "
-                + "mỗi bước \(word.ms) ms, lâu nhất \(longest) ms, vẽ \(word.draw) ms, xoay hết \(word.hang) ms, "
+                + "mỗi bước \(word.ms) ms, lâu nhất \(longest) ms, vẽ \(word.draw) ms\(feed.isStraight ? " (ảnh thẳng)" : ""), xoay hết \(word.hang) ms, "
                 + "mỗi ảnh đọc \(word.read / max(word.got, 1)) ms, ghi \(word.write / max(word.got, 1)) ms\(looking == nil ? "" : ", đang kéo bằng tay")")
             longest = 0
         }
