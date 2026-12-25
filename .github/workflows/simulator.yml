@@ -28,6 +28,8 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           code=0
+          # Some of these Macs know no simulators in their first minutes.
+          for i in 1 2 3 4 5 6 7 8 9; do xcrun simctl list devices available | grep -q 'iPhone 17 Pro (' && break; echo "no iPhone 17 Pro yet ($i)"; sleep 10; done
           for name in $ONLY; do set -- "$@" "-only-testing:DuongDiUITests/RideTests/$name"; done
           [ "$RELEASE" != true ] || set -- "$@" -configuration Release
           xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \

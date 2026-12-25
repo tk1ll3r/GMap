@@ -28,7 +28,7 @@ IPA chưa ký. Cắm cáp, mở khoá iPhone rồi chạy `scripts/install.sh`: 
 
 ## Thử app trên vòng mà không cần vòng
 
-`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật.
+`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật. Những gì đã đo được nằm ở `docs/band-drawing.md` (vẽ trên vòng) và `docs/band-latency.md` (đường truyền).
 
 ## Dữ liệu đường để tìm đường khi mất mạng
 
@@ -45,7 +45,7 @@ Phiên bản Valhalla trong script phải trùng với phiên bản bên trong a
 App dùng tệp cho ba việc, đều không cần mạng:
 
 - Tìm `391/31/9 Trần Hưng Đạo`, `số 9 hẻm 391/31`, `9 xẹt 3`… Hẻm nào chưa có dữ liệu thì kết quả ghi “Chưa rõ hẻm …” và dẫn tới chỗ gần nhất đã biết.
-- 400 m cuối chuyến, điện thoại và vòng hiện số nhà đang đi ngang, ví dụ “Số 345 · hẻm 391 phải”.
+- 400 m cuối chuyến, điện thoại hiện số nhà đang đi ngang, ví dụ “Số 345 · hẻm 391 phải”. Vòng hiện “345 · hẻm 391 phải” ở chỗ tên đường.
 - Tới nơi, vòng ghi các nhánh phải vào: “Hẻm 391/31 · số 9”.
 
 Thêm `--test` thì script để riêng 1.600 địa chỉ và dựng một tệp không có chúng, để đo app tìm lệch bao nhiêu. Cách chạy nằm ở đầu `scripts/build_numbers.py`.
