@@ -12,6 +12,8 @@ public struct BandWords: Equatable, Sendable {
     public var signs: [Sign] = []
     /// The street line holds a warning instead of a name.
     public var isNote = false
+    /// The street line holds something to be read at a glance: rather smaller letters than letters that move.
+    public var isStill = false
     public var cameraLimit = 0
     public var kph: Int?, limit: Int?
     public var over = false
@@ -319,7 +321,7 @@ public struct BandLayout: Equatable, Sendable {
         var box = box
         let scale = self.scale(.street), width = min(box.width * scale, size.x - 8) / scale - 2, isTall = box.height > 40
         let tall = most, most = min(box.height * 0.78, most), least = min(22, most - 3)
-        if let size = Self.fit(w.street, width, isTall ? tall : most, w.isNote ? 15 : least) { box.font = size } else if look.scroll, !w.isNote {
+        if let size = Self.fit(w.street, width, isTall ? tall : most, w.isNote || w.isStill ? 15 : least) { box.font = size } else if look.scroll, !w.isNote {
             box.font = min(most, 27)
             runs = true
         } else {
@@ -391,7 +393,8 @@ public struct BandLayout: Equatable, Sendable {
     private static func fit(_ text: String, _ width: Double, _ most: Double, _ least: Double) -> Double? {
         let wide = Letters.width(text)
         guard wide > 0 else { return most }
-        let size = min(most, (width / wide * 2).rounded(.down) / 2)
+        // The Band has whole sizes only: it made 16 out of 15.5, and the last word was gone.
+        let size = min(most, (width / wide).rounded(.down))
         return size >= least ? size : nil
     }
     /// `within`: the room of a part of which not all may be there. It stays where it is when more of it comes.

@@ -105,7 +105,7 @@ struct AreaPicker: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                FrameMap(start: model.fix?.coord, margin: Self.margin) { area = OfflineArea(name: "", $0, $1) }
+                FrameMap(start: model.moment.fix?.coord, margin: Self.margin) { area = OfflineArea(name: "", $0, $1) }
                     .overlay {
                         RoundedRectangle(cornerRadius: 12).strokeBorder(.blue, lineWidth: 3).padding(Self.margin).allowsHitTesting(false)
                     }

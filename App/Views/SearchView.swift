@@ -15,6 +15,8 @@ struct SearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var results: [SavedPlace] = []
+    /// What the app knows by itself about a house number: there at once, and without a network.
+    @State private var doors: [SavedPlace] = []
     @State private var searching = false
     @State private var problem: String?
     @FocusState private var focused: Bool
@@ -36,6 +38,7 @@ struct SearchView: View {
                     section("Gần đây", model.library.recents, "clock.fill", .gray)
                     if !model.library.recents.isEmpty { Button("Xoá lịch sử", role: .destructive) { model.library.clearRecents() } }
                 } else {
+                    ForEach(doors) { row($0, "signpost.right.fill", .blue) }
                     if searching { HStack { ProgressView(); Text("Đang tìm…") } }
                     if let problem { Text(problem).foregroundStyle(.secondary) }
                     ForEach(results) { row($0, "mappin", .red) }
@@ -68,11 +71,14 @@ struct SearchView: View {
     private func search() async {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = nil
-        guard query.count >= 2, SharedLink.read(query) == nil else { results = []; searching = false; return }
+        guard query.count >= 2, SharedLink.read(query) == nil else { results = []; doors = []; searching = false; return }
+        let known = await model.doors(query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
+        guard !Task.isCancelled else { return }
+        doors = known
         do {
             try await Task.sleep(nanoseconds: 400_000_000)
             searching = true
-            let here = model.fix?.coord
+            let here = model.moment.fix?.coord
             let found: [SearchHit]
             do { found = try await Services.within(model.offline.areas.isEmpty ? 40 : 6) { try await Services.search(query, near: here) } } catch {
                 // The stored map knows names as well.
@@ -85,13 +91,13 @@ struct SearchView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            results = SearchOrder.sort(found, words: query, near: here)
-            if found.isEmpty { problem = "Không tìm thấy. Thử tên khác hoặc nhấn giữ trên bản đồ." }
+            (doors, results) = SearchOrder.merge(known, SearchOrder.sort(found, words: query, near: here), words: query)
+            if found.isEmpty, doors.isEmpty { problem = "Không tìm thấy. Thử tên khác hoặc nhấn giữ trên bản đồ." }
             searching = false
         } catch {
             guard !Task.isCancelled else { return }
             searching = false
-            problem = error.localizedDescription
+            problem = doors.isEmpty ? error.localizedDescription : "Không hỏi được máy chủ. Số nhà lấy từ dữ liệu trong máy."
         }
     }
 
@@ -135,19 +141,20 @@ struct SearchView: View {
 
 struct NearbyView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     let kind: PlaceKind
     let title: String
     let symbol: String
     let colour: Color
     let choose: (SavedPlace) -> Void
     var body: some View {
-        let found = model.fix.map { Array(model.places.near($0.coord, meters: 20_000, kinds: [kind]).prefix(50)) } ?? []
+        let found = moment.fix.map { Array(model.places.near($0.coord, meters: 20_000, kinds: [kind]).prefix(50)) } ?? []
         List {
             ForEach(found, id: \.place.id) { item in
                 let p = SavedPlace(item.place)
                 Button { choose(p) } label: { PlaceRow(symbol: symbol, colour: colour, name: p.name, note: p.address, coord: p.coord) }
             }
-            if found.isEmpty { Text(model.fix == nil ? "Đang chờ GPS…" : "Không có điểm nào trong 20 km.").foregroundStyle(.secondary) }
+            if found.isEmpty { Text(moment.fix == nil ? "Đang chờ GPS…" : "Không có điểm nào trong 20 km.").foregroundStyle(.secondary) }
         }
         .listStyle(.plain)
         .navigationTitle(title)

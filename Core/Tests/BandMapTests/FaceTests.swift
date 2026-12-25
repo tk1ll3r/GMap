@@ -126,6 +126,44 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(trips[2], trips[0])
         XCTAssertEqual(face.words(look, on: .text).then, p.then?.turn.rawValue ?? "")
     }
+    /// The last street before a house: its numbers stand where its name was, all of them at once.
+    func testHouseNumbersBesideTheRoad() throws {
+        let route = try route()
+        var guide = Guide(route)
+        guard case .onRoute(let p) = guide.update(Fix(coord: route.position(at: 200).0, accuracy: 5, speed: 8, course: nil, time: Date())).0 else {
+            return XCTFail("not on the route")
+        }
+        var face = BandFace()
+        face.progress = p
+        face.kph = 29
+        let before = [BandLook.Face.map, .text].map { BandLayout(face.words(BandLook(), on: $0), on: $0) }
+        for words in ["331 · hẻm 391 trái", "1345 · hẻm 1391B phải", "9 · tới số 24", "Hẻm 391 bên trái"] {
+            (face.beside, face.door) = (words, "Hẻm 391/31 · số 9")
+            for (side, old) in zip([BandLook.Face.map, .text], before) {
+                let w = face.words(BandLook(), on: side), layout = BandLayout(w, on: side), box = try XCTUnwrap(layout.boxes[.street])
+                XCTAssertEqual(w.street, words)
+                XCTAssertFalse(layout.runs, words)
+                XCTAssertFalse(layout.isDouble, words)
+                XCTAssertGreaterThanOrEqual(box.font, 15, words)
+                XCTAssertLessThanOrEqual(Letters.width(words) * box.font, box.width, words)
+                XCTAssertEqual(layout.boxes[.panel], old.boxes[.panel], "the map must not jump")
+                XCTAssertEqual(layout.window, old.window)
+            }
+        }
+        // In the alley: the name of the next street while there is one, else what is written over the door.
+        face.beside = nil
+        XCTAssertEqual(face.words(BandLook(), on: .map).street, p.next.street.isEmpty ? "Hẻm 391/31 · số 9" : p.next.street)
+        // A warning goes before all that.
+        (face.beside, face.problem) = ("331 · hẻm 391 trái", "GPS yếu")
+        XCTAssertEqual(face.words(BandLook(), on: .map).street, "GPS yếu")
+        XCTAssertFalse(face.words(BandLook(), on: .map).isStill)
+        // Whoever wants no line there gets none.
+        var bare = BandLook()
+        bare.onMap = [.speed]
+        XCTAssertEqual(face.words(bare, on: .map).street, "GPS yếu")
+        face.problem = nil
+        XCTAssertEqual(face.words(bare, on: .map).street, "")
+    }
     func testRidingWithoutARoute() {
         var face = BandFace()
         face.road = "Lê Lợi"

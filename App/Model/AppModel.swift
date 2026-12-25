@@ -13,11 +13,8 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var stage = Stage.browse { didSet { location.needsCompass = !isRiding } }
-    @Published private(set) var fix: Fix?
     /// Where the last fix that was good for anything has the rider, for drawing them until the next one.
     private(set) var rider: RideMotion.Place?
-    /// Where the phone points; only of use while standing.
-    @Published private(set) var compass: Double?
     @Published private(set) var routes: [Route] = []
     /// They were found on this phone, not by the server.
     @Published private(set) var ownRoutes = false
@@ -32,23 +29,10 @@ final class AppModel: ObservableObject {
     /// The iPhone gives this app only a rough place, which is of no use on a road.
     @Published private(set) var isRough = false
 
-    @Published private(set) var progress: RideProgress?
-    /// The rider follows the route right now, so the map draws them on its line.
-    @Published private(set) var isOnLine = false
-    /// Why there is no next turn to show.
-    @Published private(set) var note: RideNote?
     private var noted: String?
-    /// Seconds and metres to the destination, as known last.
-    @Published private(set) var remaining: (seconds: Double, meters: Double)?
     @Published private(set) var rerouting = false
     /// The rider has added a stop: that request goes on although the old route is being followed.
     @Published private(set) var changingTrip = false
-    /// "GPS yếu" and the like; nil when all is well.
-    @Published private(set) var problem: String?
-    @Published private(set) var limit: SpeedSection?
-    @Published private(set) var camera: CameraAlert?
-    /// Signs, cameras and limits on the road ahead of a ride without a route, nearest first.
-    @Published private(set) var ahead: [Ahead] = []
     /// The Band's face for riding without a route: whether it is up, or what it waits for.
     @Published private(set) var hud = HudClock.State.off
     /// A ride that was cut off a short while ago.
@@ -61,6 +45,7 @@ final class AppModel: ObservableObject {
     /// Words from a shared link that only has a name; the search screen opens with them.
     @Published var searchFor: String?
 
+    let moment = RideMoment()
     let settings = Settings()
     let library = Library()
     let band = BandManager()
@@ -68,6 +53,13 @@ final class AppModel: ObservableObject {
     let roads = RoadFiles()
     let places: PlaceStore
     let signs: SignStore
+    /// House numbers and alleys of TP.HCM. Read when somebody looks for an address for the first time.
+    private var houses: HouseNumbers?
+    private var housesRead: Task<HouseNumbers?, Never>?
+    /// The address that the ride goes to, when it is one.
+    private var door: HouseAddress?
+    /// Close to it: the houses beside the rider.
+    private var beside: HouseNumbers.Passing?
     @Published private(set) var cameras = PlaceStore([])
 
     private let location = LocationService()
@@ -75,8 +67,6 @@ final class AppModel: ObservableObject {
     private let activity = RideActivity()
     private let road = RoadReader()
     private var roadSigns = RoadSignStore([])
-    /// The street under the wheels while riding without a route.
-    @Published private(set) var street: String?
     private var hudClock = HudClock()
     private var hudTimer: Timer?
     /// It is up now, and no other ride has pushed it aside.
@@ -115,10 +105,21 @@ final class AppModel: ObservableObject {
         if isOnLine, let progress { return progress.heading }
         return isRiding || (fix?.speed ?? 0) > 1.5 ? lastCourse : compass ?? lastCourse
     }
-    /// Where the map draws the rider. On the route they stick to the road instead of wobbling with the GPS; off it they are where they are.
-    var place: Coord? { isOnLine ? progress?.coord ?? fix?.coord : fix?.coord }
     var isRiding: Bool { isDriving || stage == .roaming }
-    var kph: Double { max(0, (fix?.speed ?? 0) * 3.6) }
+    private var kph: Double { moment.kph }
+    // The moment's values by their own names. Private: a screen that shows one of them has to watch `moment`.
+    private var fix: Fix? { get { moment.fix } set { moment.fix = newValue } }
+    private var compass: Double? { get { moment.compass } set { moment.compass = newValue } }
+    private var progress: RideProgress? { get { moment.progress } set { moment.progress = newValue } }
+    private var isOnLine: Bool { get { moment.isOnLine } set { moment.isOnLine = newValue } }
+    private var note: RideNote? { get { moment.note } set { moment.note = newValue } }
+    private var remaining: (seconds: Double, meters: Double)? { get { moment.remaining } set { moment.remaining = newValue } }
+    private var problem: String? { get { moment.problem } set { moment.problem = newValue } }
+    private var limit: SpeedSection? { get { moment.limit } set { moment.limit = newValue } }
+    private var camera: CameraAlert? { get { moment.camera } set { moment.camera = newValue } }
+    private var ahead: [Ahead] { get { moment.ahead } set { moment.ahead = newValue } }
+    private var street: String? { get { moment.street } set { moment.street = newValue } }
+    private var house: String? { get { moment.house } set { moment.house = newValue } }
     /// The rider's place, once it is good enough to start a route from: a place that is off by a street gives a route from there.
     private var sharp: Fix? {
         guard let fix else { return nil }
@@ -346,6 +347,9 @@ final class AppModel: ObservableObject {
         leaveRoad()
         clock = RerouteClock()
         ledBack = 0
+        // A shop has a name of its own, and its address stands below.
+        door = HouseAddress(trip.destination.name) ?? HouseAddress(trip.destination.address)
+        if door != nil { Task { _ = await readHouses() } }
         begin(route, from: from)
         stage = .driving(trip)
         following = true
@@ -590,8 +594,9 @@ final class AppModel: ObservableObject {
         last.problem = nil
         last.arrived = true
         activity.arrive(last)
-        band.arrive(trip.destination.name)
-        let end = isTrial ? "Chạy thử xong." : "Đã đến \(trip.destination.name)."
+        // From here on the rider needs to know which alleys to take.
+        band.arrive(door?.brief?.replacingOccurrences(of: " · ", with: "\n") ?? trip.destination.name)
+        let end = isTrial ? "Chạy thử xong." : "Đã đến \(trip.destination.name)." + (door?.brief == nil ? "" : " Lối vào: \(door?.way ?? "").")
         finish()
         // Still a word of the ride, whatever the HUD may say from now on.
         if settings.voice { voice.say("Bạn đã đến nơi", urgent: true) }
@@ -609,6 +614,9 @@ final class AppModel: ObservableObject {
         progress = nil
         isOnLine = false
         note = nil
+        door = nil
+        beside = nil
+        house = nil
         remaining = nil
         rerouting = false
         changingTrip = false
@@ -710,6 +718,11 @@ final class AppModel: ObservableObject {
             rider = .init(coord: p.coord, heading: p.heading, speed: fix.speed ?? 0, along: p.along, time: fix.time)
             note = rerouting && !changingTrip ? .searching : nil
             remaining = (p.secondsLeft, p.left)
+            beside = p.left <= Self.closeToTheDoor ? door.flatMap {
+                houses?.passing(p.coord, heading: p.heading, to: $0, at: trip.destination.coord, ahead: route?.rest(from: p.along))
+            } : nil
+            let words = p.left <= Self.closeToTheDoor ? door.flatMap { beside?.text(for: $0) ?? $0.brief } : nil
+            if house != words { house = words }
             moveBand(fix, p)
             if guide.wrongWay {
                 problem = "Bạn đang đi ngược hướng"
@@ -741,6 +754,25 @@ final class AppModel: ObservableObject {
         activity.update(activityState(progress))
         band.show(bandFace, camera: progress.map { cameraWatch.next(along: $0.along) } ?? CameraWatch.next(fix, cameras: cameras))
     }
+    /// Metres before the end where the house numbers begin to matter.
+    private static let closeToTheDoor = 400.0
+    /// Made by scripts/build_numbers.sh. Without it the app has no house numbers of its own, and everything else goes on.
+    nonisolated static let houseFile = Bundle.main.url(forResource: "numbers", withExtension: "bin")
+    private func readHouses() async -> HouseNumbers? {
+        let read = housesRead ?? Task.detached(priority: .userInitiated) {
+            // `-houses <file>`: a town of its own for `testAnAlley`.
+            let file = UserDefaults.standard.string(forKey: "houses").map { URL(fileURLWithPath: $0) } ?? Self.houseFile
+            return file.flatMap { try? Data(contentsOf: $0) }.flatMap { HouseNumbers($0) }
+        }
+        housesRead = read
+        houses = await read.value
+        return houses
+    }
+    /// Places that an address in TP.HCM may mean. Needs no network.
+    func doors(_ words: String) async -> [HouseNumbers.Spot] {
+        guard let address = HouseAddress(words), let houses = await readHouses() else { return [] }
+        return houses.find(address, near: fix?.coord)
+    }
     /// `p` is nil away from the route.
     private func offLine(_ fix: Fix) -> RideMotion.Place { .init(coord: fix.coord, heading: lastCourse, speed: fix.speed ?? 0, time: fix.time) }
     private func moveBand(_ fix: Fix, _ p: RideProgress?) {
@@ -758,6 +790,8 @@ final class AppModel: ObservableObject {
         face.note = note
         face.problem = problem
         face.length = route?.length ?? 0
+        face.beside = door.flatMap { beside?.text(for: $0, isShort: true) }
+        face.door = house == nil ? nil : door?.brief
         return face
     }
     /// Speed limits and cameras.

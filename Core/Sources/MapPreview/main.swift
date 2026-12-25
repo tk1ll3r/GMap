@@ -89,6 +89,10 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
 feed.tilt = window.tilt
 /// `DRAW=600`: a Band that needs so many milliseconds to draw the map.
 feed.draw = Int(ProcessInfo.processInfo.environment["DRAW"] ?? "") ?? 0
+/// `TO="391/31 Trần Hưng Đạo" HOUSES=App/Resources/numbers.bin`: the ride ends at that house, with the numbers beside the road before.
+let door = ProcessInfo.processInfo.environment["TO"].flatMap { HouseAddress($0) }
+let houses = try ProcessInfo.processInfo.environment["HOUSES"].flatMap { HouseNumbers(try Data(contentsOf: URL(fileURLWithPath: $0))) }
+var said: String?
 /// Seconds in which a place under the glass had no picture yet, or an old one.
 var behind = 0
 
@@ -178,6 +182,12 @@ while meters <= to {
     // Two cameras on the way. Nobody knows the limit at the second one.
     let way = meters - from
     if (100..<250).contains(way) { (face.camera, face.cameraLimit) = (250 - way, 40) } else if (250...450).contains(way) { face.camera = 450 - way }
+    if let door, let end = route.points.last, p.left < 400 {
+        face.beside = houses?.passing(p.coord, heading: p.heading, to: door, at: end, ahead: route.rest(from: p.along))?.text(for: door, isShort: true)
+        face.door = door.brief
+        if face.beside != said { print(Int(p.left), "m:", face.beside ?? "-") }
+        said = face.beside
+    }
     if let update = wire.update(face.fields(look, on: feed.isShowing ? .map : .text, now: now)) { note(second, update) }
     var frame = shown.map { plain(.table($0)) as! [String: Any] } ?? [:]
     frame["zoom"] = plan.frame.zoom
@@ -190,5 +200,6 @@ while meters <= to {
 }
 print("\(Int(second)) s, \(painted) pictures, \(bytes / 1024) KB, \(bytes / max(painted, 1)) bytes each, \(painting / Double(max(painted, 1))) ms each, \(switches) sets, \(late) s without a map, \(behind) s with an old picture, \(Int(100 * Double(straight) / second)) % of the time straight, \(under * 10 / max(frames.count, 1)) tenths of a picture under the glass, the glass needed \(wanted.count) pictures of \(places.count) places, at most \(naming) ms for the names")
 try JSONSerialization.data(withJSONObject: frames, options: .sortedKeys).write(to: out.appendingPathComponent("frames.json"))
+if let door { note(second, wire.message(.arrived, ["text": .text((door.brief ?? door.way).replacingOccurrences(of: " · ", with: "\n"))], envelope: true)) }
 let lines = try script.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self) }
 try ("export const script = [\n" + lines.joined(separator: ",\n") + "\n]\n").write(to: out.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)

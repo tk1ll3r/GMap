@@ -67,10 +67,10 @@ final class RideTests: XCTestCase {
     }
 
     /// The road the app is most likely to take: the same question to the same server.
-    private func road(to end: Coord) throws -> Route {
+    private func road(from start: Coord? = nil, to end: Coord) throws -> Route {
         var request = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!)
         request.httpMethod = "POST"
-        request.httpBody = try Route.request([home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(), alternates: 2)
+        request.httpBody = try Route.request([start ?? home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(), alternates: 2)
         var answer: Data?
         let done = expectation(description: "route")
         URLSession.shared.dataTask(with: request) { data, _, _ in answer = data; done.fulfill() }.resume()
@@ -295,6 +295,48 @@ final class RideTests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    /// To a house in an alley: found by its number, the numbers beside the road on the last metres, and the way in at the end.
+    func testAnAlley() throws {
+        // Hẻm 15B Lê Thánh Tôn as it lies there; the numbers are made up. Metres from 106.7, 10.8: 1 to 41 stand every 40 m along the street.
+        var bytes: [UInt8] = Array("GNSN".utf8) + [1]
+        func put(_ v: Int) { var v = v; while v > 127 { bytes.append(UInt8(v & 127 | 128)); v >>= 7 }; bytes.append(UInt8(v)) }
+        func meters(_ x: Int, _ y: Int) { for v in [x, y] { put(v >= 0 ? v * 2 : -v * 2 - 1) } }
+        func words(_ s: String) { put(s.utf8.count); bytes += Array(s.utf8) }
+        words("2026-12-25"); put(1); words("Quận 1"); put(1)
+        words("Lê Thánh Tôn"); put(1); meters(500, -2170); put(1)
+        put(11)
+        for i in 0..<11 { put(i == 0 ? 1 : 4); if i == 0 { meters(100, 125) } else { meters(-26, -30) } }
+        put(0); put(1)
+        put(0); put(1); put(15 * 2 + 1); words("B")
+        put(3); meters(-3, -8); meters(26, -23); meters(5, 7); put(0)
+        let file = "/tmp/gnavi-so-nha.bin"
+        try Data(bytes).write(to: URL(fileURLWithPath: file))
+
+        // From some 420 metres before the end.
+        let end = Coord(10.7802, 106.70483), whole = try road(to: end), start = whole.position(at: max(0, whole.length - 420)).0
+        stand(start)
+        launch(["-houses", file])
+        find("15B/6 Lê Thánh Tôn", "15B/6 Lê Thánh Tôn, Hẻm 15B", pictures: true)
+        shot("90 địa chỉ trong hẻm", after: 3)
+        tap(app.buttons["Chỉ đường"], "directions")
+        tap(app.buttons["Bắt đầu"], "start", wait: 30)
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride does not start")
+        let route = try road(from: start, to: end)
+        // On Lê Thánh Tôn, close to the alley.
+        var meters = ride(route, from: 0, seconds: Int((route.length - 110) / 9))
+        let beside = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'hẻm 15B trái'")).firstMatch
+        XCTAssertTrue(beside.waitForExistence(timeout: 5), "no house numbers beside the road")
+        shot("91 số nhà đang đi ngang")
+        meters = ride(route, from: meters, seconds: Int((route.length - meters) / 9) + 2)
+        for _ in 0..<6 where !app.alerts.firstMatch.exists {
+            stand(end, speed: 0)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Lối vào: Hẻm 15B'")).firstMatch.waitForExistence(timeout: 10), "the way in is not said")
+        shot("92 tới hẻm")
+        app.alerts.buttons.firstMatch.tap()
     }
 
     func testRoaming() throws {

@@ -11,6 +11,7 @@ struct DuongDiApp: App {
         WindowGroup {
             Dressed()
                 .environmentObject(model)
+                .environmentObject(model.moment)
                 .environmentObject(model.band)
                 .environmentObject(model.settings)
                 .environmentObject(model.offline)

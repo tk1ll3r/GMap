@@ -234,6 +234,11 @@ public struct Route: Equatable, Sendable {
         return bike
     }
 
+    /// What is still to be ridden.
+    public func rest(from meters: Double) -> Track {
+        let (here, i) = position(at: meters)
+        return Track([here] + points[(i + 1)...])
+    }
     /// Point and segment index at `meters` along the route.
     public func position(at meters: Double) -> (Coord, Int) {
         let m = min(max(meters, 0), length)

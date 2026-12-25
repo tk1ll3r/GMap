@@ -22,6 +22,13 @@ struct CreditsView: View {
                 source("OpenStreetMapSpeeds", "Tốc độ thực tế theo loại đường, dùng để ước tính thời gian khi tìm đường trên máy.", "https://github.com/OpenStreetMapSpeeds/schema")
                 source("Photon", "Máy chủ công cộng của komoot.", "https://photon.komoot.io")
             }
+            if AppModel.houseFile != nil {
+                Section("Số nhà và hẻm ở TP.HCM") {
+                    source("OpenStreetMap", "Đường, hẻm và số nhà do người đóng góp khảo sát.", "https://www.openstreetmap.org/copyright")
+                    source("Overture Maps", "Vị trí của các địa chỉ từ Meta, Microsoft (CDLA-Permissive-2.0) và AllThePlaces (CC0), bản 16/12/2026. GNavi chỉ lấy số nhà và toạ độ, không lấy tên địa điểm.", "https://docs.overturemaps.org/attribution/")
+                    Text("GNavi trộn hai nguồn này thành một tệp, theo giấy phép ODbL. Vị trí trong hẻm là ước tính.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 source("Terrain Tiles", "Mapzen. Các nguồn độ cao:", "https://registry.opendata.aws/terrain-tiles/")
                 ForEach(Self.terrain, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }

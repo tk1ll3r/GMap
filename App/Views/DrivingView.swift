@@ -34,9 +34,10 @@ private struct Board: ViewModifier {
 /// What is wrong, or that this ride is only a trial.
 private struct Notes: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     var body: some View {
         // Without a turn to show, the note in its place says it already.
-        if let problem = model.problem, model.progress != nil || !model.isDriving {
+        if let problem = moment.problem, moment.progress != nil || !model.isDriving {
             Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow)
         }
         if model.changingTrip { Label("Đang thêm điểm dừng…", systemImage: "mappin.and.ellipse").font(.subheadline.bold()).foregroundStyle(.yellow) }
@@ -46,10 +47,11 @@ private struct Notes: View {
 
 struct DrivingTop: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 14) {
-                if let note = model.note {
+                if let note = moment.note {
                     if note == .searching { ProgressView().tint(.white).frame(width: 40) } else {
                         Image(systemName: note.symbol).font(.system(size: 32, weight: .bold)).frame(width: 40).accessibilityHidden(true)
                     }
@@ -57,7 +59,7 @@ struct DrivingTop: View {
                         Text(note.title).font(.title3.bold()).lineLimit(2)
                         if !note.detail.isEmpty { Text(note.detail).font(.subheadline).foregroundStyle(Color(white: 0.8)) }
                     }
-                } else if let p = model.progress {
+                } else if let p = moment.progress {
                     Image(systemName: p.next.turn.symbol).font(.system(size: 44, weight: .bold)).frame(width: 58)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Say.short(p.toNext)).font(.system(size: 38, weight: .heavy)).monospacedDigit()
@@ -66,8 +68,11 @@ struct DrivingTop: View {
                 }
                 Spacer(minLength: 0)
             }
-            if model.note == .rough { Button("Bật vị trí chính xác") { model.askPrecise() }.font(.headline).buttonStyle(.borderedProminent) }
-            if model.note == nil, let p = model.progress, let then = p.then, then.at - p.next.at < 300 {
+            if moment.note == .rough { Button("Bật vị trí chính xác") { model.askPrecise() }.font(.headline).buttonStyle(.borderedProminent) }
+            if moment.note == nil, let house = moment.house {
+                Label(house, systemImage: "signpost.right.fill").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(Color(red: 0.55, green: 0.8, blue: 1))
+            }
+            if moment.note == nil, let p = moment.progress, let then = p.then, then.at - p.next.at < 300 {
                 Label("Rồi \(then.text.prefix(1).lowercased() + then.text.dropFirst())", systemImage: then.turn.symbol).font(.subheadline).lineLimit(1)
                     .foregroundStyle(Color(white: 0.8))
             }
@@ -92,10 +97,11 @@ extension RideNote {
 /// Riding without a route: the street under the wheels, and what stands beside it further on.
 struct RoamingTop: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(model.streetLine).font(.title3.bold()).lineLimit(2)
-            ForEach(Array(model.ahead.prefix(3).enumerated()), id: \.offset) { line($0.element) }
+            ForEach(Array(moment.ahead.prefix(3).enumerated()), id: \.offset) { line($0.element) }
             Notes()
         }
         .modifier(Board())
@@ -127,6 +133,12 @@ extension Ahead.What {
     }
 }
 
+/// The next camera, while there is one.
+struct CameraNotice: View {
+    @EnvironmentObject var moment: RideMoment
+    var body: some View { if let camera = moment.camera { CameraBadge(alert: camera) } }
+}
+
 struct CameraBadge: View {
     let alert: CameraAlert
     var body: some View {
@@ -153,9 +165,10 @@ struct CameraBadge: View {
 /// Speed and limit as on the Band: a blue disc that turns red, and the sign beside it.
 struct SpeedDial: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     var body: some View {
-        let kph = Int(model.kph.rounded())
-        let over = model.limit.map { kph > $0.limit } ?? false
+        let kph = Int(moment.kph.rounded())
+        let over = moment.limit.map { kph > $0.limit } ?? false
         HStack(spacing: 8) {
             VStack(spacing: -2) {
                 Text("\(kph)").font(.system(size: 25, weight: .heavy)).monospacedDigit()
@@ -163,7 +176,7 @@ struct SpeedDial: View {
             }
             .foregroundStyle(.white).frame(width: 58, height: 58)
             .background(over ? Color(red: 0.8, green: 0.13, blue: 0.1) : .action, in: Circle())
-            if let limit = model.limit {
+            if let limit = moment.limit {
                 VStack(spacing: 1) {
                     Text("\(limit.limit)").font(.system(size: limit.posted ? 23 : 18, weight: .heavy)).foregroundStyle(.black)
                         .frame(width: limit.posted ? 58 : 46, height: limit.posted ? 58 : 46).background(.white, in: Circle())
@@ -174,7 +187,20 @@ struct SpeedDial: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tốc độ \(kph)" + (model.limit.map { ", giới hạn \($0.limit)" } ?? ""))
+        .accessibilityLabel("Tốc độ \(kph)" + (moment.limit.map { ", giới hạn \($0.limit)" } ?? ""))
+    }
+}
+
+private struct Remaining: View {
+    @EnvironmentObject var moment: RideMoment
+    var body: some View {
+        if let left = moment.remaining {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(Date().addingTimeInterval(left.seconds), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
+                Text("\(Say.duration(left.seconds)) · \(Say.short(left.meters))").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+        }
     }
 }
 
@@ -189,13 +215,7 @@ struct DrivingBottom: View {
             HStack(spacing: 10) {
                 SpeedDial()
                 Spacer(minLength: 0)
-                if let left = model.remaining {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(Date().addingTimeInterval(left.seconds), format: .dateTime.hour().minute()).font(.title2.bold()).monospacedDigit()
-                        Text("\(Say.duration(left.seconds)) · \(Say.short(left.meters))").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                }
+                Remaining()
             }
             HStack(spacing: 10) {
                 if !model.isTrial { button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true } }

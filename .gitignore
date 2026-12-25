@@ -23,3 +23,5 @@ App/Resources/traffic-signs.json
 latency-results*.json
 latency-results*.csv
 latency-summary.csv
+# House numbers of TP.HCM: made by scripts/build_numbers.sh.
+App/Resources/numbers.bin

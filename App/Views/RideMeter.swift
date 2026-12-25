@@ -24,9 +24,11 @@ final class RideMeter {
     var rider: Coord?
     /// How long a GPS fix keeps the main thread busy, from its waking up to its next rest: no frame comes meanwhile.
     private var watcher: CFRunLoopObserver?
-    private var woke = 0.0, hasFix = false, holds: [Double] = []
-    /// The part of it that is the app's own thinking: where on the route, what to say, what to send. The rest is drawing.
-    private var thinking: [Double] = []
+    private var woke = 0.0, drew = 0.0, hasFix = false, holds: [Double] = []
+    /// The part of it that is the app's own thinking: where on the route, what to say, what to send; and the part of the map's own frame. The rest are the boards.
+    private var thinking: [Double] = [], mapping: [Double] = []
+    /// Turns that only drew a frame of the map, to compare.
+    private var plain = (count: 0, seconds: 0.0)
     private(set) static weak var current: RideMeter?
 
     init(_ note: String) {
@@ -39,8 +41,12 @@ final class RideMeter {
         CFRunLoopAddObserver(CFRunLoopGetMain(), watcher, .commonModes)
     }
     private func turn(_ activity: CFRunLoopActivity) {
-        if activity == .afterWaiting { return woke = CACurrentMediaTime() }
-        if hasFix, woke > 0 { holds.append(CACurrentMediaTime() - woke) }
+        if activity == .afterWaiting { return (woke, drew) = (CACurrentMediaTime(), work) }
+        let held = CACurrentMediaTime() - woke
+        if hasFix, woke > 0 {
+            holds.append(held)
+            mapping.append(work - drew)
+        } else if woke > 0, work > drew { plain = (plain.count + 1, plain.seconds + held) }
         hasFix = false
     }
     /// A new place of the rider has just come to the map.
@@ -93,12 +99,12 @@ final class RideMeter {
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watcher, .commonModes)
         self.watcher = nil
         guard watched > 1 else { return }
-        let holds = holds.sorted(), thinking = thinking.sorted()
+        func middle(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.sorted()[v.count / 2] * 1000 }
         let heat = ProcessInfo.processInfo.thermalState.rawValue, samples = samples, file = Self.file
         let start = String(format: "Bản đồ %@: %.0f s, %d nhịp, trễ %d (%.1f ms/s, lâu nhất %.0f ms), vẽ %d khung, mỗi khung %.1f ms, lâu nhất %.0f ms",
                            note, watched, beats, late, hitch / watched * 1000, longest * 1000, frames, work / Double(max(frames, 1)) * 1000, hardest * 1000)
-        let hold = holds.isEmpty ? "" : String(format: "mỗi tín hiệu GPS giữ máy %.1f ms, lâu nhất %.0f ms, trong đó tính toán %.1f ms; ",
-                                               holds[holds.count / 2] * 1000, holds[holds.count - 1] * 1000, thinking.isEmpty ? 0 : thinking[thinking.count / 2] * 1000)
+        let hold = holds.isEmpty ? "" : String(format: "mỗi tín hiệu GPS giữ máy %.1f ms, lâu nhất %.0f ms, trong đó tính toán %.1f ms, vẽ bản đồ %.1f ms, nhịp thường %.1f ms; ",
+                                               middle(holds), (holds.max() ?? 0) * 1000, middle(thinking), middle(mapping), plain.seconds / Double(max(plain.count, 1)) * 1000)
         let end = hold + "pin \(battery)→\(Self.charge())%, nhiệt \(heat)"
         Task.detached(priority: .utility) {
             let line = "\(start); \(MotionScore(samples).line); \(end)"

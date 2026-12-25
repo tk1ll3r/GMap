@@ -100,7 +100,7 @@ struct NavigateView: View {
     /// The credit always stands where no card can hide it.
     private var corner: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let camera = model.camera { CameraBadge(alert: camera) }
+            CameraNotice()
             Link("OpenFreeMap © OpenMapTiles Data from OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                 .font(.system(size: 10)).foregroundStyle(Color.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())
@@ -159,6 +159,7 @@ struct Capped<Content: View>: View {
 /// Before anything has been chosen: the search, a row of quick ways, and pulled up the user's own places.
 private struct BrowsePanel: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     @Binding var isOpen: Bool
     /// The most height for the list.
     let room: CGFloat
@@ -237,15 +238,16 @@ private struct BrowsePanel: View {
         Button { model.show(place) } label: { PlaceRow(symbol: symbol, colour: colour, name: place.name, note: place.address, coord: place.coord) }
     }
     @ViewBuilder private func stations(_ kind: PlaceKind) -> some View {
-        let found = model.fix.map { Array(model.places.near($0.coord, meters: 20_000, kinds: [kind]).prefix(20)) } ?? []
+        let found = moment.fix.map { Array(model.places.near($0.coord, meters: 20_000, kinds: [kind]).prefix(20)) } ?? []
         ForEach(found, id: \.place.id) { row(SavedPlace($0.place), kind == .fuel ? "fuelpump.fill" : "bolt.car.fill", kind == .fuel ? .orange : .green) }
-        if found.isEmpty { Text(model.fix == nil ? "Đang chờ GPS…" : "Không có điểm nào trong 20 km.").foregroundStyle(.secondary).padding(.vertical, 8) }
+        if found.isEmpty { Text(moment.fix == nil ? "Đang chờ GPS…" : "Không có điểm nào trong 20 km.").foregroundStyle(.secondary).padding(.vertical, 8) }
     }
 }
 
 /// A place in a list, with the way there as the crow flies.
 struct PlaceRow: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     let symbol: String
     let colour: Color
     let name: String
@@ -260,7 +262,7 @@ struct PlaceRow: View {
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if let fix = model.fix, let coord { Text(Say.short(Geo.distance(fix.coord, coord))).font(.subheadline).foregroundStyle(Color.secondary).fixedSize() }
+            if let fix = moment.fix, let coord { Text(Say.short(Geo.distance(fix.coord, coord))).font(.subheadline).foregroundStyle(Color.secondary).fixedSize() }
         }
         .frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -273,7 +275,7 @@ struct SpotPicker: View {
     let spot: Library.Spot
     var body: some View {
         SearchView(purpose: .init(title: "Đặt \(spot.title)", here: true) { place in
-            let here = model.fix.map { SavedPlace(name: spot.title, address: "", coord: $0.coord) }
+            let here = model.moment.fix.map { SavedPlace(name: spot.title, address: "", coord: $0.coord) }
             if let place = place ?? here { model.library.set(spot, place) }
         })
     }
@@ -282,13 +284,15 @@ struct SpotPicker: View {
 extension Library {
     /// Home or work as a destination.
     func place(_ spot: Spot) -> SavedPlace? {
-        spots[spot].map { SavedPlace(name: spot.title, address: $0.address.isEmpty ? $0.name : $0.address, coord: $0.coord) }
+        // A house number is what the last metres go by.
+        spots[spot].map { SavedPlace(name: spot.title, address: $0.address.isEmpty || HouseAddress($0.name) != nil ? $0.name : $0.address, coord: $0.coord) }
     }
     func note(_ spot: Spot) -> String { spots[spot].map { $0.name == spot.title ? "Đã lưu" : $0.name } ?? "Chưa đặt" }
 }
 
 struct PlaceCard: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     let place: SavedPlace
     var body: some View {
         let isSaved = model.library.isFavourite(place)
@@ -297,7 +301,7 @@ struct PlaceCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(place.name).font(.title3.bold())
                     if !place.address.isEmpty { Text(place.address).font(.subheadline).foregroundStyle(.secondary) }
-                    if let fix = model.fix { Text("Cách \(Say.short(Geo.distance(fix.coord, place.coord)))").font(.subheadline) }
+                    if let fix = moment.fix { Text("Cách \(Say.short(Geo.distance(fix.coord, place.coord)))").font(.subheadline) }
                 }
                 Spacer(minLength: 0)
                 Button { model.library.toggleFavourite(place) } label: {

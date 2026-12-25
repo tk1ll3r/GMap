@@ -21,6 +21,8 @@ public struct BandFace: Equatable, Sendable {
     public var note: RideNote?
     /// Signs and cameras on the road ahead, nearest first.
     public var ahead: [Ahead] = []
+    /// Close to the end: the house numbers beside the road, "345 · hẻm 391 phải"; and what is written over the door, "Hẻm 391/31 · số 9".
+    public var beside: String?, door: String?
     public init() {}
 
     /// For pictures of the Band in the app: something of everything, so that each choice can be seen.
@@ -54,7 +56,10 @@ public struct BandFace: Equatable, Sendable {
             w.turn = p.next.turn.rawValue
             w.distance = Say.short(p.toNext)
             let action = p.next.exit.map { "Lối ra thứ \($0)" } ?? p.next.turn.label
-            let street = on(.street) ? String(p.next.street.prefix(60)) : ""
+            // On the last street its numbers are worth more than its name. Alleys often have none.
+            let name = beside ?? (p.next.street.isEmpty ? door ?? "" : p.next.street)
+            let street = on(.street) || beside != nil && on(.action) ? String(name.prefix(60)) : ""
+            w.isStill = beside != nil
             // Without a name to show, the words say what the arrow means.
             if street.isEmpty { w.street = on(.street) || on(.action) ? action : "" } else {
                 w.street = street
@@ -76,6 +81,7 @@ public struct BandFace: Equatable, Sendable {
             w.isNote = true
         }
         if let problem {
+            w.isStill = false
             w.street = problem
             w.isNote = true
         }

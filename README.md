@@ -38,6 +38,18 @@ Chép vào iPhone: cắm cáp, mở ứng dụng Tệp của Ubuntu, chọn “D
 
 Phiên bản Valhalla trong script phải trùng với phiên bản bên trong app (`Valhalla` trong `project.yml`).
 
+## Số nhà và hẻm ở TP.HCM
+
+`scripts/build_numbers.sh` tạo `App/Resources/numbers.bin`: mỗi đường có các mốc số nhà ở hai bên, mỗi hẻm có đường đi từ đầu hẻm vào trong. Cần `python3`, 1 GB trống, mất khoảng 3 phút ngoài thời gian tải 340 MB. Không có tệp này thì app vẫn chạy, chỉ thiếu phần số nhà.
+
+App dùng tệp cho ba việc, đều không cần mạng:
+
+- Tìm `391/31/9 Trần Hưng Đạo`, `số 9 hẻm 391/31`, `9 xẹt 3`… Hẻm nào chưa có dữ liệu thì kết quả ghi “Chưa rõ hẻm …” và dẫn tới chỗ gần nhất đã biết.
+- 400 m cuối chuyến, điện thoại và vòng hiện số nhà đang đi ngang, ví dụ “Số 345 · hẻm 391 phải”.
+- Tới nơi, vòng ghi các nhánh phải vào: “Hẻm 391/31 · số 9”.
+
+Thêm `--test` thì script để riêng 1.600 địa chỉ và dựng một tệp không có chúng, để đo app tìm lệch bao nhiêu. Cách chạy nằm ở đầu `scripts/build_numbers.py`.
+
 ## HUD khi không dẫn đường
 
 Công tắc nằm trong tab Đồng hồ. Khi bật, vòng hiện giờ, tốc độ, biển giới hạn, tên đường và ba biển báo hoặc camera gần nhất phía trước, không cần chọn nơi đến. Trong cùng thẻ đó chọn được loại xe, tay đeo, loại biển muốn báo và có đọc thành tiếng hay không. Trang Giao diện HUD chỉnh cỡ, màu và những phần hiện trên mặt vòng.
@@ -80,5 +92,6 @@ Cả hai lấy từ OpenStreetMap, và giữ tệp cũ nếu máy chủ trả l�
 Mã nguồn của GNavi dùng giấy phép MIT, xem `LICENSE`. Những phần lấy từ nơi khác giữ giấy phép gốc:
 
 - Dữ liệu OpenStreetMap (`places.json`, `signs.json`, `expressways.json`, các ô bản đồ, dữ liệu đường mẫu và dữ liệu trong các bài test): © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+- Số nhà (`numbers.bin`): OpenStreetMap trộn với địa chỉ của [Overture Maps](https://docs.overturemaps.org/attribution/) từ Meta, Microsoft (CDLA-Permissive-2.0) và AllThePlaces (CC0). Tệp chung theo ODbL.
 - Các kiểu bản đồ và thư viện vẽ bản đồ: xem `App/Resources/licenses.txt`.
 - Phông Roboto trên vòng: SIL Open Font License 1.1, xem `watch/src/common/OFL.txt`.

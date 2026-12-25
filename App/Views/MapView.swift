@@ -15,6 +15,7 @@ extension Settings {
 
 struct MapView: UIViewRepresentable {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
     @EnvironmentObject var settings: Settings
     @Environment(\.colorScheme) private var scheme
     /// Room taken by the cards, so that the rider is not drawn behind them.
@@ -281,12 +282,12 @@ struct MapView: UIViewRepresentable {
                 }), style)
             }
             if model.isRiding { ride.begin(map, note: model.settings.glides ? "mới" : "cũ") } else { ride.end() }
-            moveCamera(map, model.place, model.heading)
+            moveCamera(map, model.moment.place, model.heading)
             drawRider(style)
         }
         /// As a part of the map, unless it stands on the glass.
         private func drawRider(_ style: MLNStyle) {
-            let place = ride.hasArrow ? nil : model.place
+            let place = ride.hasArrow ? nil : model.moment.place
             ride.drawnRider = place
             set("rider", place.map { point($0, ["heading": model.heading]) }, style)
         }
@@ -336,7 +337,7 @@ struct MapView: UIViewRepresentable {
                 return
             }
             ride.letGo()
-            let altitude = driving ? RideCamera.altitude(model.kph) : 1800
+            let altitude = driving ? RideCamera.altitude(model.moment.kph) : 1800
             // The compass may turn the arrow many times a second; the map itself stays.
             let sight = Sight(coord: position, altitude: altitude, heading: driving ? heading : 0, pitch: pitch, driving: driving)
             guard sight != lastSight else { return }

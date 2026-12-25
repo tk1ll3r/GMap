@@ -32,6 +32,15 @@ public enum SearchOrder {
     /// "Long Thành, Đồng Nai": the name ends at the comma.
     private static func wanted(_ words: String) -> String { plain(words.split(separator: ",").first.map(String.init) ?? words) }
 
+    /// `doors`: what the app knows by itself about a house number. The server may have the very house, which somebody has surveyed: that one goes first,
+    /// and takes the place of the app's own answer for the same house.
+    public static func merge(_ doors: [SavedPlace], _ found: [SavedPlace], words: String) -> (doors: [SavedPlace], found: [SavedPlace]) {
+        guard let address = HouseAddress(words) else { return (doors, found) }
+        let exact = found.filter { place in
+            [place.name, place.address].contains { HouseAddress($0).map { $0.path == address.path && $0.isAlley == address.isAlley && address.street.hasPrefix($0.street) } ?? false }
+        }
+        return (exact.prefix(3) + doors.filter { door in !exact.contains { Geo.distance($0.coord, door.coord) < 500 } }, found.filter { !exact.prefix(3).contains($0) })
+    }
     /// Whether any of them carries the name that was asked for.
     public static func isFound(_ words: String, in hits: [SearchHit]) -> Bool {
         let whole = wanted(words)
