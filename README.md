@@ -67,6 +67,8 @@ GNavi không có máy chủ riêng. App hỏi thẳng các dịch vụ công c�
 - `tiles.openfreemap.org`: ô bản đồ.
 - `s3.amazonaws.com/elevation-tiles-prod`: độ cao, chỉ khi bật bản đồ địa hình.
 
+Khi bạn chia sẻ một nơi từ Google Maps sang GNavi, app hỏi `maps.app.goo.gl` xem liên kết trỏ tới đâu. Liên kết từ iPhone thường chỉ có tên và mã địa điểm, không có toạ độ; khi đó app gửi mã ấy cho `www.google.com` để hỏi vị trí. Trang trả lời không phải API chính thức. Nếu Google đổi trang này thì sửa `GooglePlace` trong `Core/`; trong lúc chờ, app tìm theo tên và thành phố.
+
 Địa chỉ của hai dịch vụ đầu nằm trong `App/Model/Services.swift`, đổi ở đó nếu muốn dùng máy chủ của mình. Có tệp dữ liệu đường trên iPhone (phần trên) thì app tự tìm đường khi máy chủ không trả lời.
 
 ## Trạm xăng, trạm sạc và camera
