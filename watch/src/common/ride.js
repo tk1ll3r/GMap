@@ -1,7 +1,7 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 7
+export const VERSION = 8
 
 export function blank() {
   return {
@@ -91,6 +91,25 @@ export function accept(message, state, now = Date.now()) {
     state.delay = trip - state.quickest
   }
   return true
+}
+
+// What has gone wrong on the way to the phone since it last answered a greeting: c closed, e error, s not sent, each with the Band's code.
+// Goes along with the next greeting, and the phone writes it into its journal.
+export class Slips {
+  constructor() { this.list = [] }
+  add(kind, code, now) {
+    const name = kind + (code === undefined || code === null ? '' : code), last = this.list[this.list.length - 1]
+    if (last && last.name === name) {
+      last.count++
+      last.at = now
+      return
+    }
+    this.list.push({ name, count: 1, at: now })
+    if (this.list.length > 8) this.list.shift()
+  }
+  clear() { this.list = [] }
+  // "s1006x3@12": three messages in a row could not be sent, the last one 12 seconds ago.
+  tell(now) { return this.list.map((s) => s.name + (s.count > 1 ? 'x' + s.count : '') + '@' + Math.round((now - s.at) / 1000)) }
 }
 
 // Returns only what follows from one message:

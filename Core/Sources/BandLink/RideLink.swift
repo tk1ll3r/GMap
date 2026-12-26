@@ -12,6 +12,8 @@ public final class RideLink {
     private let clock: @Sendable () -> Date
     private var wire: RideWire
     private static let words = "words", place = "place"
+    /// The kind of message that carries a piece of a picture.
+    static let picture = "picture"
 
     public init(package: String, policy: TransportPolicy = TransportPolicy(), clock: @escaping @Sendable () -> Date = { Date() }) {
         self.package = package
@@ -32,7 +34,7 @@ public final class RideLink {
     /// `urgent`: what to show and where; the rest are pieces of pictures.
     public func map(_ payload: [String: WireValue], urgent: Bool) {
         let isPlace = payload["k"] == .text("pos")
-        session?.message(package, wire.message(.map, payload, envelope: urgent), urgent: urgent, kind: urgent ? "map" : "picture",
+        session?.message(package, wire.message(.map, payload, envelope: urgent), urgent: urgent, kind: urgent ? "map" : Self.picture,
                          coalesceKey: isPlace ? Self.place : nil)
     }
     /// All that the page should show now; only what has changed goes out. `atOnce`: do not wait for the confirmation of the last words.

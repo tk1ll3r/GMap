@@ -56,6 +56,19 @@ public struct LinkStats: Codable, Equatable, Sendable {
     }
 }
 
+/// What has come from the Band on one link, and who else was there. For the journal: a Band that goes mute looks well from the outside.
+public struct LinkTally: Equatable, Sendable {
+    public var frames = 0, unreadable = 0, repeats = 0
+    /// Sessions opened and logins begun by other apps.
+    public var openings = 0, logins = 0
+    /// Times the Band confirmed a question and did not answer.
+    public var mutes = 0
+    public init() {}
+    public var text: String {
+        "nhận \(frames) khung, \(unreadable) không đọc được, \(repeats) trùng; app khác mở phiên \(openings) lần, đăng nhập \(logins) lần; vòng câm \(mutes) lần"
+    }
+}
+
 /// A compact event that can be serialized as NDJSON for a benchmark run.
 public struct TraceEvent: Codable, Equatable, Sendable {
     public let traceID: String

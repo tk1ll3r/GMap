@@ -2,7 +2,8 @@ import Foundation
 
 /// Keeps our page on the Band open during a ride and notices when it has gone quiet.
 public struct BandPage: Equatable, Sendable {
-    public enum Step: Equatable, Sendable { case launch, register, ask, reconnect }
+    /// ask: whether the page is there, and the Band too. knock: tell the page that its phone app has gone and come back, which makes it say hello.
+    public enum Step: Equatable, Sendable { case launch, register, ask, knock, reconnect }
 
     /// The page has spoken since it was last opened.
     public private(set) var isOpen = false
@@ -22,9 +23,10 @@ public struct BandPage: Equatable, Sendable {
     private static let pause = 8.0
     private var launchedAt = Date.distantPast
     private var heardAt = Date.distantPast
-    private var asked = 0
-    private var firstAsk = Date.distantPast
-    private var lastAsk = Date.distantPast
+    /// Steps taken since a page that is open went quiet, and when the last one was.
+    private var tried = 0, triedAt = Date.distantPast
+    /// Seconds until it is asked, knocked for after that, and opened again after that.
+    private static let quiet = 6.0, answer = 2.0, hello = 4.0
     /// When to open the page again that has been asked to close.
     private var againAt: Date?
     /// Seconds the Band gets to clear the old page away, and until it is taken for gone when it does not say goodbye.
@@ -39,10 +41,12 @@ public struct BandPage: Equatable, Sendable {
     }
     /// The page has been told to close itself. It comes again by itself.
     public var isClosing: Bool { againAt != nil }
+    /// It should be on the glass now: the ride is on, and the rider has not closed it.
+    public var isWanted: Bool { isActive && !leftByRider }
     public mutating func close(_ now: Date) {
         guard isActive, isOpen else { return }
         isOpen = false
-        asked = 0
+        tried = 0
         againAt = now.addingTimeInterval(Self.goodbye)
     }
 
@@ -70,7 +74,7 @@ public struct BandPage: Equatable, Sendable {
         spokeBefore = true
         leftByRider = false
         heardAt = now
-        asked = 0
+        tried = 0
         unanswered = 0
     }
     /// The rider closed the page or the glass went dark. It comes back for the next turn.
@@ -127,16 +131,14 @@ public struct BandPage: Equatable, Sendable {
             }
             return launch(now)
         }
-        if asked < 3 {
-            guard now.timeIntervalSince(heardAt) >= 6, now.timeIntervalSince(lastAsk) >= 3 else { return nil }
-            if asked == 0 { firstAsk = now }
-            asked += 1
-            lastAsk = now
-            return .ask
+        guard now.timeIntervalSince(tried == 0 ? heardAt : triedAt) >= [Self.quiet, Self.answer, Self.hello][tried] else { return nil }
+        if tried < 2 {
+            tried += 1
+            triedAt = now
+            return tried == 1 ? .ask : .knock
         }
-        guard now.timeIntervalSince(firstAsk) >= 10 else { return nil }
         isOpen = false
-        asked = 0
+        tried = 0
         // It was there and said nothing: as good as an opening without an answer.
         unanswered = 1
         return launch(now)

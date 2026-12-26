@@ -37,8 +37,8 @@ final class PageTests: XCTestCase {
         _ = page.start(t0)
         page.heard(t0 + 1)
         let got = steps(&page, from: 2, to: 30)
-        XCTAssertEqual(got.map(\.0), [7, 10, 13, 17, 27])
-        XCTAssertEqual(got.map(\.1), [.ask, .ask, .ask, .launch, .reconnect])
+        XCTAssertEqual(got.map(\.0), [7, 9, 13, 23])
+        XCTAssertEqual(got.map(\.1), [.ask, .knock, .launch, .reconnect])
         // Closed by the rider, and it does not come back for the turn.
         page = BandPage()
         _ = page.start(t0)
@@ -49,15 +49,33 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(later.map(\.0), [70, 80])
         XCTAssertEqual(later.map(\.1), [.launch, .reconnect])
     }
-    func testQuietPageIsAskedThreeTimesThenOpened() {
+    func testQuietPageIsAskedThenKnockedForThenOpened() {
         var page = BandPage()
         _ = page.start(t0)
         page.heard(t0 + 1)
         XCTAssertTrue(page.isOpen)
         let got = steps(&page, from: 2, to: 18)
-        XCTAssertEqual(got.map(\.0), [7, 10, 13, 17])
-        XCTAssertEqual(got.map(\.1), [.ask, .ask, .ask, .launch])
+        XCTAssertEqual(got.map(\.0), [7, 9, 13])
+        XCTAssertEqual(got.map(\.1), [.ask, .knock, .launch])
         XCTAssertFalse(page.isOpen)
+        // One that answers when it is knocked for starts from the beginning.
+        page.heard(t0 + 20)
+        XCTAssertEqual(steps(&page, from: 21, to: 28).map(\.1), [.ask, .knock])
+        page.heard(t0 + 29)
+        XCTAssertEqual(steps(&page, from: 30, to: 38).map(\.0), [35, 37])
+    }
+    func testAPageTheRiderClosedIsNotWanted() {
+        var page = BandPage()
+        XCTAssertFalse(page.isWanted)
+        _ = page.start(t0)
+        XCTAssertTrue(page.isWanted)
+        page.heard(t0 + 1)
+        page.left(t0 + 5)
+        XCTAssertFalse(page.isWanted)
+        _ = page.needed(t0 + 60)
+        XCTAssertTrue(page.isWanted)
+        page.stop()
+        XCTAssertFalse(page.isWanted)
     }
     func testTalkingPageIsLeftAlone() {
         var page = BandPage()
@@ -183,6 +201,10 @@ final class PageTests: XCTestCase {
         func read(_ s: String) -> RideWire.Word? { RideWire.read(Bytes(s.utf8)) }
         XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3}}"#), .hello(version: 3, .init()))
         XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":3,"have":["a"],"load":812}}"#), .hello(version: 3, .init(have: ["a"], load: 812)))
+        var slipped = RideWire.Receipt()
+        slipped.slips = ["c1006@17", "s1006x3@12"]
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":8,"err":["c1006@17","s1006x3@12"]}}"#), .hello(version: 8, slipped))
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":8,"err":[]}}"#), .hello(version: 8, .init()))
         XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
         XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(.init(have: ["1", "2"])))

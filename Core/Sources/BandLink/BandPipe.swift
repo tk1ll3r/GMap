@@ -81,6 +81,11 @@ struct BandPipe {
         return r
     }
     mutating func dropWaiting(where unwanted: (Packet) -> Bool) { queue.removeAll(where: unwanted) }
+    /// Hands back all that has not arrived for certain, in order.
+    mutating func empty() -> [Packet] {
+        defer { (flights, queue) = ([], []) }
+        return flights.map(\.packet) + queue
+    }
     /// True when a packet with this key was still waiting. It will never be sent.
     @discardableResult mutating func takeBack(_ key: String) -> Bool {
         let before = queue.count

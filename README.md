@@ -28,7 +28,7 @@ IPA chưa ký. Cắm cáp, mở khoá iPhone rồi chạy `scripts/install.sh`: 
 
 ## Thử app trên vòng mà không cần vòng
 
-`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật. Những gì đã đo được nằm ở `docs/band-drawing.md` (vẽ trên vòng) và `docs/band-latency.md` (đường truyền).
+`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật. Những gì đã đo được nằm ở `docs/band-drawing.md` (vẽ trên vòng), `docs/band-latency.md` (đường truyền) và `docs/band-link.md` (nối lại vòng khi Mi Fitness cũng đang dùng).
 
 ## Dữ liệu đường để tìm đường khi mất mạng
 

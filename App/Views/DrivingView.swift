@@ -42,6 +42,28 @@ private struct Notes: View {
         }
         if model.changingTrip { Label("Đang thêm điểm dừng…", systemImage: "mappin.and.ellipse").font(.subheadline.bold()).foregroundStyle(.yellow) }
         if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        BandNote()
+    }
+}
+
+/// The Band was there on this ride and is not any more. It comes back by itself; the rider is told, and can hurry it up.
+private struct BandNote: View {
+    @EnvironmentObject var band: BandManager
+    var body: some View {
+        switch band.rideTrouble {
+        case .crowded: note("Mi Fitness đang giành vòng. Vuốt đóng hẳn Mi Fitness.")
+        case .away where band.state == .failed(.radio(.bluetoothOff)): note("Bluetooth đang tắt nên vòng mất nối")
+        case .away:
+            HStack {
+                note("Vòng mất nối, đang nối lại")
+                Spacer(minLength: 0)
+                Button("Nối lại") { band.retryNow() }.font(.subheadline.bold()).buttonStyle(.borderedProminent)
+            }
+        case nil: EmptyView()
+        }
+    }
+    private func note(_ text: String) -> some View {
+        Label(text, systemImage: "applewatch.slash").font(.subheadline.bold()).foregroundStyle(.yellow)
     }
 }
 

@@ -28,10 +28,12 @@ final class BandManager: ObservableObject {
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
     enum Need: Hashable { case ride, screen, install }
+    /// What the rider should know while on the way. crowded: another app takes the Band again and again.
+    enum RideTrouble { case away, crowded }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 7
+    static let watchVersion = 8
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -87,13 +89,22 @@ final class BandManager: ObservableObject {
     private var retry: DispatchWorkItem?
     private var tries = 0
     private var attempt = 0
+    /// When the last login was through.
     private var readyAt = Date.distantPast
-    private var reclaims = 0
+    /// Seconds until the next try, one after the other.
+    private static let pauses = [0.5, 2, 5, 10, 20]
+    /// When the link to the Band last broke. Other apps have lost it too, and log in again at the same moment.
+    private var brokenAt = Date.distantPast
+    /// A key has opened this Band since the app was started.
+    private var hasWorked = false
+    /// When another app took the link during the last two minutes.
+    private var takenAt: [Date] = []
     private var installStarted = Date()
     /// The Band has listed its apps on this link. Before that none of them can be opened.
     @Published private(set) var isListed = false
     private var checkSince = Date.distantPast
 
+    /// The page was on the glass when the link went away, and nobody has greeted it since.
     private var pageWasOpen = false
     /// Since when the page is there without having been told about the ride; nil once it has been.
     private var greetingSince: Date?
@@ -102,8 +113,14 @@ final class BandManager: ObservableObject {
     private var settling: (since: Date, tries: Int)?
     /// The last word of a ride, while the Band is out of reach.
     private var farewell: (kind: RideWire.Kind, payload: [String: WireValue], until: Date)?
-    /// When the link was last made anew because the page stayed away.
-    private var renewedAt = Date.distantPast
+    /// When the link was last made anew because the page stayed away, and how often in a row.
+    private var renewedAt = Date.distantPast, renewals = 0
+    /// Seconds between two of these. Soon at first, but without the page turns still arrive as notifications, and those need the link.
+    private static let renewalPauses = [0.0, 10, 20, 60]
+    @Published private(set) var rideTrouble: RideTrouble?
+    /// When the page last was where it should be during this ride; nil until it has been.
+    private var fineAt: Date?
+    private var watchedAt = Date.distantPast
 
     /// What the rider has chosen; takes effect at once, also during a ride.
     var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
@@ -229,6 +246,8 @@ final class BandManager: ObservableObject {
         isSetUp = PairingStore.hasKey
         nameWatch()
         knownID = nil
+        hasWorked = false
+        pageWasOpen = false
         tries = 0
         if !needs.isEmpty { connect() }
     }
@@ -286,11 +305,26 @@ final class BandManager: ObservableObject {
                 if showsHud != isUp { showsHud = isUp }
                 sendFace(now)
                 renewPage(now)
+                // A Band can confirm everything and answer nothing. When that happens it is soon after a login, and the next turn is too late to find out.
+                if riding, let session, now.timeIntervalSince(session.heardAt) >= (now.timeIntervalSince(readyAt) < 60 ? 4 : 20) { session.check() }
             }
             mapper.pump()
         }
+        if now.timeIntervalSince(watchedAt) >= 1 { watchedAt = now; watchOver(now) }
         // A short wait: leaving one screen for the next must not drop the link.
         if let idleSince, now.timeIntervalSince(idleSince) > 4 { disconnect() }
+    }
+
+    private func watchOver(_ now: Date) {
+        takenAt.removeAll { now.timeIntervalSince($0) > 120 }
+        // One that the rider has closed is where it should be, once it has been there.
+        if state == .ready, session?.isHeld == false, page.isOpen || fineAt != nil && !page.isWanted { fineAt = now }
+        if renewals > 0, page.isOpen, now.timeIntervalSince(renewedAt) > 60 { renewals = 0 }
+        let isAway = fineAt.map { now.timeIntervalSince($0) > 10 } ?? false
+        let next: RideTrouble? = !riding || isHud ? nil : takenAt.count >= 3 ? .crowded : isAway ? .away : nil
+        guard next != rideTrouble else { return }
+        rideTrouble = next
+        Journal.add(.band, next.map { $0 == .crowded ? "Báo người đi: app khác giành vòng" : "Báo người đi: vòng mất nối" } ?? "Vòng ổn lại")
     }
 
     private func connect() {
@@ -339,9 +373,11 @@ final class BandManager: ObservableObject {
         if !needs.isEmpty, isSetUp { connect() }
     }
     private func dropSession() {
+        if let tally = session?.tally, tally.frames > 0 { Journal.add(.band, "Kết nối vừa rồi: \(tally.text)") }
         session = nil
         installing = nil
-        pageWasOpen = page.isOpen
+        // Called again before the next connection: what the first call saw counts.
+        pageWasOpen = pageWasOpen || page.isOpen
         page.stop()
         mapper.closed()
         greetingSince = nil
@@ -367,7 +403,7 @@ final class BandManager: ObservableObject {
         guard tries <= 3 || riding else { return }
         let next = DispatchWorkItem { [weak self] in if self?.needs.isEmpty == false { self?.connect() } }
         retry = next
-        DispatchQueue.main.asyncAfter(deadline: .now() + (tries <= 3 ? Double(tries) * 2 : 30), execute: next)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pauses[min(tries, Self.pauses.count) - 1], execute: next)
     }
 
     private func handle(_ event: BandRadio.Event) {
@@ -380,10 +416,13 @@ final class BandManager: ObservableObject {
             session?.radioBusy = { [weak self] in self?.radio.isBusy ?? false }
             session?.onRoom = { [weak self] in self?.mapper.pump() }
             session?.setMTU(radio.maximumWriteLength)
+            session?.trustsKeys = hasWorked && riding
             link = id
-            session?.start()
+            // A link that has just come up brings the other apps as well.
+            session?.start(listening: radio.isFresh || brokenAt.timeIntervalSinceNow > -60 ? 1 : 0)
         case .bytes(let data): session?.receive(data)
         case .trouble(let t):
+            if t == .lost || t == .bluetoothOff { brokenAt = Date() }
             // The radio waits for Bluetooth by itself and goes on when it is back.
             if t == .bluetoothOff { dropSession(); state = .failed(.radio(t)) } else { failed(.radio(t)) }
         }
@@ -395,12 +434,13 @@ final class BandManager: ObservableObject {
         case .ready:
             state = .ready
             readyAt = Date()
-            reclaims = 0
+            hasWorked = true
             knownID = link
             if let key = session?.key { DispatchQueue.global(qos: .utility).async { PairingStore.remember(key) } }
             Journal.add(.band, "Đăng nhập xong")
-        case .battery(let level): battery = level
-        case .charging(let on): isCharging = on
+        // Asked for over and over during a ride: only news is worth drawing the screens again.
+        case .battery(let level): if battery != level { battery = level }
+        case .charging(let on): if isCharging != on { isCharging = on }
         case .model(let name): if facts.name == nil { facts.name = name }
         case .firmware(let version): facts.firmware = version
         case .storage(let used, let total):
@@ -427,7 +467,12 @@ final class BandManager: ObservableObject {
         case .appMessage(let package, let bytes):
             if package == Self.package, let word = RideWire.read(bytes) { heard(word) }
         case .taken: taken()
-        case .reclaimed: Journal.add(.band, "Đã lấy lại kết nối")
+        case .mute: break
+        case .reclaimed:
+            Journal.add(.band, "Đã lấy lại kết nối")
+            readyAt = Date()
+            sayFarewell()
+            greetAgain()
         case .registered(let ok):
             Journal.add(.band, ok ? "Đã đăng ký với vòng" : "Đăng ký không được")
             perform(page.registrationDone(Date()))
@@ -444,7 +489,8 @@ final class BandManager: ObservableObject {
             installing = nil
             installTrouble = reason.installAdvice
             release(.install)
-        case .failed(.keyRejected): failed(.keyRejected)
+        // One that has worked is not wrong all of a sudden: another app was in the way.
+        case .failed(.keyRejected): failed(hasWorked && riding ? .noAnswer : .keyRejected)
         case .failed(.noAnswer): failed(.noAnswer)
         case .failed(.busy): failed(.radio(.busy))
         case .failed: failed(.radio(.lost))
@@ -453,9 +499,9 @@ final class BandManager: ObservableObject {
     /// Mi Fitness wants the Band. Outside a ride it may have it; on a ride we log in again on the same link.
     private func taken() {
         guard riding || installing != nil else { return failed(.radio(.busy)) }
-        reclaims += 1
-        // Both apps taking turns helps nobody: wait longer each time.
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(Double(reclaims - 1) * 2, 20)) { [weak self] in self?.session?.reclaim() }
+        takenAt.append(Date())
+        // The session lets the other app finish first. Both taking turns still helps nobody: wait longer each time.
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(Double(takenAt.count - 1) * 2, 20)) { [weak self] in self?.session?.reclaim() }
     }
 
     // MARK: Riding
@@ -481,6 +527,8 @@ final class BandManager: ObservableObject {
         cannotWake = false
         farewell = nil
         renewedAt = .distantPast
+        renewals = 0
+        fineAt = nil
         check = .never
         hold(.ride)
         guard page.isActive else { return openPage() }
@@ -497,6 +545,16 @@ final class BandManager: ObservableObject {
         greetingSince = nil
         begunAt = .distantPast
         if let step = page.start(Date(), known: facts.greeted == true) { perform(step) } else { beginOnPage() }
+    }
+    /// After a new login on the same link: what was on its way to the page may be lost, and the page may believe that the phone is gone.
+    private func greetAgain() {
+        // One that the rider has closed comes back for the next turn, and one that is closing to be opened again does so by itself.
+        guard riding, page.isWanted, !page.isClosing else { return }
+        page.stop()
+        pageWasOpen = true
+        mapper.closed()
+        session?.dropPictures()
+        openPage()
     }
     private func beginOnPage() {
         guard let destination else { return }
@@ -522,7 +580,7 @@ final class BandManager: ObservableObject {
               BandPage.isFull(pageMap.load, speed: Double(face.kph) / 3.6, toNext: face.progress?.toNext) else { return }
         Journal.add(.band, "Trang trên vòng đã nhận \(pageMap.load) KB ảnh, đóng rồi mở lại")
         send(.restart)
-        session?.dropWaiting()
+        session?.dropPictures()
         mapper.closed()
         begunAt = .distantPast
         pageMap.load = 0
@@ -550,14 +608,23 @@ final class BandManager: ObservableObject {
         case .launch:
             Journal.add(.band, "Mở app trên vòng")
             session?.open(Self.package)
+            // Opening an app keeps a Band busy for up to three seconds.
+            session?.check(within: 6)
         case .register:
             Journal.add(.band, "App trên vòng chưa trả lời, đăng ký lại")
             session?.register()
-        case .ask: send(.ping)
+        case .ask:
+            send(.ping)
+            // Is it the page that is quiet, or the Band?
+            session?.check()
+        case .knock:
+            Journal.add(.band, "App trên vòng im, chào lại")
+            session?.tellPresence(Self.package, here: false)
+            session?.tellPresence(Self.package, here: true)
         case .reconnect:
-            // Not again and again: without the page, turns still arrive as notifications, and they need the link.
-            guard riding, renewedAt.timeIntervalSinceNow < -120 else { return perform(.launch) }
+            guard riding, -renewedAt.timeIntervalSinceNow >= Self.renewalPauses[min(renewals, Self.renewalPauses.count - 1)] else { return perform(.launch) }
             renewedAt = Date()
+            renewals += 1
             Journal.add(.band, "App trên vòng không lên, nối lại với vòng")
             connect()
         }
@@ -583,7 +650,7 @@ final class BandManager: ObservableObject {
         page.heard(Date())
         switch word {
         case .hello(let version, let map):
-            Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ")
+            Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ" + (map.slips.isEmpty ? "" : ", lỗi kênh: " + map.slips.joined(separator: " ")))
             pageMap = map
             pageVersion = version
             facts.greeted = true
@@ -701,8 +768,8 @@ final class BandManager: ObservableObject {
         guard riding else { return }
         light.alerted(Date())
         if page.isOpen { return send(.alert, alert.fields(look, on: side)) }
-        // Without our page, turns and warnings arrive as ordinary notifications.
-        notify(title ?? alert.title, alert.text)
+        // Without our page, turns and warnings arrive as ordinary notifications: at once, or not any more.
+        notify(title ?? alert.title, alert.text, within: 5)
         perform(page.needed(Date()))
     }
     func arrive(_ name: String) {
@@ -744,14 +811,14 @@ final class BandManager: ObservableObject {
     }
     private func send(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) { wire.send(kind, payload) }
 
-    private func notify(_ title: String, _ body: String) {
+    private func notify(_ title: String, _ body: String, within deadline: Double? = nil) {
         guard state == .ready else { return }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd'T'HHmmss"
         // One id: each notice replaces the last instead of piling up on the Band.
         session?.dismiss(id: 7001, package: Self.package)
-        session?.notify(id: 7001, title: title, body: body, appName: "GNavi", package: Self.package, timestamp: f.string(from: Date()))
+        session?.notify(id: 7001, title: title, body: body, appName: "GNavi", package: Self.package, timestamp: f.string(from: Date()), deadline: deadline)
     }
     func test() {
         guard state == .ready else { return }

@@ -81,7 +81,7 @@ import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
-import { CARD, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
+import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -126,9 +126,12 @@ export default {
     this.spent = { got: 0, read: 0, write: 0 }
     this.busyUntil = 0
     this.lamp = new Light(brightness)
+    this.slips = new Slips()
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
     this.link.onopen = () => this.hello()
+    this.link.onclose = (e) => this.slips.add('c', e && e.code, Date.now())
+    this.link.onerror = (e) => this.slips.add('e', e && e.code, Date.now())
     // Pictures of the last ride: the same place looks the same today.
     file.list({
       uri: FOLDER,
@@ -172,11 +175,11 @@ export default {
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
-    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000) })
+    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()) })
   },
   send(type, body) {
     const data = body ? { t: type, p: body } : { t: type }
-    this.link.send({ data, fail: (e, code) => console.log('send ' + type + ' failed: ' + code) })
+    this.link.send({ data, fail: (e, code) => this.slips.add('s', code, Date.now()) })
   },
 
   receive(raw) {
@@ -189,6 +192,7 @@ export default {
       this.rx.missed = false
       this.send('WATCH_COMMAND', { do: 'again' })
     }
+    if (message.type === 'HELLO_ACK') this.slips.clear()
     if (message.type === 'MAP_TILE') return this.chart(message.body)
     const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
