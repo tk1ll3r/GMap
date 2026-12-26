@@ -201,13 +201,15 @@ struct CloseButton: View {
 /// A small choice in a row of others.
 struct Chip: View {
     let title: String
-    let symbol: String
+    var symbol: String?
     var colour: Color?
     var isOn = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Label { Text(title).lineLimit(1) } icon: { Image(systemName: symbol) }
+            Group {
+                if let symbol { Label { Text(title).lineLimit(1) } icon: { Image(systemName: symbol) } } else { Text(title).lineLimit(1) }
+            }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(isOn ? Color.white : .primary)
                 .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(isOn ? AnyShapeStyle(colour ?? .action) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())

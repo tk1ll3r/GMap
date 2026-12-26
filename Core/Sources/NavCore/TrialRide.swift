@@ -8,7 +8,8 @@ public struct TrialRide: Sendable {
     private let route: Route
     private var along = 0.0
     private var last: Date?
-    public init(_ route: Route) { self.route = route }
+    /// `along`: metres from the start of the route, when the ride goes on over it.
+    public init(_ route: Route, from along: Double = 0) { self.route = route; self.along = along }
 
     /// Where the rider has got to by `now`. At the end of the route the ride stays.
     public mutating func fix(_ now: Date) -> Fix {

@@ -23,6 +23,8 @@ public struct MapFeed: Sendable {
     static let longestPause = 6.0
     /// The map turns when its direction changes by more than this many degrees within the next seconds.
     static let turn = 15.0
+    /// The names of pictures begin with how the route runs on them, in so many letters, zeros where it does not: `MapPainter.name`.
+    static let way = 4
 
     private struct Picture { let pieces: [[String: WireValue]]; var sent = 0; var tries = 0; var doneAt = Date.distantPast }
     private var names: [MapCell: String] = [:]
@@ -37,6 +39,8 @@ public struct MapFeed: Sendable {
     private var have: Set<String> = []
     private var plan: MapPlan?
     private var frame: MapFrame?
+    /// The route on the shown map.
+    private var led: UUID?
     /// Goes up with every frame, so that the page and the phone know which one they are talking about.
     private var number = 0
     private var origin = SIMD2<Int>(0, 0)
@@ -53,12 +57,18 @@ public struct MapFeed: Sendable {
     public var tilt = 0
     /// Milliseconds the Band needs to draw the map once, by its own account.
     public var draw = 0
+    /// A square of the glass without a map, or with a route that nobody follows any more, gets a sketch first:
+    /// a coarse picture that is there in a quarter of the time.
+    public var sketches = false
+    public static func sketch(_ name: String) -> String { name + "-" }
+    public static func isSketch(_ name: String) -> Bool { name.hasSuffix("-") }
 
     public init() {}
 
     /// The page shows something else for a while. It keeps its pictures.
     public mutating func hide() {
         frame = nil
+        led = nil
         shown = []
         told = [:]
         waitingSince = nil
@@ -76,6 +86,7 @@ public struct MapFeed: Sendable {
         self.have = Set(have)
         pack(wide: wide)
         frame = nil
+        led = nil
         shown = []
         told = [:]
         waitingSince = nil
@@ -98,17 +109,43 @@ public struct MapFeed: Sendable {
     public mutating func update(_ plan: MapPlan, name: (MapCell) -> String) {
         self.plan = plan
         names = Dictionary((plan.now + plan.soon).map { ($0, name($0)) }, uniquingKeysWith: { a, _ in a })
-        for (cell, name) in names { versions[cell.place] = (versions[cell.place] ?? []).filter { $0 != name && have.contains($0) } + [name] }
+        for (cell, name) in names {
+            let new = [Self.sketch(name), name]
+            versions[cell.place] = (versions[cell.place] ?? []).filter { !new.contains($0) && have.contains($0) } + new
+        }
         if versions.count > 200 { versions = versions.filter { $0.value.contains(where: have.contains) } }
-        let used = Set(names.values)
+        let used = Set(names.values).union((plan.now + plan.soon.prefix(plan.near)).compactMap { names[$0].map(Self.sketch) })
         pictures = pictures.filter { used.contains($0.key) }
+        // Pictures of a map that is over must not keep the new ones waiting.
+        underway = underway.filter { used.contains($0.key) }
+    }
+    /// How well a picture stands in for the one that should be there: 0 when only the street names differ, 1 for a sketch, more with another route on it.
+    private func fault(_ picture: String, for name: String) -> Int {
+        (picture.prefix(Self.way) == name.prefix(Self.way) ? 0 : 2) + (Self.isSketch(picture) ? 1 : 0)
+    }
+    /// The best picture of a square that the page has. Of two as good the one on the glass stays.
+    private func best(_ cell: MapCell) -> (name: String, fault: Int)? {
+        guard let name = names[cell] else { return nil }
+        if have.contains(name) { return (name, 0) }
+        let hung = shown.first { $0.cell.place == cell.place }?.name, there = ((versions[cell.place] ?? []) + [Self.sketch(name)]).filter(have.contains)
+        return there.reversed().map { ($0, fault($0, for: name)) }.min { a, b in (a.1, a.0 == hung ? 0 : 1) < (b.1, b.0 == hung ? 0 : 1) }
+    }
+    private func leads(_ cell: MapCell) -> Bool { names[cell].map { $0.prefix(Self.way).contains { $0 != "0" } } ?? false }
+    /// The sketches the glass needs now and within seconds, those with the route first. Not of a picture that is nearly there itself.
+    private var drafts: [(cell: MapCell, name: String)] {
+        guard sketches, let plan else { return [] }
+        return (plan.now.filter(leads) + plan.now.filter { !leads($0) } + plan.soon.prefix(plan.near)).compactMap { cell in
+            guard let name = names[cell], best(cell).map({ $0.fault > 1 }) ?? true else { return nil }
+            if let picture = pictures[name], picture.sent > 0, picture.pieces.count - picture.sent < 2 { return nil }
+            return (cell, Self.sketch(name))
+        }
     }
 
     /// The next picture to draw, most urgent first. `ready`: its tiles are at hand.
     public func missing(where ready: (MapCell) -> Bool = { _ in true }) -> (cell: MapCell, name: String)? {
         guard let plan else { return nil }
-        for cell in plan.now + plan.soon {
-            if let name = names[cell], !have.contains(name), pictures[name] == nil, ready(cell) { return (cell, name) }
+        for (cell, name) in drafts + (plan.now + plan.soon).compactMap({ cell in names[cell].map { (cell, $0) } }) {
+            if !have.contains(name), pictures[name] == nil, ready(cell) { return (cell, name) }
         }
         return nil
     }
@@ -121,13 +158,14 @@ public struct MapFeed: Sendable {
         guard let plan else { return nil }
         underway = underway.filter { now.timeIntervalSince($0.value) <= Self.receiptTime }
         guard underway.count < Self.window else { return nil }
-        for (place, cell) in (plan.now + plan.soon).enumerated() {
-            guard let name = names[cell], !have.contains(name), var picture = pictures[name] else { continue }
+        let drafts = drafts.map(\.name)
+        for (place, name) in (drafts + (plan.now + plan.soon).compactMap { names[$0] }).enumerated() {
+            guard !have.contains(name), var picture = pictures[name] else { continue }
             if picture.sent == picture.pieces.count {
                 guard picture.tries < Self.tries, now.timeIntervalSince(picture.doneAt) > Self.receiptTime else { continue }
                 picture.sent = 0
             }
-            let canWait = place >= plan.now.count + plan.near
+            let canWait = place >= drafts.count + plan.now.count + plan.near
             if canWait, picture.sent == 0, isTurning || now.timeIntervalSince(spareAt) < min(max(Self.pause, Double(draw) / 100), Self.longestPause) { return nil }
             let i = picture.sent
             picture.sent += 1
@@ -152,12 +190,13 @@ public struct MapFeed: Sendable {
     /// What the page should show from now on, or nil when only the position changes.
     public mutating func show(_ rider: MapRider, route: MapRoute?, now: Date) -> [String: WireValue]? {
         guard let plan else { return nil }
-        func held(_ cell: MapCell) -> Bool { names[cell].map(have.contains) ?? false }
         let isNew = frame != plan.frame
         if isNew {
-            // `versions` has the picture itself too.
-            let there = plan.now.filter { versions[$0.place]?.contains(where: have.contains) ?? false }.count
-            if there < plan.now.count {
+            // A map with another route is worse than one with holes: then this one comes as soon as its route is there.
+            // Otherwise the old map is still right, and waits for the whole of the next.
+            let way = route?.id == led ? [] : plan.now.filter(leads), needed = way.isEmpty ? plan.now : way
+            let there = needed.filter { best($0).map { $0.fault < 2 } ?? false }.count
+            if there < needed.count {
                 if waitingSince == nil { waitingSince = now }
                 guard now.timeIntervalSince(waitingSince ?? now) > Self.patience, there > 0 else { return nil }
             }
@@ -167,17 +206,15 @@ public struct MapFeed: Sendable {
             shown = []
         }
         waitingSince = nil
+        led = route?.id
         // One picture for each place, the soonest needed first.
         var tiles: [Tile] = [], places: Set<MapCell> = []
         for cell in plan.now + plan.soon where cell.frame == frame && tiles.count < Self.slots && !places.contains(cell.place) {
-            if held(cell), let name = names[cell] {
-                tiles.append(Tile(cell: cell, name: name))
-            // Until the new one is there, an old picture serves, with last street's names or an old route.
-            } else if let old = shown.first(where: { $0.cell.place == cell.place && have.contains($0.name) }) {
-                tiles.append(old)
-            } else if let old = versions[cell.place]?.last(where: have.contains) {
-                tiles.append(Tile(cell: cell, name: old))
-            } else { continue }
+            // Until the new one is there, an old picture serves, with last street's names. One with an old route may stay, but not come.
+            guard let (name, fault) = best(cell) else { continue }
+            let old = shown.first { $0.cell.place == cell.place && $0.name == name }
+            guard fault < 2 || old != nil else { continue }
+            tiles.append(old ?? Tile(cell: cell, name: name))
             places.insert(cell.place)
         }
         // In another order they are still the same map.

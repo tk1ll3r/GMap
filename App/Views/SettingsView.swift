@@ -66,18 +66,21 @@ private struct RoutePage: View {
                     .pickerStyle(.inline).labelsHidden()
             }
             Section {
+                Picker("Kiểu đường", selection: $settings.roadStyle) { ForEach(RoadStyle.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            } header: { Text("Kiểu đường") } footer: { Text("Kiểu này đứng đầu danh sách tuyến. Tuyến của hai kiểu kia nằm phía sau.") }
+            Section {
                 if settings.vehicle == .car {
                     Toggle("Tránh trạm thu phí", isOn: $settings.avoidTolls)
                     Toggle("Tránh cao tốc", isOn: $settings.avoidHighways)
                 }
                 Toggle("Tránh phà", isOn: $settings.avoidFerries)
-                Toggle("Ít đường lớn", isOn: $settings.calmRoads)
-            } footer: { Text(settings.vehicle == .car ? "Áp dụng từ lần tìm đường sau." : Self.bike) }
+            } footer: { Text((settings.vehicle == .car ? "" : Self.bike) + Self.ferry) }
         }
         .navigationTitle("Tuyến đường").navigationBarTitleDisplayMode(.inline)
     }
-    private static let bike = "Áp dụng từ lần tìm đường sau. Xe máy không trả phí cầu đường và không được đưa vào cao tốc, trừ đoạn có làn riêng. "
-        + "Đường qua phà chỉ đứng đầu khi đường bộ xa hơn nhiều."
+    private static let bike = "Xe máy không trả phí cầu đường và không được đưa vào cao tốc, trừ đoạn có làn riêng. "
+    private static let ferry = "Khi bật Tránh phà, tuyến qua phà chỉ hiện ở cuối danh sách, lúc nó nhanh hơn đường bộ. Nơi không có đường bộ thì vẫn phải qua phà."
 }
 
 private struct VoicePage: View {

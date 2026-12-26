@@ -327,7 +327,7 @@ final class RuleTests: XCTestCase {
             return try XCTUnwrap(JSONSerialization.jsonObject(with: Route.request(places, heading: -90, vehicle: v, options: o, alternates: 2)) as? [String: Any])
         }
         var o = RouteOptions()
-        o.calm = true
+        o.style = .small
         o.avoidTolls = true
         let bike = try body(4, .motorbike, o), car = try body(2, .car, o)
         XCTAssertEqual((bike["locations"] as? [[String: Any]])?.count, 4)

@@ -21,13 +21,27 @@ public enum Vehicle: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public struct RouteOptions: Equatable, Sendable {
+/// Which roads the rider likes best.
+public enum RoadStyle: String, Codable, CaseIterable, Sendable {
+    case balanced, big, small
+
+    public var title: String {
+        switch self {
+        case .balanced: return "Cân bằng"
+        case .big: return "Đường lớn"
+        case .small: return "Đường nhỏ"
+        }
+    }
+}
+
+public struct RouteOptions: Codable, Equatable, Sendable {
+    /// `never` still crosses the water where no road goes. `fair`: a ferry is as good as a road that takes as long.
+    public enum Ferries: String, Codable, Sendable { case never, rarely, fair }
     public var avoidTolls = false
     public var avoidHighways = false
-    public var avoidFerries = false
-    /// Prefer smaller roads to big, fast ones.
-    public var calm = false
-    public init() {}
+    public var ferries = Ferries.rarely
+    public var style = RoadStyle.balanced
+    public init(style: RoadStyle = .balanced, ferries: Ferries = .rarely) { self.style = style; self.ferries = ferries }
 }
 
 public enum Turn: String, Codable, Sendable {
@@ -56,6 +70,13 @@ public enum Turn: String, Codable, Sendable {
         }
     }
 
+    /// The rider leaves the road they are on.
+    var isRealTurn: Bool {
+        switch self {
+        case .depart, .straight, .keepLeft, .keepRight, .merge, .ferry, .stop, .arrive: return false
+        default: return true
+        }
+    }
     public var isLeft: Bool { [.slightLeft, .left, .sharpLeft, .uTurnLeft, .keepLeft].contains(self) }
 
     public var label: String {
@@ -120,6 +141,8 @@ public struct Route: Equatable, Sendable {
     /// Metres from the start at each stop on the way, without the destination.
     public let stops: [Double]
     public var length: Double { along.last ?? 0 }
+    /// How often the rider has to turn off.
+    public var turns: Int { maneuvers.filter { $0.turn.isRealTurn }.count }
 
     private struct Reply: Decodable {
         struct Alternate: Decodable { let trip: Answer }
@@ -191,6 +214,9 @@ public struct Route: Equatable, Sendable {
         shape = trip.legs.count == 1 ? trip.legs[0].shape : Geo.encodePolyline6(points)
     }
 
+    /// The server takes no more places to leave out.
+    public static let mostClosed = 50
+
     /// Body for Valhalla `/route`. `places`: start, stops in order, destination. `closed`: the roads there are left out.
     /// `offExpressways`: asks for a motorbike as for a scooter, which is kept off every expressway, though also off some open roads.
     public static func request(_ places: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions,
@@ -207,37 +233,103 @@ public struct Route: Equatable, Sendable {
             // Valhalla only offers alternatives between two points.
             "alternates": places.count == 2 ? alternates : 0, "units": "kilometers", "language": "vi-VN",
         ]
-        if !closed.isEmpty { body["exclude_locations"] = closed.map { ["lat": $0.lat, "lon": $0.lon] } }
+        if !closed.isEmpty { body["exclude_locations"] = closed.suffix(mostClosed).map { ["lat": $0.lat, "lon": $0.lon] } }
         return try JSONSerialization.data(withJSONObject: body)
     }
     /// What makes a road dear or cheap. The numbers for two wheels were chosen on 315 trips in five cities, 47 of them compared with
     /// Google Maps (December 2026): on average as long as Google's shortest, where the scooter's usual ones were up to half as long again.
+    /// Those of the other styles come from docs/routes.md.
     private static func weights(_ vehicle: Vehicle, _ options: RouteOptions) -> [String: Any] {
         guard vehicle != .car else {
             var car: [String: Any] = [:]
+            switch options.style {
+            case .balanced: break
+            case .big: car["use_highways"] = 1
+            case .small: car.merge(["use_highways": 0.4, "use_distance": 0.9]) { $1 }
+            }
             if options.avoidTolls { car["use_tolls"] = 0 }
-            if options.avoidFerries { car["use_ferry"] = 0 }
-            if options.avoidHighways { car["use_highways"] = 0 } else if options.calm { car["use_highways"] = 0.2 }
+            if options.avoidHighways { car["use_highways"] = 0 }
+            switch options.ferries {
+            case .never: car["use_ferry"] = 0
+            case .rarely: break
+            case .fair: car.merge(["use_ferry": 0.5, "ferry_cost": 600]) { $1 }
+            }
             return car
         }
         // In towns two wheels are hardly quicker on big roads: a kilometre counts for more than a minute. A ferry comes first only
         // where the road is far longer, as from Cát Lái to Nhơn Trạch; elsewhere it is one of the other choices.
-        var bike: [String: Any] = ["use_distance": 0.6, "ferry_cost": 600, "use_ferry": options.avoidFerries ? 0 : 0.42]
+        var bike: [String: Any] = ["ferry_cost": 600, "use_ferry": [.never: 0, .rarely: 0.42, .fair: 0.5][options.ferries]!]
         if vehicle == .motorbike {
             // Motorbikes pay no toll in Vietnam and may not ride faster than 70 km/h anywhere.
-            bike.merge(["top_speed": 70, "speed_penalty_factor": 0.2, "use_highways": options.calm ? 0.2 : 0.4, "use_trails": 0.4,
-                        "toll_booth_cost": 0, "toll_booth_penalty": 0]) { $1 }
+            bike.merge(["top_speed": 70, "use_trails": 0.4, "toll_booth_cost": 0, "toll_booth_penalty": 0]) { $1 }
+            switch options.style {
+            case .balanced: bike.merge(["use_distance": 0.6, "use_highways": 0.4, "speed_penalty_factor": 0.2]) { $1 }
+            case .big: bike.merge(["use_distance": 0, "use_highways": 1, "speed_penalty_factor": 0]) { $1 }
+            // Service roads count twice: small roads are wanted, not every alley.
+            case .small: bike.merge(["use_distance": 1, "use_highways": 0.4, "speed_penalty_factor": 0.2, "service_factor": 2]) { $1 }
+            }
         } else {
-            bike.merge(["top_speed": 40, "speed_penalty_factor": 0.01]) { $1 }
-            if options.calm { bike["use_primary"] = 0.1 }
+            bike["top_speed"] = 40
+            switch options.style {
+            case .balanced: bike.merge(["use_distance": 0.6, "speed_penalty_factor": 0.01]) { $1 }
+            case .big: bike.merge(["use_distance": 0, "use_primary": 1, "speed_penalty_factor": 0]) { $1 }
+            case .small: bike.merge(["use_distance": 0.8, "use_primary": 0.1, "speed_penalty_factor": 0.01]) { $1 }
+            }
         }
         return bike
+    }
+
+    /// This route between two places on it, and from there on another one that begins where the second place is.
+    public func branch(from here: Double, at fork: Double, to next: Route) -> Route {
+        let (first, i) = position(at: here), (_, j) = position(at: fork)
+        var points = [first]
+        if j > i { points += self.points[(i + 1)...j] }
+        // Where one ends and the other begins there may be the same point twice.
+        while points.count > 1, let last = points.last, Geo.distance(last, next.points[0]) < 1 { points.removeLast() }
+        let offset = points.count
+        points += next.points
+        let along = Track(points).along
+        // The road underfoot is not a turn any more.
+        let now = maneuvers.last { $0.at <= here } ?? maneuvers[0]
+        var steps = [Maneuver(turn: .depart, street: now.street, exit: nil, at: 0, pointIndex: 0, isHighway: now.isHighway, seconds: 0)]
+        for m in maneuvers where m.at > here && m.at < fork && m.turn != .arrive && m.pointIndex > i {
+            let index = min(m.pointIndex - i, offset)
+            steps.append(Maneuver(turn: m.turn, street: m.street, exit: m.exit, at: along[index], pointIndex: index,
+                                  stop: m.stop, isHighway: m.isHighway, seconds: 0))
+        }
+        // By their length: the old route's own times end somewhere behind the fork.
+        let before = max(secondsLeft(from: here) - secondsLeft(from: fork), 0), start = max(along[offset], 1)
+        for k in steps.indices {
+            let end = k + 1 < steps.count ? steps[k + 1].at : along[offset]
+            steps[k].seconds = before * max(end - steps[k].at, 0) / start
+        }
+        steps[steps.count - 1].seconds += next.maneuvers[0].seconds
+        steps += next.maneuvers.dropFirst().map { m in
+            Maneuver(turn: m.turn, street: m.street, exit: m.exit, at: along[m.pointIndex + offset], pointIndex: m.pointIndex + offset,
+                     stop: m.stop, isHighway: m.isHighway, seconds: m.seconds)
+        }
+        return Route(points: points, along: along, maneuvers: steps, seconds: before + next.seconds,
+                     hasToll: next.hasToll, hasHighway: next.hasHighway || steps.contains { $0.isHighway }, hasFerry: next.hasFerry)
+    }
+    private init(points: [Coord], along: [Double], maneuvers: [Maneuver], seconds: Double, hasToll: Bool, hasHighway: Bool, hasFerry: Bool) {
+        self.points = points
+        self.along = along
+        self.maneuvers = maneuvers
+        self.seconds = seconds
+        (self.hasToll, self.hasHighway, self.hasFerry) = (hasToll, hasHighway, hasFerry)
+        shape = Geo.encodePolyline6(points)
+        stops = maneuvers.filter { $0.stop != nil }.map(\.at)
     }
 
     /// What is still to be ridden.
     public func rest(from meters: Double) -> Track {
         let (here, i) = position(at: meters)
         return Track([here] + points[(i + 1)...])
+    }
+    /// The line between two places on the route.
+    public func part(_ range: ClosedRange<Double>) -> [Coord] {
+        let (a, i) = position(at: range.lowerBound), (b, j) = position(at: range.upperBound)
+        return [a] + (j > i ? Array(points[(i + 1)...j]) : []) + [b]
     }
     /// Point and segment index at `meters` along the route.
     public func position(at meters: Double) -> (Coord, Int) {

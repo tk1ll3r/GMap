@@ -14,17 +14,20 @@ public struct MapPainter: Sendable {
     }
 
     /// A short name for what `paint` would draw: it changes with the route on the cell and with the tiles at hand.
+    /// The first `MapFeed.way` letters stand for the route alone.
     public func name(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        let start: UInt64 = 0xcbf2_9ce4_8422_2325
+        var hash = start
         func add(_ v: Int) { withUnsafeBytes(of: v.littleEndian) { for b in $0 { hash = (hash ^ UInt64(b)) &* 0x100_0000_01b3 } } }
-        for v in [Self.version, look.sharpness.side, Int(look.route.hex), Int(look.arrow.hex), cell.frame.zoom, cell.column, cell.row] { add(v) }
-        if cell.frame.up != 0 { for v in [cell.frame.up, Int(cell.frame.corner.x), Int(cell.frame.corner.y)] { add(v) } }
-        look.paper.rawValue.utf8.forEach { add(Int($0)) }
-        for (i, place) in cell.tiles.enumerated() where tiles[place] != nil { add(i) }
         for line in (route?.lines(in: cell) ?? []) + (route?.arrows(in: cell) ?? []) {
             add(line.count)
             for p in line { add(Int((p.x * 2).rounded())); add(Int((p.y * 2).rounded())) }
         }
+        let way = hash == start ? 0 : hash % 1_679_615 + 1
+        for v in [Self.version, look.sharpness.side, Int(look.route.hex), Int(look.arrow.hex), cell.frame.zoom, cell.column, cell.row] { add(v) }
+        if cell.frame.up != 0 { for v in [cell.frame.up, Int(cell.frame.corner.x), Int(cell.frame.corner.y)] { add(v) } }
+        look.paper.rawValue.utf8.forEach { add(Int($0)) }
+        for (i, place) in cell.tiles.enumerated() where tiles[place] != nil { add(i) }
         // Not the direction itself: most pictures look the same after a turn, and need not be sent again.
         if writes {
             for name in names.names(in: cell, tiles: tiles, route: route) {
@@ -32,10 +35,15 @@ public struct MapPainter: Sendable {
                 for v in [name.middle.x, name.middle.y, Double(name.along.x) * 50, Double(name.along.y) * 50] { add(Int(v.rounded())) }
             }
         }
-        return String(hash, radix: 36)
+        let front = String(way, radix: 36)
+        return String(repeating: "0", count: MapFeed.way - front.count) + front + String(hash, radix: 36)
     }
     /// Goes up when the drawing changes, so that the Band does not keep old pictures.
-    private static let version = 5
+    private static let version = 6
+    /// Pixels along the side of a sketch: five of six fit into a single message.
+    static let coarse = 128
+    /// The pictures are so large that sketches save time.
+    public var sketches: Bool { look.sharpness.side >= 192 }
 
     /// Line width in pixels at zoom 16.6, nil for areas.
     private static func width(_ kind: VectorTile.Kind) -> Float? {
@@ -54,13 +62,14 @@ public struct MapPainter: Sendable {
     /// How wide things are at another zoom: a street shrinks less than the land around it.
     private static func grow(_ zoom: Int) -> Float { Float(exp2((Double(zoom) - 166) / 10 * 0.6)) }
 
-    /// The finished picture as PNG; nil only when it cannot be packed.
-    public func paint(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> Bytes? {
-        IndexedPNG.encode(pixels(cell, tiles: tiles, route: route), width: look.sharpness.side, palette: palette.colors.map { SIMD3<UInt8>($0) })
+    /// The finished picture as PNG; nil only when it cannot be packed. `isSketch`: the same in coarse, and without names.
+    public func paint(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?, isSketch: Bool = false) -> Bytes? {
+        let side = isSketch ? min(Self.coarse, look.sharpness.side) : look.sharpness.side
+        return IndexedPNG.encode(pixels(cell, tiles: tiles, route: route, side: side), width: side, palette: palette.colors.map { SIMD3<UInt8>($0) })
     }
     /// A number of the palette for each.
-    func pixels(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?) -> [UInt8] {
-        let side = look.sharpness.side
+    func pixels(_ cell: MapCell, tiles: [VectorTile.Place: VectorTile], route: MapRoute?, side: Int? = nil) -> [UInt8] {
+        let side = side ?? look.sharpness.side
         var raster = Raster(side: side, units: MapCell.side + 2 * MapCell.lap, background: palette.land)
         // In a coarse picture the smallest things are only noise, and take room.
         var small: Set<VectorTile.Kind> = side < 192 ? [.building, .service, .stream, .rail] : []
@@ -94,7 +103,7 @@ public struct MapPainter: Sendable {
             if let color = palette.color(kind) { raster.paint(color) }
         }
         if let route { draw(route, cell, &raster) }
-        if writes { write(names.names(in: cell, tiles: tiles, route: route), cell, &raster) }
+        if writes, side == look.sharpness.side { write(names.names(in: cell, tiles: tiles, route: route), cell, &raster) }
         return raster.pixels.map { p -> UInt8 in
             let i = SIMD3<Int>(p.clamped(lowerBound: .zero, upperBound: SIMD3(repeating: 255)) / 8)
             return palette.nearest[i.x << 10 | i.y << 5 | i.z]
@@ -140,7 +149,7 @@ public struct MapPainter: Sendable {
         }
     }
     /// The three corners of an arrow's head. The line ends at its foot.
-    private static func head(_ line: [SIMD2<Float>]) -> [SIMD2<Float>] {
+    fileprivate static func head(_ line: [SIMD2<Float>]) -> [SIMD2<Float>] {
         guard let foot = line.last, let before = line.dropLast().last(where: { $0 != foot }) else { return [] }
         var d = foot - before
         d /= (d * d).sum().squareRoot()
@@ -197,7 +206,7 @@ extension MapRoute {
         var a = cell.pixel(cell.frame.point(points[0]))
         for flat in points.dropFirst() {
             let b = cell.pixel(cell.frame.point(flat))
-            if all(pointwiseMin(a, b) .< end), all(pointwiseMax(a, b) .> -margin) {
+            if all(pointwiseMin(a, b) .< end), all(pointwiseMax(a, b) .> -margin), cell.touches(a, b, margin) {
                 if piece.isEmpty { piece.append(a) }
                 piece.append(b)
             } else if !piece.isEmpty {
@@ -209,7 +218,7 @@ extension MapRoute {
         if !piece.isEmpty { out.append(piece) }
         return out
     }
-    /// The arrows that touch the cell, in its pixels: from well before the turn to where the head begins.
+    /// The arrows on the cell, in its pixels: from well before the turn to where the head begins.
     func arrows(in cell: MapCell) -> [[SIMD2<Float>]] {
         let side = Float(MapCell.side), margin: Float = 75
         return route.maneuvers.compactMap { m -> [SIMD2<Float>]? in
@@ -222,13 +231,29 @@ extension MapRoute {
             let from = max(m.at - 48 * pixel, (m.at + before) / 2, 0), to = min(m.at + 26 * pixel, (m.at + next) / 2, route.length)
             let (first, i) = route.position(at: from), (last, j) = route.position(at: to)
             let inner = i + 1 <= j ? Array(points[(i + 1)...j]) : []
-            return ([MapFrame.flat(first)] + inner + [MapFrame.flat(last)]).map { cell.pixel(cell.frame.point($0)) }
+            let line = ([MapFrame.flat(first)] + inner + [MapFrame.flat(last)]).map { cell.pixel(cell.frame.point($0)) }
+            // Only what can be seen: a square that merely lies near a turn has nothing of the route on it.
+            let head = MapPainter.head(line)
+            return [(line, 5), (head + head.prefix(1), 3)].contains { line, reach in zip(line, line.dropFirst()).contains { cell.touches($0, $1, reach) } } ? line : nil
         }
     }
 }
 extension MapCell {
     /// A point of the frame on this picture.
     func pixel(_ p: SIMD2<Double>) -> SIMD2<Float> { SIMD2<Float>(p - origin + Double(Self.lap)) }
+    /// Whether the line between two places comes as near as `reach` to this picture, all in its pixels.
+    func touches(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ reach: Float) -> Bool {
+        let low = SIMD2(repeating: -reach), high = SIMD2(repeating: Float(Self.side + 2 * Self.lap) + reach), way = b - a
+        // The part of it that lies between the left and the right side, and that between the upper and the lower one.
+        var from: Float = 0, to: Float = 1
+        for i in 0..<2 {
+            guard way[i] != 0 else { if a[i] < low[i] || a[i] > high[i] { return false } else { continue } }
+            let ends = ((low[i] - a[i]) / way[i], (high[i] - a[i]) / way[i])
+            from = max(from, min(ends.0, ends.1))
+            to = min(to, max(ends.0, ends.1))
+        }
+        return from <= to
+    }
 }
 
 /// Sixteen colours. Edges are drawn smooth and then rounded to the nearest of these, so some of the list are mixtures.

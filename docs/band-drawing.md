@@ -46,6 +46,29 @@ Lượng ảnh phải gửi cho sáu tuyến: 785 ảnh, 2.818 KB còn 471 ảnh
 
 Mức đặt ra cho lần đứng lâu nhất là 250 ms: đạt ở tốc độ đầy đủ, chưa đạt trên vòng chậm. Ở đó riêng một lần vẽ ảnh xoay đã mất 220–260 ms.
 
+## Khi có tuyến mới
+
+Vela không có thành phần nào vẽ được đường tự do, nên đường đi phải nằm sẵn trong ảnh. Tuyến đổi thì mọi ảnh có đường cũ hoặc đường mới đều phải gửi lại. Máy chủ trả lời sau 0,7 s (trung vị của 20 lần tìm lại đường trong nhật ký); phần lâu là gửi ảnh.
+
+- Ô nào trên mặt kính chưa có ảnh, hoặc đang có ảnh của tuyến khác, thì nhận một ảnh phác trước: 128 px thay vì 256, không có tên đường. Ảnh phác nặng trung bình 640 byte, ảnh đủ nặng 2.900. Ô có đường đi được gửi trước.
+- Bốn ký tự đầu của tên ảnh cho biết đường đi chạy thế nào trên ô đó, `0000` là không có. Nhờ vậy `MapFeed` phân biệt được ảnh sai đường với ảnh chỉ khác tên phố.
+- Bản đồ mới lên kính ngay khi đủ các ô có đường đi. Bình thường nó đợi đủ mọi ô, vì bản đồ cũ khi ấy vẫn đúng. Ảnh có đường cũ không được treo lên lại.
+- Hai tuyến chung một đoạn thẳng thì dùng chung khung ảnh của đoạn đó (`MapRoute(_:isTurned:after:)`), nên ảnh đã gửi vẫn dùng được.
+- Ảnh của tuyến cũ mà vòng chưa báo đã lưu thì không còn chiếm chỗ của ảnh mới.
+
+Đo bằng `BandManager` và `BandMapper` thật với một trang giả, trên 48 lần đổi tuyến ở TP.HCM: 24 lần rẽ khỏi tuyến, 24 lần bấm “Đổi tuyến”. Số giây tính từ lúc có tuyến mới tới lúc mọi đoạn đường trên mặt kính đều đúng, kể cả bằng ảnh phác (trung vị / 9 trong 10 lần / lâu nhất):
+
+| đường truyền, thời gian lưu một ảnh | rẽ khỏi tuyến: trước | sau | bấm “Đổi tuyến”: trước | sau |
+|---|---|---|---|---|
+| 7 KB/s, 0,1 s | 4,0 / 7,5 / 11,4 | 1,1 / 1,8 / 2,0 | 0,1 / 3,2 / 6,8 | 0,1 / 1,1 / 1,4 |
+| 3,5 KB/s, 0,1 s | 7,2 / 12,9 / 22,9 | 2,5 / 3,7 / 3,9 | 1,8 / 11,1 / 24,9 | 0,1 / 2,5 / 2,5 |
+| 7 KB/s, 0,6 s | 5,6 / 8,1 / 17,9 | 3,0 / 4,0 / 5,9 | 0,1 / 4,2 / 7,3 | 0,1 / 2,7 / 3,8 |
+| 14 KB/s, 0,1 s | 2,4 / 4,2 / 5,9 | 0,8 / 1,1 / 1,4 | 0,1 / 2,0 / 3,9 | 0,1 / 0,8 / 1,1 |
+
+Bấm “Đổi tuyến” thì chỗ tách thường còn ngoài mặt kính nên hơn nửa số lần không phải đợi.
+
+Cái giá là ảnh nét về đủ muộn hơn. Rẽ khỏi tuyến ở 7 KB/s: 5,8 s thay vì 4,0 s (trung vị). Một chuyến 3 km bình thường gửi thêm khoảng 10 ảnh, 3% số byte. `LinkBench.testANewRouteIsSeenSoon` đo lại một trường hợp như vậy mỗi lần chạy test, và đủ các điều kiện khi có `LINK_BENCH`.
+
 ## Bộ nhớ ảnh
 
 Firmware giữ ảnh đã bung trong một vùng 5 MB. `config.imageCache` trong `manifest.json` đổi được vùng này (byte, dưới 10 MB). App không đặt nó: chưa biết vòng thật chịu được giá trị nào. Chuyến Đầm Sen – Thảo Điền, lúc rẽ, thời gian giữa hai lần đổi (trung vị) và lần đứng lâu nhất (ms):

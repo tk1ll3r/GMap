@@ -70,7 +70,7 @@ final class RideTests: XCTestCase {
     private func road(from start: Coord? = nil, to end: Coord) throws -> Route {
         var request = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!)
         request.httpMethod = "POST"
-        request.httpBody = try Route.request([start ?? home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(), alternates: 2)
+        request.httpBody = try Route.request([start ?? home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(ferries: .never), alternates: 2)
         var answer: Data?
         let done = expectation(description: "route")
         URLSession.shared.dataTask(with: request) { data, _, _ in answer = data; done.fulfill() }.resume()
@@ -189,6 +189,53 @@ final class RideTests: XCTestCase {
         XCTAssertNotNil(answer, "no question")
         answer?.tap()
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the ride does not end")
+    }
+
+    /// Roads of another kind, another route in the middle of a ride, and a map that comes back to the rider by itself.
+    func testOtherRoutes() throws {
+        launch()
+        let airport = Coord(10.8155, 106.664)
+        share("https://www.google.com/maps/place/S%C3%A2n+bay/@10.77,106.70,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d\(airport.lat)!4d\(airport.lon)")
+        tap(app.buttons["Chỉ đường"], "directions", wait: 20)
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route")
+        let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'chỗ rẽ'"))
+        XCTAssertTrue(app.descendants(matching: .any)["Đang tìm thêm tuyến"].firstMatch.waitForNonExistence(timeout: 40), "the search for more routes does not end")
+        XCTAssertGreaterThan(cards.count, 2, "hardly a choice")
+        XCTAssertTrue(cards.element(boundBy: 0).label.contains("Cân bằng"), "another kind of road leads: \(cards.element(boundBy: 0).label)")
+        shot("80 các tuyến", after: 4)
+        let small = app.buttons["Đường nhỏ"].firstMatch, balanced = app.buttons["Cân bằng"].firstMatch
+        slide(to: small, beside: balanced)
+        tap(small, "small roads")
+        shot("81 đường nhỏ", after: 3)
+        XCTAssertTrue(cards.element(boundBy: 0).label.contains("Đường nhỏ"), "small roads do not lead: \(cards.element(boundBy: 0).label)")
+        tap(balanced, "balanced")
+        tap(app.buttons["Bắt đầu"], "start")
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride does not start")
+
+        // A finger moves the map away; some seconds later it is back.
+        let route = try road(to: airport), here = app.buttons["Về vị trí của tôi"]
+        var meters = ride(route, from: 0, seconds: 8)
+        XCTAssertTrue(here.isSelected, "the map does not follow")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.55)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.35)))
+        XCTAssertFalse(here.isSelected, "the map does not let go")
+        shot("82 bản đồ kéo tay")
+        meters = ride(route, from: meters, seconds: 11)
+        XCTAssertTrue(here.isSelected, "the map does not come back")
+        shot("82b bản đồ tự về")
+
+        // Slowly, so that no turn is behind the rider before it is chosen.
+        tap(app.buttons["Đổi tuyến"], "other ways")
+        let searching = app.descendants(matching: .any)["Đang tìm đường khác"].firstMatch
+        let offer = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' AND label CONTAINS 'qua ' AND NOT label CONTAINS 'Tuyến đang đi'")).firstMatch
+        for _ in 0..<16 where !offer.exists || searching.exists { meters = ride(route, from: meters, seconds: 1, speed: 3) }
+        XCTAssertTrue(offer.exists, "no other way")
+        shot("83 đổi tuyến")
+        offer.tap()
+        XCTAssertTrue(app.buttons["Đổi tuyến"].waitForExistence(timeout: 5), "the list does not close")
+        _ = ride(route, from: meters, seconds: 3, speed: 3)
+        XCTAssertTrue(here.isSelected, "the map does not go back to the rider")
+        shot("84 tuyến mới")
+        end()
     }
 
     func testATripWithAStop() {

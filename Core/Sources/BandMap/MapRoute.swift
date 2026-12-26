@@ -13,10 +13,11 @@ public struct MapRoute: Sendable {
     let legs: [Leg]
 
     /// `isTurned`: straight stretches get pictures that are turned already.
-    public init(_ route: Route, isTurned: Bool = true) {
+    /// `last`: the route before this one. Where both run along the same road the Band need not get other pictures of it.
+    public init(_ route: Route, isTurned: Bool = true, after last: MapRoute? = nil) {
         self.route = route
         points = route.points.map(MapFrame.flat)
-        legs = Leg.all(route, isTurned: isTurned)
+        legs = Leg.all(route, isTurned: isTurned, known: last?.legs ?? [])
     }
     func leg(at meters: Double) -> Int { max((legs.firstIndex { $0.from > meters } ?? legs.count) - 1, 0) }
     /// Which way the map points at `meters`: along a straight stretch always the same.
@@ -52,7 +53,7 @@ struct Leg: Sendable {
     /// As many `turn` × 45° anticlockwise as names need on pictures with the way of this stretch up.
     func turn(at meters: Double) -> Int { Int(turns[min(max(Int((meters - from) / Self.pace), 0), turns.count - 1)]) }
 
-    static func all(_ route: Route, isTurned: Bool) -> [Leg] {
+    static func all(_ route: Route, isTurned: Bool, known: [Leg] = []) -> [Leg] {
         let headings = stride(from: 0, through: route.length, by: pace).map { route.way(at: $0) }
         var lines: [(first: Int, last: Int, line: Line)] = []
         if isTurned {
@@ -69,7 +70,13 @@ struct Leg: Sendable {
                 guard var found = line(i...(i + least)) else { i += 1; continue }
                 var last = i + least
                 while last + 1 < headings.count, last - i < most, let longer = line(i...(last + 1)) { found = longer; last += 1 }
-                lines.append((i, last, Line(middle: found.middle / grow, way: found.way)))
+                // A former stretch that runs along here too: its line was the best one for a longer piece, so allow a little more.
+                let before = known.first { leg in
+                    guard leg.straight != nil else { return false }
+                    let line = Line(middle: leg.middle * grow, way: Double(leg.up) / 10)
+                    return (i...last).allSatisfy { line.away(places[$0]) < drift + 5 && Geo.headingGap(headings[$0], line.way) < bend + 3 }
+                }
+                lines.append((i, last, before.map { Line(middle: $0.middle, way: Double($0.up) / 10) } ?? Line(middle: found.middle / grow, way: found.way)))
                 i = last
             }
         }

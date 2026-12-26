@@ -28,7 +28,13 @@ IPA chưa ký. Cắm cáp, mở khoá iPhone rồi chạy `scripts/install.sh`: 
 
 ## Thử app trên vòng mà không cần vòng
 
-`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật. Những gì đã đo được nằm ở `docs/band-drawing.md` (vẽ trên vòng), `docs/band-latency.md` (đường truyền) và `docs/band-link.md` (nối lại vòng khi Mi Fitness cũng đang dùng).
+`scripts/band-emu.sh` dựng một vòng ảo trong Docker (container `band10`). `scripts/band-demo.sh kịch-bản.js ảnh.png "1 3"` cài app lên vòng ảo, phát lại các tin trong kịch bản và chụp mặt kính sau mỗi khoảng chờ. `MapPreview` trong `Core/` viết ra kịch bản như thế từ một tuyến thật. Những gì đã đo được nằm ở `docs/band-drawing.md` (vẽ trên vòng, đổi tuyến giữa chuyến), `docs/band-latency.md` (đường truyền) và `docs/band-link.md` (nối lại vòng khi Mi Fitness cũng đang dùng).
+
+## Chọn tuyến
+
+Trước khi đi, app đưa ra tối đa năm tuyến. Người đi chọn kiểu đường (Cân bằng, Đường lớn, Đường nhỏ) và có tránh phà hay không; mặc định là tránh, khi đó tuyến có phà đứng cuối danh sách. Khi đang đi, nút “Đổi tuyến” cho tối đa ba tuyến khác, trong đó có một tuyến tránh đoạn ngay phía trước.
+
+Tham số của từng kiểu, luật bỏ tuyến trùng và số đo nằm ở `docs/routes.md`.
 
 ## Dữ liệu đường để tìm đường khi mất mạng
 
@@ -62,7 +68,7 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 GNavi không có máy chủ riêng. App hỏi thẳng các dịch vụ công cộng dùng dữ liệu OpenStreetMap:
 
-- `valhalla1.openstreetmap.de`: tìm đường và giới hạn tốc độ. Khi HUD bật, app gửi vị trí và khoảng 1 km đường phía trước.
+- `valhalla1.openstreetmap.de`: tìm đường, giới hạn tốc độ và loại đường. Mỗi chuyến app hỏi ba tới năm lần để có đủ tuyến, rồi một lần cho mỗi tuyến để biết loại đường; các lần cách nhau 1,1 giây. Khi HUD bật, app gửi vị trí và khoảng 1 km đường phía trước.
 - `photon.komoot.io`: tìm địa điểm. Vị trí gửi kèm được làm tròn còn khoảng 1 km.
 - `tiles.openfreemap.org`: ô bản đồ.
 - `s3.amazonaws.com/elevation-tiles-prod`: độ cao, chỉ khi bật bản đồ địa hình.

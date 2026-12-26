@@ -8,6 +8,13 @@ public struct SpeedSection: Equatable, Sendable {
     public let posted: Bool
 }
 
+/// What the server knows about the roads of a route.
+public struct RoadFacts: Equatable, Sendable {
+    public let limits: [SpeedSection]
+    /// The part of it on expressways, trunk and primary roads, 0...1.
+    public let big: Double
+}
+
 public enum SpeedRules {
     /// Default limits of Thông tư 38/2024/TT-BGTVT, articles 6 to 8. nil on expressways, where signs decide.
     public static func fallback(vehicle: Vehicle, urban: Bool, divided: Bool, expressway: Bool) -> Int? {
@@ -86,9 +93,13 @@ public enum SpeedRules {
         }
         return Stretch(track: track, sections: sections(reply.edges, track.along, vehicle), names: names)
     }
-    public static func sections(_ data: Data, route: Route, vehicle: Vehicle) throws -> [SpeedSection] {
+    public static func facts(_ data: Data, route: Route, vehicle: Vehicle) throws -> RoadFacts {
         guard let edges = try? JSONDecoder().decode(Reply.self, from: data).edges else { throw RouteError.badData }
-        return sections(edges, route.along, vehicle)
+        let big = edges.filter { ["motorway", "trunk", "primary"].contains($0.road_class) }.reduce(0.0) { sum, e in
+            guard route.along.indices.contains(e.begin_shape_index), route.along.indices.contains(e.end_shape_index) else { return sum }
+            return sum + max(route.along[e.end_shape_index] - route.along[e.begin_shape_index], 0)
+        }
+        return RoadFacts(limits: sections(edges, route.along, vehicle), big: min(big / max(route.length, 1), 1))
     }
     private static func sections(_ edges: [Edge], _ along: [Double], _ vehicle: Vehicle) -> [SpeedSection] {
         var result: [SpeedSection] = []

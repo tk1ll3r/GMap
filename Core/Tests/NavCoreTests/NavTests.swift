@@ -87,13 +87,15 @@ final class NavTests: XCTestCase {
     }
     func testSpeedSections() throws {
         let r = try route()
-        let s = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .motorbike)
+        let facts = try SpeedRules.facts(fixture("speed"), route: r, vehicle: .motorbike), s = facts.limits
         XCTAssertFalse(s.isEmpty)
         for (a, b) in zip(s, s.dropFirst()) { XCTAssertLessThanOrEqual(a.to, b.from + 1) }
+        XCTAssertGreaterThan(facts.big, 0)
+        XCTAssertLessThan(facts.big, 1)
         XCTAssertEqual(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: false), 90)
         XCTAssertEqual(SpeedRules.fallback(vehicle: .motorbike, urban: true, divided: false, expressway: false), 50)
         XCTAssertNil(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: true))
-        let moped = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .moped)
+        let moped = try SpeedRules.facts(fixture("speed"), route: r, vehicle: .moped).limits
         XCTAssertTrue(moped.allSatisfy { $0.limit <= 40 })
     }
     func testCameraOnRouteOnceAndDirection() throws {

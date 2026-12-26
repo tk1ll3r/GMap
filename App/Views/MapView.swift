@@ -73,16 +73,28 @@ struct MapView: UIViewRepresentable {
         private let model: AppModel
         var choice: MapChoice?
         /// nil until the map has been told.
-        var covered: UIEdgeInsets? { didSet { framed = []; lastSight = nil } }
+        var covered: UIEdgeInsets? { didSet { hasNewRoom = true; lastSight = nil } }
         var isTilted = false
-        private var drawnRoutes: [Route]?
-        private var drawnChoice = -1
+        /// The lines on the map: the one in blue, and the others with what stands on them.
+        private struct Lines: Equatable { var chosen: Route?, others: [RouteChoice] = [], times: [String] = [], chosenTime: String? }
+        private var drawnLines: Lines?
         private var drawnLayers: Set<PlaceKind>?
         private var drawnCameras = -1
         private var drawnTrip: Trip??
         private var drawnSigns: Bool?
         private var drawnSignCount = -1
-        private var framed: [Route] = []
+        /// What the map shows as a whole: all the ways of one search, or the other ways to go on.
+        private enum Whole: Equatable { case search(Int), offers(Double) }
+        private var shown: Whole?
+        /// The last answers are in it too.
+        private var isComplete = false
+        /// The cards leave more of the map free, or less.
+        private var hasNewRoom = false
+        /// The rider has moved the map since: from then on it is theirs.
+        private var isTouched = false
+        private var homing: Timer?
+        /// Seconds after which it goes back to a rider under way.
+        private static let patience = 8.0
         private var located = false
         private struct Sight: Equatable { let coord: Coord; let altitude: Double; let heading: Double; let pitch: Double; let driving: Bool }
         private var lastSight: Sight?
@@ -100,7 +112,7 @@ struct MapView: UIViewRepresentable {
         weak var map: MLNMapView?
 
         func styleChanging() {
-            drawnRoutes = nil
+            drawnLines = nil
             drawnLayers = nil
             drawnTrip = nil
             drawnSigns = nil
@@ -116,11 +128,31 @@ struct MapView: UIViewRepresentable {
         nonisolated func mapViewDidFinishRenderingFrame(_ map: MLNMapView, fullyRendered: Bool, frameEncodingTime: Double, frameRenderingTime: Double) {
             MainActor.assumeIsolated { ride.drawn(encoding: frameEncodingTime, rendering: frameRenderingTime) }
         }
+        private nonisolated static let byHand: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureTilt]
         nonisolated func mapView(_ map: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
-            let byHand: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureTilt]
-            guard !reason.isDisjoint(with: byHand) else { return }
+            guard !reason.isDisjoint(with: Self.byHand) else { return }
             // Not inside SwiftUI's own update pass.
-            DispatchQueue.main.async { if self.model.following { self.model.following = false } }
+            DispatchQueue.main.async { self.touched() }
+        }
+        nonisolated func mapView(_ map: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+            guard !reason.isDisjoint(with: Self.byHand) else { return }
+            DispatchQueue.main.async { self.touched() }
+        }
+        /// The rider looks at another part of the map. Under way it comes back by itself: nobody can look for a button on the road.
+        private func touched() {
+            isTouched = true
+            if model.following { model.following = false }
+            model.touchOffers()
+            homing?.invalidate()
+            guard model.isRiding else { return }
+            homing = Timer.scheduledTimer(withTimeInterval: Self.patience, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.goHome() } }
+        }
+        private func goHome() {
+            // With the list of other ways open the map shows these; it goes back when the list closes.
+            guard let map, model.isRiding, model.offers == nil else { return }
+            // A finger may lie still on the glass.
+            let isHeld = (map.gestureRecognizers ?? []).contains { $0.state == .began || $0.state == .changed }
+            if isHeld { touched() } else { model.following = true }
         }
 
         // MARK: Layers
@@ -164,7 +196,7 @@ struct MapView: UIViewRepresentable {
             roof = style.layers.last { !($0 is MLNSymbolStyleLayer) && !$0.identifier.hasPrefix("vietnam-") }
             line("others", source("others", style), .systemGray, 6, style)
             let chosen = source("chosen", style)
-            line("chosen-edge", chosen, UIColor(red: 0.03, green: 0.32, blue: 0.75, alpha: 1), 10, style)
+            line("chosen-edge", chosen, Self.blue, 10, style)
             line("chosen", chosen, UIColor(red: 0.18, green: 0.52, blue: 1, alpha: 1), 7, style)
             symbols("fuel", icon("fuelpump.fill", .systemOrange), style, minimumZoom: 11)
             symbols("charging", icon("bolt.fill", .systemGreen), style, minimumZoom: 9)
@@ -186,6 +218,11 @@ struct MapView: UIViewRepresentable {
             style.addLayer(stops)
             symbols("start", icon("figure.walk.departure", .systemBlue, size: 30), style, minimumZoom: 0)
             symbols("destination", icon("flag.checkered", .black, size: 34), style, minimumZoom: 0)
+            let times = MLNSymbolStyleLayer(identifier: "times", source: source("times", style))
+            times.iconImageName = NSExpression(forKeyPath: "image")
+            times.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            times.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            style.addLayer(times)
             symbols("rider", RiderArrow.picture, style, minimumZoom: 0)
             if let l = style.layer(withIdentifier: "rider") as? MLNSymbolStyleLayer {
                 l.iconRotation = NSExpression(forKeyPath: "heading")
@@ -223,14 +260,60 @@ struct MapView: UIViewRepresentable {
             }
         }
 
+        /// How long a way takes, to stand on its line.
+        private func timeIcon(_ text: String, isChosen: Bool) -> UIImage {
+            let font = UIFont.systemFont(ofSize: 15, weight: .bold), words = text as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: isChosen ? UIColor.white : UIColor.black]
+            let room = words.size(withAttributes: attributes), size = CGSize(width: ceil(room.width) + 18, height: ceil(room.height) + 10)
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                let shape = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5), cornerRadius: size.height / 2 - 1.5)
+                (isChosen ? Self.blue : UIColor.white).setFill()
+                shape.fill()
+                shape.lineWidth = 2
+                (isChosen ? UIColor.white : UIColor.systemGray).setStroke()
+                shape.stroke()
+                words.draw(at: CGPoint(x: 9, y: 5), withAttributes: attributes)
+            }
+        }
+        private static let blue = UIColor(red: 0.03, green: 0.32, blue: 0.75, alpha: 1)
+
         // MARK: Updating
 
         private func set(_ id: String, _ shape: MLNShape?, _ style: MLNStyle) {
             (style.source(withIdentifier: id) as? MLNShapeSource)?.shape = shape
         }
-        private func polyline(_ r: Route) -> MLNPolylineFeature {
+        private func polyline(_ r: Route, _ attributes: [String: Any] = [:]) -> MLNPolylineFeature {
             var c = r.points.map(\.cl)
-            return MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+            let line = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+            line.attributes = attributes
+            return line
+        }
+        /// The ways that can be tapped, with the number of each in its list.
+        private func drawLines(_ style: MLNStyle) {
+            var lines = Lines(chosen: model.route)
+            if case .choosing = model.stage {
+                lines.others = model.choices
+                lines.times = model.choices.map { Say.duration($0.route.seconds) }
+                lines.chosenTime = model.choice.map { Say.duration($0.route.seconds) }
+            } else if let offers = model.offers, let route = model.route {
+                lines.others = offers.list.map(\.choice)
+                lines.times = lines.others.map { Say.gap($0.route.seconds - route.secondsLeft(from: offers.fork)) }
+            }
+            guard lines != drawnLines else { return }
+            drawnLines = lines
+            let others = lines.others.enumerated().filter { $0.element.route != lines.chosen }
+            set("others", MLNShapeCollectionFeature(shapes: others.map { polyline($0.element.route, ["index": $0.offset]) }), style)
+            set("chosen", lines.chosen.map { polyline($0) }, style)
+            var times: [MLNPointFeature] = []
+            func add(_ i: Int, isChosen: Bool) {
+                let name = isChosen ? "time-chosen" : "time-\(i)"
+                style.setImage(timeIcon(lines.times[i], isChosen: isChosen), forName: name)
+                times.append(point(lines.others[i].label, ["image": name, "index": i]))
+            }
+            for i in lines.others.indices where lines.others[i].route != lines.chosen { add(i, isChosen: false) }
+            // The last one lies on top.
+            if lines.chosenTime != nil, let i = lines.others.firstIndex(where: { $0.route == lines.chosen }) { add(i, isChosen: true) }
+            set("times", MLNShapeCollectionFeature(shapes: times), style)
         }
         private func point(_ c: Coord, _ attributes: [String: Any] = [:]) -> MLNPointFeature {
             let f = MLNPointFeature()
@@ -247,12 +330,7 @@ struct MapView: UIViewRepresentable {
                 build(style)
                 styleChanging()
             }
-            if drawnRoutes != model.routes || drawnChoice != model.chosen {
-                drawnRoutes = model.routes
-                drawnChoice = model.chosen
-                set("others", MLNShapeCollectionFeature(shapes: model.routes.enumerated().filter { $0.offset != model.chosen }.map { polyline($0.element) }), style)
-                set("chosen", model.route.map(polyline), style)
-            }
+            drawLines(style)
             if drawnLayers != model.layers || drawnCameras != model.cameras.all.count {
                 drawnLayers = model.layers
                 drawnCameras = model.cameras.all.count
@@ -302,20 +380,16 @@ struct MapView: UIViewRepresentable {
                 return
             }
             defer { lastTilt = isTilted }
-            if case .choosing = model.stage, !model.routes.isEmpty {
-                guard framed != model.routes else { return }
-                framed = model.routes
-                let c = model.routes.flatMap(\.points)
-                let bounds = MLNCoordinateBounds(
-                    sw: CLLocationCoordinate2D(latitude: c.map(\.lat).min()!, longitude: c.map(\.lon).min()!),
-                    ne: CLLocationCoordinate2D(latitude: c.map(\.lat).max()!, longitude: c.map(\.lon).max()!))
-                let wide = (covered?.left ?? 0) > 0
-                // The panel's own height is known to the map already.
-                map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: wide ? 30 : 80, left: 40, bottom: 30, right: 40),
-                                               animated: true, completionHandler: nil)
-                return
+            if case .choosing = model.stage, !model.choices.isEmpty {
+                return show(.search(model.searches), model.choices.flatMap(\.route.points), isComplete: !model.isLookingFurther, map)
             }
-            framed = []
+            if let offers = model.offers, !offers.list.isEmpty, !model.following, let position {
+                ride.letGo()
+                lastSight = nil
+                // Not the whole trip: where the ways part and meet again.
+                return show(.offers(offers.fork), [position] + offers.list.flatMap { $0.choice.route.part($0.choice.stretch) }, isComplete: offers.isComplete, map)
+            }
+            shown = nil
             guard model.following, let position else {
                 ride.letGo()
                 lastSight = nil
@@ -352,6 +426,25 @@ struct MapView: UIViewRepresentable {
             }
         }
 
+        /// Shows all of these places: when the first answer is there, and when the last one is, should anything lie outside by then.
+        /// In between the map stays as it is, and a map that has been moved by hand stays for good.
+        private func show(_ whole: Whole, _ places: [Coord], isComplete isLast: Bool, _ map: MLNMapView) {
+            let isNew = shown != whole
+            if isNew { (shown, isTouched, isComplete) = (whole, false, false) }
+            guard isNew || !isTouched && (hasNewRoom || isLast && !isComplete) else { return }
+            let needsLook = !isNew && !hasNewRoom
+            (hasNewRoom, isComplete) = (false, isLast)
+            let lat = places.map(\.lat), lon = places.map(\.lon)
+            guard let south = lat.min(), let north = lat.max(), let west = lon.min(), let east = lon.max() else { return }
+            let sw = CLLocationCoordinate2D(latitude: south, longitude: west), ne = CLLocationCoordinate2D(latitude: north, longitude: east)
+            let free = map.bounds.inset(by: covered ?? .zero)
+            if needsLook, [sw, ne].allSatisfy({ free.contains(map.convert($0, toPointTo: map)) }) { return }
+            // The panel's own height is known to the map already; the compass stands right below whatever is at the top.
+            let wide = (covered?.left ?? 0) > 0, top = wide ? 30 : map.safeAreaInsets.top + map.compassViewMargins.y + 12
+            map.setVisibleCoordinateBounds(MLNCoordinateBounds(sw: sw, ne: ne), edgePadding: UIEdgeInsets(top: top, left: 40, bottom: 30, right: 40),
+                                           animated: true, completionHandler: nil)
+        }
+
         // MARK: Touch
 
         @objc func held(_ g: UILongPressGestureRecognizer) {
@@ -361,9 +454,16 @@ struct MapView: UIViewRepresentable {
             model.pick(Coord(c.latitude, c.longitude))
         }
         @objc func tapped(_ g: UITapGestureRecognizer) {
-            guard let map = g.view as? MLNMapView, !model.isDriving else { return }
+            guard let map = g.view as? MLNMapView else { return }
             let spot = g.location(in: map)
             let area = CGRect(x: spot.x - 18, y: spot.y - 18, width: 36, height: 36)
+            // Another way: its time first, which may lie over the line of the next one.
+            for layer in ["times", "others"] {
+                guard let i = map.visibleFeatures(in: area, styleLayerIdentifiers: [layer]).compactMap({ $0.attribute(forKey: "index") as? Int }).min() else { continue }
+                if let offers = model.offers { return offers.list.indices.contains(i) ? model.take(offers.list[i]) : () }
+                return model.choose(i)
+            }
+            guard !model.isDriving else { return }
             guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: ["fuel", "charging", "camera"]).first else { return }
             let c = Coord(hit.coordinate.latitude, hit.coordinate.longitude)
             let near = model.places.near(c, meters: 60, kinds: [.fuel, .charging]) + model.cameras.near(c, meters: 60, kinds: [.camera])

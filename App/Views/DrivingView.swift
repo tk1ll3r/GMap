@@ -41,6 +41,9 @@ private struct Notes: View {
             Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow)
         }
         if model.changingTrip { Label("Đang thêm điểm dừng…", systemImage: "mappin.and.ellipse").font(.subheadline.bold()).foregroundStyle(.yellow) }
+        if model.choice?.isDoubtful == true {
+            Label("Có thể có đoạn cấm xe máy, để ý biển báo", systemImage: "exclamationmark.triangle.fill").font(.subheadline.bold()).foregroundStyle(.yellow)
+        }
         if model.isTrial { Label("Đang chạy thử 30 km/h", systemImage: "play.circle.fill").font(.subheadline.bold()).foregroundStyle(.yellow) }
         BandNote()
     }
@@ -226,6 +229,56 @@ private struct Remaining: View {
     }
 }
 
+/// Other ways to go on, in place of the buttons. It goes away by itself: the rider has a road to watch.
+struct OfferList: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var moment: RideMoment
+    let offers: AppModel.Offers
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text("Đổi tuyến").font(.headline)
+                if !offers.isComplete { ProgressView().accessibilityLabel("Đang tìm đường khác") }
+                Spacer(minLength: 0)
+                CloseButton { model.closeOffers() }
+            }
+            if let note = offers.note { Text(note).font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 6) }
+            if offers.note == nil, let route = model.route, let p = moment.progress {
+                Button { model.closeOffers() } label: { row(p.secondsLeft, p.left, "Tuyến đang đi", nil, isOn: true) }.buttonStyle(Pressable())
+                ForEach(offers.list, id: \.choice.route.shape) { offer in
+                    let next = offer.choice.route, gap = next.seconds - route.secondsLeft(from: offers.fork)
+                    Button { model.take(offer) } label: {
+                        row(p.secondsLeft + gap, p.left + next.length - (route.length - offers.fork), words(offer.choice), gap, isOn: false)
+                    }
+                    .buttonStyle(Pressable())
+                }
+            }
+        }
+    }
+    private func words(_ c: RouteChoice) -> String {
+        [c.route.hasFerry ? "Có phà" : nil, c.isDoubtful ? "Có thể có đoạn cấm xe máy" : nil, c.question.isDetour ? "Tránh đoạn trước mặt" : nil,
+         c.via.isEmpty ? nil : "qua \(c.via)"].compactMap { $0 }.joined(separator: ", ")
+    }
+    private func row(_ seconds: Double, _ metres: Double, _ words: String, _ gap: Double?, isOn: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Say.duration(seconds)).font(.title3.bold()).foregroundStyle(Color.primary)
+                    if let gap { Text(Say.gap(gap)).font(.subheadline.weight(.semibold)).foregroundStyle(gap <= -30 ? Color.green : .secondary) }
+                }
+                Text(words).font(.subheadline).foregroundStyle(Color.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(Say.short(metres)).font(.headline).foregroundStyle(Color.primary).monospacedDigit().fixedSize()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 56)
+        .background(isOn ? Color.blue.opacity(0.22) : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine).accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 struct DrivingBottom: View {
     @EnvironmentObject var model: AppModel
     @State private var marking = false
@@ -241,7 +294,10 @@ struct DrivingBottom: View {
             }
             HStack(spacing: 10) {
                 if !model.isTrial { button("camera.badge.ellipsis", "Đánh dấu camera") { marking = true } }
-                if model.isDriving { button("plus", "Thêm điểm dừng") { adding = true } }
+                if model.isDriving {
+                    button("plus", "Thêm điểm dừng") { adding = true }
+                    button("arrow.triangle.branch", "Đổi tuyến") { model.lookForOffers() }
+                }
                 Button("Kết thúc") { stopping = true }.buttonStyle(MainButton(colour: Color(red: 0.8, green: 0.13, blue: 0.1)))
             }
         }

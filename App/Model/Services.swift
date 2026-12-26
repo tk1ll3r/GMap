@@ -33,10 +33,30 @@ enum Services {
         return URLSession(configuration: c)
     }()
 
-    /// Retries once: the public servers drop a request now and then.
-    private static func load(_ request: URLRequest) async throws -> (Data, Int) {
+    /// The route server takes one question a second. Whoever is on the road goes before the others.
+    private actor Pace {
+        static let shared = Pace()
+        private var next = ContinuousClock.now
+        /// Riders in the line.
+        private var hurried = 0
+
+        func wait(hurry: Bool) async throws {
+            if hurry { hurried += 1 }
+            defer { if hurry { hurried -= 1 } }
+            while true {
+                let left = ContinuousClock.now.duration(to: next)
+                if left <= .zero, hurry || hurried == 0 { break }
+                try await Task.sleep(for: max(left, .milliseconds(50)))
+            }
+            next = .now + .milliseconds(1100)
+        }
+    }
+
+    /// Retries once: the public servers drop a request now and then. `turn`: waits until the server may be asked.
+    private static func load(_ request: URLRequest, turn: () async throws -> Void = {}) async throws -> (Data, Int) {
         guard !isOff else { throw ServiceError.offline }
         for attempt in 0... {
+            try await turn()
             do {
                 let (data, response) = try await session.data(for: request)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -51,14 +71,17 @@ enum Services {
         }
         throw ServiceError.busy
     }
-    private static func post(_ path: String, _ body: Data) async throws -> (Data, Int) {
+    private static func post(_ path: String, _ body: Data, hurry: Bool = false) async throws -> (Data, Int) {
         var request = URLRequest(url: valhalla.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        let started = Date()
+        var started = Date()
         do {
-            let (data, status) = try await load(request)
+            let (data, status) = try await load(request) {
+                try await Pace.shared.wait(hurry: hurry)
+                started = Date()
+            }
             Journal.add(.route, "Hỏi máy chủ: \(path), \(Int(-started.timeIntervalSinceNow * 1000)) ms, \(status)")
             return (data, status)
         } catch {
@@ -80,25 +103,42 @@ enum Services {
         }
     }
 
-    struct Found { let routes: [Route]; /** Found on this phone. */ let own: Bool }
+    struct Found {
+        let routes: [Route]
+        /// Found on this phone.
+        let own: Bool
+        /// They may use roads that are closed to motorbikes.
+        var doubtful = false
+    }
     /// `points`: start, stops in order, destination. Motorbikes are kept off the expressways that are closed to them.
     /// `closed`: the roads there are left out. `hurry`: the rider is on the move, and every second counts.
+    /// `ownFirst`: one of several questions, and the roads on this phone answer them all at once.
     static func routes(_ points: [Coord], heading: Double? = nil, vehicle: Vehicle, options: RouteOptions, alternates: Int,
-                       closed: [Coord] = [], hurry: Bool = false) async throws -> Found {
-        func ask(offExpressways: Bool) async throws -> Found {
+                       closed: [Coord] = [], hurry: Bool = false, ownFirst: Bool = false) async throws -> Found {
+        func ask(_ closed: [Coord], offExpressways: Bool = false) async throws -> Found {
             let body = try Route.request(points, heading: heading, vehicle: vehicle, options: options, alternates: alternates,
                                          closed: closed, offExpressways: offExpressways)
-            return try await find(body, points, hurry: hurry)
+            return try await find(body, points, hurry: hurry, ownFirst: ownFirst || hurry)
         }
-        let found = try await ask(offExpressways: false)
+        var found = try await ask(closed), shut = closed
         guard vehicle == .motorbike else { return found }
-        let open = found.routes.filter { Expressways.bundled.allows($0) }
-        if open.count < found.routes.count { Journal.add(.route, "Bỏ \(found.routes.count - open.count) tuyến đi vào cao tốc cấm xe máy") }
-        guard open.isEmpty else { return Found(routes: open, own: found.own) }
-        return try await ask(offExpressways: true)
+        for attempt in 0... {
+            let open = found.routes.filter { Expressways.bundled.allows($0) }
+            if open.count < found.routes.count { Journal.add(.route, "Bỏ \(found.routes.count - open.count) tuyến đi vào cao tốc cấm xe máy") }
+            guard open.isEmpty else { return Found(routes: open, own: found.own) }
+            // Once more without these expressways. One time was always enough on 150 trips; behind the first there may be another.
+            let more = Expressways.bundled.ways(round: found.routes)
+            guard attempt < 2, !more.isEmpty, shut.count + more.count <= Route.mostClosed else { break }
+            shut += more
+            do { found = try await ask(shut) } catch ServiceError.noRoute { break }
+        }
+        // The scooter's rules lead round every expressway, but also over roads closed to motorbikes.
+        let last = try await ask(closed, offExpressways: true)
+        Journal.add(.route, "Chỉ còn đường tìm theo xe tay ga, có thể có đoạn cấm xe máy")
+        return Found(routes: last.routes, own: last.own, doubtful: true)
     }
     /// The server knows the newest roads; when it does not answer in time, the roads on this phone do. In a hurry these come first.
-    private static func find(_ body: Data, _ points: [Coord], hurry: Bool) async throws -> Found {
+    private static func find(_ body: Data, _ points: [Coord], hurry: Bool, ownFirst: Bool) async throws -> Found {
         func parse(_ data: Data, own: Bool) throws -> Found {
             do { return Found(routes: try Route.parse(data), own: own) } catch { throw ServiceError.noRoute }
         }
@@ -108,39 +148,43 @@ enum Services {
         }
         guard await LocalRouter.shared.knows(points) else {
             // After so many seconds on the road the answer would fit another place.
-            let data = hurry ? try await within(8, { try await post("route", body).0 }) : try await post("route", body).0
+            let data = hurry ? try await within(8, { try await post("route", body, hurry: true).0 }) : try await post("route", body).0
             return try parse(data, own: false)
         }
         if prefersOwn { return try await own() }
-        if hurry, let found = try? await own() { return found }
-        do { return try parse(try await within(6, { try await post("route", body).0 }), own: false) } catch is CancellationError {
+        if ownFirst, let found = try? await own() { return found }
+        do { return try parse(try await within(6, { try await post("route", body, hurry: hurry).0 }), own: false) } catch is CancellationError {
             throw CancellationError()
         } catch {}
         return try await own()
     }
     /// One route for a rider who has left the old one: on ahead if that costs little, else back.
-    static func onward(_ points: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions, leaving: Leaving) async throws -> Found {
-        let first = try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, hurry: true)
-        var all = first.routes
-        if Onward.shouldAskAgain(all, leaving), let more = try? await within(4, {
-            try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, closed: [leaving.refused], hurry: true)
-        }) { all += more.routes }
+    static func onward(_ points: [Coord], heading: Double?, vehicle: Vehicle, options: RouteOptions, closed: [Coord] = [], leaving: Leaving) async throws -> Found {
+        let first = try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, closed: closed, hurry: true)
+        var more: Found?
+        if Onward.shouldAskAgain(first.routes, leaving) {
+            more = try? await within(4) {
+                try await routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 2, closed: closed + [leaving.refused], hurry: true)
+            }
+        }
         try Task.checkCancellation()
-        return Found(routes: Onward.best(all, leaving).map { [$0] } ?? [], own: first.own)
+        guard let best = Onward.best(first.routes + (more?.routes ?? []), leaving) else { return Found(routes: [], own: first.own) }
+        let source = first.routes.contains(best) ? first : more ?? first
+        return Found(routes: [best], own: source.own, doubtful: source.doubtful)
     }
 
     /// Limits come from the phone's own roads where there are any: at once, and nobody else learns where the rider is.
-    private static func trace(_ body: Data, _ points: [Coord]) async throws -> (Data, Int) {
+    private static func trace(_ body: Data, _ points: [Coord], hurry: Bool = false) async throws -> (Data, Int) {
         if let own = await LocalRouter.shared.ask("trace_attributes", body, for: points) { return own }
-        return try await post("trace_attributes", body)
+        return try await post("trace_attributes", body, hurry: hurry)
     }
-    static func speeds(_ route: Route, vehicle: Vehicle) async throws -> [SpeedSection] {
-        // The public server refuses very long shapes; the ride then simply shows no limits.
+    /// The limits along a route, and how much of it are big roads. nil for a route that the public server finds too long to say.
+    static func facts(_ route: Route, vehicle: Vehicle, hurry: Bool = false) async throws -> RoadFacts? {
         let own = await LocalRouter.shared.knows(route.points)
-        guard own || route.length < 200_000 else { return [] }
-        let (data, status) = try await trace(SpeedRules.request(for: route, vehicle: vehicle), route.points)
+        guard own || route.length < 200_000 else { return nil }
+        let (data, status) = try await trace(SpeedRules.request(for: route, vehicle: vehicle), route.points, hurry: hurry)
         guard status == 200 else { throw ServiceError.busy }
-        return try SpeedRules.sections(data, route: route, vehicle: vehicle)
+        return try SpeedRules.facts(data, route: route, vehicle: vehicle)
     }
 
     /// The limits and the names of a stretch of road.

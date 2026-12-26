@@ -22,7 +22,8 @@ let package = Package(
         // Draws a ride as pictures, to look at the map without a phone or a Band.
         .executableTarget(name: "MapPreview", dependencies: ["BandMap"]),
         .testTarget(name: "NavCoreTests", dependencies: ["NavCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "BandLinkTests", dependencies: ["BandLink"]),
+        // The bench of the link sends pictures of a map.
+        .testTarget(name: "BandLinkTests", dependencies: ["BandLink", "BandMap"]),
         .testTarget(name: "BandMapTests", dependencies: ["BandMap"], resources: [.copy("Fixtures")]),
     ]
 )

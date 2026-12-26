@@ -33,6 +33,8 @@ struct NavigateView: View {
         .sheet(item: $model.cameraShown) { CameraCard(camera: $0) }
         .sheet(isPresented: $editing) { if case .choosing(let trip) = model.stage { TripEditor(trip: trip) } }
         .onChange(of: settings.vehicle) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
+        .onChange(of: settings.avoidFerries) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
+        .onChange(of: settings.roadStyle) { _ in model.restyle() }
         .onChange(of: model.searchFor) { if $0 != nil { searching = true } }
         .onChange(of: model.stage) {
             guard $0 != .browse else { return }
@@ -104,7 +106,8 @@ struct NavigateView: View {
         case .place(let p): Capped(height: height * 0.6) { PlaceCard(place: p) }
         // Over a short map the way itself is worth more than the last line of the panel.
         case .choosing(let trip): Capped(height: wide ? height : height * 0.6) { RouteCard(trip: trip) { editing = true } }
-        case .driving, .roaming: DrivingBottom()
+        case .driving, .roaming:
+            if let offers = model.offers { Capped(height: height * (wide ? 0.62 : 0.55)) { OfferList(offers: offers) } } else { DrivingBottom() }
         }
     }
     /// The credit always stands where no card can hide it.
@@ -351,6 +354,11 @@ struct RouteCard: View {
                 Text("Xe điện, 50cc").tag(Vehicle.moped)
             }
             .pickerStyle(.segmented)
+            SideRow {
+                ForEach(RoadStyle.allCases, id: \.self) { style in Chip(title: style.title, isOn: settings.roadStyle == style) { settings.roadStyle = style } }
+                Divider().frame(height: 24)
+                Chip(title: "Tránh phà", symbol: settings.avoidFerries ? "checkmark" : "ferry.fill", isOn: settings.avoidFerries) { settings.avoidFerries.toggle() }
+            }
             if model.loading {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -358,26 +366,45 @@ struct RouteCard: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 90)
             }
-            if !model.routes.isEmpty { SideRow { ForEach(Array(model.routes.enumerated()), id: \.offset) { choice($0, $1) } } }
+            if !model.choices.isEmpty {
+                ScrollViewReader { row in
+                    SideRow {
+                        ForEach(Array(model.choices.enumerated()), id: \.element.route.shape) { card($0, $1) }
+                        if model.isLookingFurther { ProgressView().frame(width: 44).accessibilityLabel("Đang tìm thêm tuyến") }
+                    }
+                    // It may have been chosen on the map.
+                    .onChange(of: model.route?.shape) { if let shape = $0 { glide { row.scrollTo(shape, anchor: .center) } } }
+                }
+            }
+            if model.needsFerry { warning("Không có đường bộ, phải qua phà.", "ferry.fill") }
+            if model.choice?.isDoubtful == true { warning("Có thể có đoạn cấm xe máy. Để ý biển báo.", "exclamationmark.triangle.fill") }
             if let route = model.route {
                 Button { model.startDriving() } label: { Label("Bắt đầu", systemImage: "location.north.fill") }.buttonStyle(MainButton())
                 SideRow {
                     Chip(title: "Chạy thử 30 km/h", symbol: "play.fill") { model.tryRide() }
                     RouteDownload(name: trip.destination.name, route: route).id(route.length)
                 }
-                if model.ownRoutes { Label("Tìm trên máy, không dùng mạng", systemImage: "iphone").font(.footnote).foregroundStyle(.secondary) }
+                if model.choice?.isOwn == true { Label("Tìm trên máy, không dùng mạng", systemImage: "iphone").font(.footnote).foregroundStyle(.secondary) }
+                Text("Thời gian chưa tính kẹt xe.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
-    private func choice(_ i: Int, _ route: Route) -> some View {
-        let on = i == model.chosen
-        return Button { model.chosen = i } label: {
+    private func warning(_ words: String, _ symbol: String) -> some View {
+        Label(words, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Color.warning)
+    }
+    private func card(_ i: Int, _ choice: RouteChoice) -> some View {
+        let on = i == model.chosen, route = choice.route
+        return Button { model.choose(i) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Say.duration(route.seconds)).font(.title3.bold()).foregroundStyle(Color.primary)
-                Text(Say.short(route.length)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
-                Text(notes(route)).font(.footnote).foregroundStyle(Color.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Say.duration(route.seconds)).font(.title3.bold()).foregroundStyle(Color.primary)
+                    Text(gap(route)).font(.footnote.weight(.semibold)).foregroundStyle(Color.secondary)
+                }
+                Text("\(Say.short(route.length)) · \(route.turns) chỗ rẽ").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+                Text(choice.via.isEmpty ? " " : "qua \(choice.via)").font(.footnote).foregroundStyle(Color.secondary)
+                Text(notes(choice)).font(.footnote).foregroundStyle(route.hasFerry ? Color.warning : .secondary)
             }
-            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 10).frame(minWidth: 120, alignment: .leading)
+            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 10).frame(minWidth: 150, maxWidth: 270, alignment: .leading)
             .background(on ? Color.blue.opacity(0.22) : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.blue : .clear, lineWidth: 2))
         }
@@ -388,13 +415,20 @@ struct RouteCard: View {
         let from = trip.start.map { "Từ \($0.name)" } ?? "Từ vị trí của tôi"
         return trip.stops.isEmpty ? from + " · Thêm điểm dừng" : from + " · \(trip.stops.count) điểm dừng"
     }
-    private func notes(_ r: Route) -> String {
-        guard settings.vehicle == .car else {
-            // Two wheels pay no toll, and an expressway in their route is a stretch with a lane for them.
-            let n = [r.hasFerry ? "Có phà" : nil, r.hasHighway ? "Có làn xe máy ở cao tốc" : nil].compactMap { $0 }
-            return n.isEmpty ? "Không qua phà" : n.joined(separator: " · ")
-        }
-        let n = [r.hasToll ? "Có thu phí" : nil, r.hasHighway ? "Có cao tốc" : nil, r.hasFerry ? "Có phà" : nil].compactMap { $0 }
-        return n.isEmpty ? "Không thu phí" : n.joined(separator: " · ")
+    /// Beside the quickest road. A ferry may be quicker still.
+    private func gap(_ r: Route) -> String {
+        let all = model.choices.map(\.route), roads = all.filter { !$0.hasFerry }
+        let gap = r.seconds - ((roads.isEmpty ? all : roads).map(\.seconds).min() ?? r.seconds)
+        return abs(gap) < 30 ? "nhanh nhất" : Say.gap(gap)
+    }
+    private func notes(_ c: RouteChoice) -> String {
+        let r = c.route
+        var n = r.hasFerry ? ["Có phà"] : []
+        // Two wheels pay no toll, and an expressway in their route is a stretch with a lane for them.
+        if settings.vehicle == .car, r.hasToll { n.append("Có thu phí") }
+        if r.hasHighway { n.append(settings.vehicle == .car ? "Có cao tốc" : "Có làn xe máy ở cao tốc") }
+        if n.isEmpty { n.append(c.style.title) }
+        if let facts = model.facts[r.shape] { n.append("\(Int((facts.big * 100).rounded())) % đường lớn") }
+        return n.joined(separator: " · ")
     }
 }
