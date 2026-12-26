@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     @Published var focus: Coord?
     /// Words from a shared link that only has a name; the search screen opens with them.
     @Published var searchFor: String?
+    /// Incremented when a Band shake is received while GNavi is already visible.
+    @Published private(set) var shakeNavigationRequest = 0
 
     let moment = RideMoment()
     let settings = Settings()
@@ -96,6 +98,7 @@ final class AppModel: ObservableObject {
     /// Where the rider really is meanwhile.
     private var parked: Fix?
     private var links: Set<AnyCancellable> = []
+    private var isOnScreen = true
 
     var route: Route? { routes.indices.contains(chosen) ? routes[chosen] : nil }
     var isDriving: Bool { if case .driving = stage { return true } else { return false } }
@@ -170,7 +173,10 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
         }
+        band.onShake = { [weak self] in self?.bandShook() }
+        band.setShakeEnabled(settings.shakeToOpen)
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
+        settings.$shakeToOpen.dropFirst().sink { [weak self] enabled in self?.band.setShakeEnabled(enabled) }.store(in: &links)
         settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
             UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
@@ -179,13 +185,31 @@ final class AppModel: ObservableObject {
 
     /// The app is on screen again.
     func returned() {
+        isOnScreen = true
+        if UserDefaults.standard.bool(forKey: "pendingBandShakeNavigation") {
+            UserDefaults.standard.removeObject(forKey: "pendingBandShakeNavigation")
+            shakeNavigationRequest &+= 1
+        }
         location.setOnScreen(true)
         location.askAgain()
         wakeHud()
         // The rider may have copied roads by cable in the meantime.
         Task { await roads.scan() }
     }
-    func left() { location.setOnScreen(false) }
+    func left() {
+        isOnScreen = false
+        location.setOnScreen(false)
+    }
+
+    private func bandShook() {
+        guard settings.shakeToOpen else { return }
+        Journal.add(.app, "Nhận lắc từ vòng")
+        if isOnScreen {
+            shakeNavigationRequest &+= 1
+        } else {
+            PhoneNotices.postShake()
+        }
+    }
 
     // MARK: Choosing a destination
 

@@ -3,7 +3,7 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "watch/src/common/**", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml", ".github/actions/**"]
+    paths: ["App/**", "Shared/**", "LiveActivity/**", "ShareExtension/**", "watch/src/**", "watch/docker/**", "watch/package.json", "scripts/watch.sh", "Core/Sources/**", "Core/Package.*", "project.yml", ".github/workflows/ios.yml", ".github/actions/**"]
   workflow_dispatch:
 
 permissions:
@@ -15,11 +15,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Band app
+        run: |
+          node --test watch/test/*.mjs
+          scripts/watch.sh "" out/DuongDi.rpk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: band-package
+          path: out/DuongDi.rpk
+          retention-days: 7
   ipa:
+    needs: watch
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: band-package
+          path: App/Resources
       - uses: ./.github/actions/project
       - name: Build
         run: |

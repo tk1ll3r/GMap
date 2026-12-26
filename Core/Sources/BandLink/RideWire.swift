@@ -23,6 +23,8 @@ public struct RideWire: Sendable {
         case alert = "ALERT", arrived = "ARRIVED", ended = "SESSION_ENDED", settings = "SETTINGS_UPDATE", map = "MAP_TILE"
         /// The page closes; the phone opens it again.
         case restart = "RESTART"
+        /// Enables or disables the Band-side shake listener.
+        case shakeConfig = "SHAKE_CONFIG"
     }
     /// What the page says about its map.
     public struct Receipt: Equatable, Sendable {
@@ -46,6 +48,16 @@ public struct RideWire: Sendable {
             self.sequence = sequence; self.stale = stale; self.age = age
         }
     }
+    /// A gesture detected by the Quick App on the Band.
+    /// `timestamp` is milliseconds on the Band's clock when it is available.
+    public struct Shake: Equatable, Sendable {
+        public let id: String
+        public let timestamp: Int64
+        public init(id: String, timestamp: Int64 = 0) {
+            self.id = id
+            self.timestamp = timestamp
+        }
+    }
     /// What the page says.
     public enum Word: Equatable, Sendable {
         /// The page has just opened. It knows nothing of the ride, but may still have map pictures.
@@ -58,6 +70,8 @@ public struct RideWire: Sendable {
         case receipt(Receipt)
         /// The rider's choices have arrived.
         case settled
+        /// The Band detected the configured shake gesture.
+        case shake(Shake)
     }
 
     private var number = 0
@@ -114,6 +128,10 @@ public struct RideWire: Sendable {
         case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
         case "RASTER_RECEIPT": return .receipt(receipt(p))
         case "SETTINGS_ACK": return .settled
+        case "BAND_SHAKE":
+            guard let id = p["id"] as? String, !id.isEmpty, id.count <= 64 else { return nil }
+            let timestamp = (p["ts"] as? NSNumber)?.int64Value ?? 0
+            return .shake(.init(id: id, timestamp: timestamp))
         default: return nil
         }
     }

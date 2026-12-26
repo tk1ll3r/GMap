@@ -253,5 +253,18 @@ enum PhoneNotices {
         content.interruptionLevel = .timeSensitive
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "turn", content: content, trigger: nil))
     }
-    static func clear() { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["turn"]) }
+    static func postShake() {
+        UserDefaults.standard.set(true, forKey: "pendingBandShakeNavigation")
+        let content = UNMutableNotificationContent()
+        content.title = "GNavi"
+        content.body = "Vòng đã nhận lắc. Chạm để mở GNavi."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        content.userInfo = ["gnaviAction": "bandShake"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bandShake", content: content, trigger: nil))
+    }
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: "pendingBandShakeNavigation")
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["turn", "bandShake"])
+    }
 }

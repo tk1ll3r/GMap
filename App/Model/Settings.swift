@@ -16,6 +16,8 @@ final class Settings: ObservableObject {
     @Published var calmRoads: Bool { didSet { store.set(calmRoads, forKey: "calmRoads") } }
     /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
     @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
+    /// A deliberate shake from the Band asks GNavi to come to the front.
+    @Published var shakeToOpen: Bool { didSet { store.set(shakeToOpen, forKey: "shakeToOpen") } }
     enum Appearance: String, CaseIterable { case system, light, dark }
     @Published var appearance: Appearance { didSet { store.set(appearance.rawValue, forKey: "appearance") } }
     /// nil: light or dark like the rest of the app.
@@ -45,6 +47,7 @@ final class Settings: ObservableObject {
         avoidFerries = store.bool(forKey: "avoidFerries")
         calmRoads = store.bool(forKey: "calmRoads")
         phoneNotices = store.bool(forKey: "phoneNotices")
+        shakeToOpen = store.bool(forKey: "shakeToOpen")
         appearance = store.string(forKey: "appearance").flatMap(Appearance.init) ?? .dark
         mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
         buildings = store.bool(forKey: "buildings")

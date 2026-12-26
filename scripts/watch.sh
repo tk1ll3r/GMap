@@ -32,5 +32,6 @@ docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD/watch":/w:ro -v "$PWD/watc
   grep -iE "error|warn" /tmp/log || true
   cp dist/*.rpk /out/app.rpk || { cat /tmp/log; exit 1; }
   chown "$OWNER" /out/app.rpk'
+mkdir -p "$(dirname "$out")"
 cp watch/dist/app.rpk "$out"
 ls -l "$out"

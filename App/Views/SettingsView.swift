@@ -27,6 +27,7 @@ struct SettingsView: View {
                 }
                 Section {
                     line("bell", "Thông báo", settings.phoneNotices ? "Bật" : "Tắt") { NoticePage() }
+                    line("waveform.path.ecg", "Lắc vòng để mở", settings.shakeToOpen ? "Bật" : "Tắt") { ShakePage() }
                     line("location", "Quyền truy cập", access, calls: model.locationDenied) { AccessPage() }
                 }
                 Section {
@@ -158,6 +159,42 @@ private struct NoticePage: View {
             } footer: { Text("Dùng khi không nối trực tiếp được với vòng: Mi Fitness chuyển thông báo này sang vòng. Cần bật GNavi trong mục thông báo của Mi Fitness.") }
         }
         .navigationTitle("Thông báo").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ShakePage: View {
+    @EnvironmentObject var settings: Settings
+    @State private var refused = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Lắc vòng để mở GNavi", isOn: Binding(get: { settings.shakeToOpen }, set: change))
+                if refused {
+                    Button("Cho phép thông báo trong Cài đặt") { PhoneSettings.open() }
+                }
+            } footer: {
+                Text("Lắc hai lần trong khoảng một giây. Vòng cần đang mở app GNavi và giữ kết nối với iPhone. Khi GNavi chạy nền, iPhone hiện thông báo để bạn chạm mở app.")
+            }
+            Section {
+                Label("Cần firmware có API cảm biến gia tốc của Vela", systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Lắc vòng để mở")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func change(_ on: Bool) {
+        guard on else { settings.shakeToOpen = false; return }
+        Task {
+            if await PhoneNotices.allow() {
+                settings.shakeToOpen = true
+                refused = false
+            } else {
+                refused = true
+            }
+        }
     }
 }
 

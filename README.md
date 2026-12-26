@@ -58,6 +58,12 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 Đoạn đường phía trước đoán từ ô bản đồ: app đi thẳng theo con đường đang chạy, tối đa 1,2 km. Rẽ sang đường khác thì đoán lại.
 
+## Lắc vòng để mở GNavi
+
+Trong Cài đặt có công tắc “Lắc vòng để mở”. Khi bật, Quick App trên Xiaomi Smart Band 10 nhận hai lần lắc trong khoảng một giây và gửi sự kiện qua Bluetooth. GNavi chuyển về tab dẫn đường khi đang hiện trên iPhone. Khi chạy nền, iPhone hiện thông báo để người dùng chạm mở app.
+
+Tính năng cần Quick App GNavi đang mở trên vòng, Bluetooth đang nối và firmware Vela có API accelerometer. iOS không cho ứng dụng tự đưa giao diện lên trước từ sự kiện Bluetooth khi app đang nền.
+
 ## Máy chủ
 
 GNavi không có máy chủ riêng. App hỏi thẳng các dịch vụ công cộng dùng dữ liệu OpenStreetMap:

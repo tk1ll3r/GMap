@@ -196,6 +196,10 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(read(#"{"data":{"t":"PONG"}}"#), .pong)
         XCTAssertEqual(read(#"{"data":"{\"t\":\"PONG\"}"}"#), .pong)
         XCTAssertEqual(read(#""{\"t\":\"PONG\"}""#), .pong)
+        XCTAssertEqual(read(#"{"t":"BAND_SHAKE","p":{"id":"shake-1","ts":1730000000123}}"#),
+                       .shake(.init(id: "shake-1", timestamp: 1730000000123)))
+        XCTAssertNil(read(#"{"t":"BAND_SHAKE","p":{"ts":1730000000123}}"#))
+        XCTAssertNil(read(#"{"t":"BAND_SHAKE","p":{"id":""}}"#))
         XCTAssertNil(read("nonsense"))
         XCTAssertNil(read(#"{"t":"NEW"}"#))
     }

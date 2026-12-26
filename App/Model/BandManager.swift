@@ -27,11 +27,11 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    enum Need: Hashable { case ride, screen, install }
+    enum Need: Hashable { case ride, screen, install, shake }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 7
+    static let watchVersion = 8
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -74,6 +74,9 @@ final class BandManager: ObservableObject {
 
     /// The rider pressed stop on the Band.
     var onStop: () -> Void = {}
+    /// The Band Quick App detected the configured shake gesture.
+    /// The owner decides whether this should bring a view forward or post a notification.
+    var onShake: () -> Void = {}
 
     private let radio = BandRadio()
     private let mapper = BandMapper()
@@ -82,6 +85,8 @@ final class BandManager: ObservableObject {
     private var session: BandSession? { didSet { wire.session = session } }
     private var keys: [Bytes] = []
     private var needs: Set<Need> = []
+    private var shakeEnabled = false
+    private var shakeIDs: [String] = []
     private var idleSince: Date?
     private var timer: Timer?
     private var retry: DispatchWorkItem?
@@ -149,6 +154,24 @@ final class BandManager: ObservableObject {
     var needsInstall: Bool { packageURL != nil && (installedVersion ?? 0) < Self.watchVersion }
     var isActive: Bool { state == .searching || state == .connecting || state == .ready }
     var linkStats: LinkStats { session?.linkStats ?? LinkStats() }
+
+    /// Enables the long-lived link required for the Band-side shake listener.
+    /// The listener itself runs only while the GNavi Quick App is visible on the Band.
+    func setShakeEnabled(_ enabled: Bool) {
+        guard enabled != shakeEnabled else { return }
+        shakeEnabled = enabled
+        if enabled {
+            hold(.shake)
+            if page.isOpen {
+                sendShakeConfig()
+            } else if state == .ready, isListed, installedVersion != nil {
+                session?.open(Self.package)
+            }
+        } else {
+            if page.isOpen { sendShakeConfig() }
+            release(.shake)
+        }
+    }
 
     init() {
         radio.onEvent = { [weak self] in self?.handle($0) }
@@ -414,6 +437,7 @@ final class BandManager: ObservableObject {
             Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
             sayFarewell()
             openPage()
+            if shakeEnabled, installedVersion != nil { session?.open(Self.package) }
         case .removed(let package, let gone):
             Journal.add(.band, "Xoá \(package): \(gone ? "xong" : "không được")")
             removing = nil
@@ -563,6 +587,17 @@ final class BandManager: ObservableObject {
         }
     }
     private func heard(_ word: RideWire.Word) {
+        if case .shake(let shake) = word {
+            // BLE notifications can be delivered more than once after a reconnect.
+            // Keep a short bounded set so a repeated gesture opens the app once.
+            page.heard(Date())
+            guard !shakeIDs.contains(shake.id) else { return }
+            shakeIDs.append(shake.id)
+            if shakeIDs.count > 32 { shakeIDs.removeFirst(shakeIDs.count - 32) }
+            Journal.add(.band, "Nhận lắc vòng")
+            onShake()
+            return
+        }
         if case .bye = word {
             let after = begunAt == .distantPast ? "" : " sau \(Int(Date().timeIntervalSince(begunAt))) s, đã nhận \(pageMap.load) KB ảnh"
             Journal.add(.band, page.isClosing ? "App trên vòng đã đóng để mở lại" : "App trên vòng đóng\(after)")
@@ -577,7 +612,7 @@ final class BandManager: ObservableObject {
             switch word {
             case .receipt(let late): return pageMap = late
             case .pong, .settled: return
-            case .hello, .command, .bye: break
+            case .hello, .command, .bye, .shake: break
             }
         }
         page.heard(Date())
@@ -588,6 +623,7 @@ final class BandManager: ObservableObject {
             pageVersion = version
             facts.greeted = true
             send(.helloAck, ["idle": .int(riding ? 0 : 1)])
+            sendShakeConfig()
             if check == .asking { return checked(.works) }
             if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):
@@ -604,7 +640,7 @@ final class BandManager: ObservableObject {
                                     watchSequence: receipt.sequence, stale: receipt.stale, sourceAge: receipt.age)
             mapper.receipt(receipt)
         case .settled: settling = nil
-        case .command, .pong, .bye: break
+        case .command, .pong, .bye, .shake: break
         }
     }
 
@@ -743,6 +779,7 @@ final class BandManager: ObservableObject {
         letGoOfRide(after: 5)
     }
     private func send(_ kind: RideWire.Kind, _ payload: [String: WireValue] = [:]) { wire.send(kind, payload) }
+    private func sendShakeConfig() { send(.shakeConfig, ["enabled": .int(shakeEnabled ? 1 : 0)]) }
 
     private func notify(_ title: String, _ body: String) {
         guard state == .ready else { return }

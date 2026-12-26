@@ -21,6 +21,7 @@ struct RootView: View {
         // A trial starts from the page of the Band, a shared link from another app.
         .onChange(of: model.stage) { if $0 != .browse { tab = .map } }
         .onChange(of: model.searchFor) { if $0 != nil { tab = .map } }
+        .onChange(of: model.shakeNavigationRequest) { _ in tab = .map }
         .alert("GNavi", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.message ?? "") }
