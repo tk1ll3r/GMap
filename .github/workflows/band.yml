@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: ["watch/**", "scripts/watch.sh", "scripts/band-*", ".github/workflows/band.yml"]
+  pull_request:
+    paths: ["watch/**", "scripts/watch.sh", "scripts/band-*", ".github/workflows/band.yml"]
 
 permissions:
   contents: read

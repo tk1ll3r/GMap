@@ -6,7 +6,7 @@
 |---|---|---|
 | `ios.yml` | đẩy lên `main`, hoặc bấm tay | biên dịch bằng Xcode, ra IPA chưa ký |
 | `tests.yml` | đẩy lên `main`, pull request | test Core và app trên vòng, kiểm chữ ký của `DuongDi.rpk` |
-| `band.yml` | `watch/` đổi trên `main`, hoặc bấm tay | mở app trên vòng ảo và lắc thử |
+| `band.yml` | `watch/` đổi trên `main` hoặc trong pull request, hoặc bấm tay | mở app trên vòng ảo và lắc thử |
 | `simulator.yml` | bấm tay | chạy một chuyến trong simulator, chụp từng màn hình |
 | `latency.yml` | phần nối vòng đổi | đo độ trễ trên đường truyền giả |
 
