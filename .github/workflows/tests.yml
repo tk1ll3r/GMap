@@ -1,0 +1,42 @@
+# Everything that needs no Mac: the Band page, its package, the tools and the Core package.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  band-page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Page
+        run: node --test watch/test/*.test.mjs
+      - name: Package
+        run: python3 scripts/check-rpk.py
+      - name: Data tools
+        run: |
+          python3 -B scripts/test_places.py
+          python3 -B scripts/test_signs.py
+  core:
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: Core/.build
+          key: core-linux-${{ hashFiles('Core/Package.*', 'Core/Sources/**', 'Core/Tests/**') }}
+          restore-keys: core-linux-
+      - run: swift test --package-path Core

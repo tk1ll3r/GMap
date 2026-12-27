@@ -1,48 +1,46 @@
+# The Band page on Xiaomi's own emulator: it opens, feels two shakes of the wrist and shows the HUD.
 name: Band emulator
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "watch/**"
-      - "scripts/watch.sh"
-      - "scripts/band-emu.sh"
-      - "scripts/band-demo.sh"
-      - ".github/workflows/band.yml"
+    paths: ["watch/**", "scripts/watch.sh", "scripts/band-*", ".github/workflows/band.yml"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: band-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  smoke:
+  shake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - name: Watch unit tests and package
-        run: |
-          node --test watch/test/*.mjs
-          scripts/watch.sh "" out/DuongDi.rpk
-      - name: Start Band 10 emulator
+      # 420 MB from a server that is far away and slow.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/duongdi-emu
+          key: vela-watch-5.0-20250716-${{ hashFiles('scripts/band-emu.sh', 'watch/docker-emu/**') }}
+      - name: Start the Band
         run: scripts/band-emu.sh
-      - name: Render Band smoke screen
+      - name: Shake it
         run: |
-          cat > /tmp/demo-script.js <<'EOF'
-          export const script = [
-            [0, { t: 'HELLO_ACK', p: { idle: 1 } }]
-          ]
-          EOF
-          scripts/band-demo.sh /tmp/demo-script.js band.png 1 > band-demo.log 2>&1
+          LOG=shake.log scripts/band-demo.sh watch/test/demo-shake.js shake.png "2 shake 1"
+          grep -o 'to phone: {"t":"WATCH_COMMAND".*' shake.log | tee said.txt
+          grep -q '"do":"hud"' said.txt
+      - name: Do not shake it
+        run: |
+          LOG=still.log scripts/band-demo.sh watch/test/demo-shake.js still.png "4"
+          ! grep -q '"do":"hud"' still.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: band-emulator-${{ github.sha }}
+          name: band
           path: |
-            out/DuongDi.rpk
-            band.png
-            band-demo.log
+            *.png
+            *.log
           retention-days: 7
-      - name: Stop Band emulator
-        if: always()
-        run: docker rm -f band10 || true

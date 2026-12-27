@@ -569,6 +569,14 @@ final class RideTests: XCTestCase {
         scroll(to: hud)
         tap(hud, "switch of the HUD")
         XCTAssertTrue(cameras.waitForNonExistence(timeout: 5), "the HUD does not go off")
+
+        let shake = app.switches["Lắc vòng để bật HUD"].firstMatch
+        scroll(to: shake)
+        tap(shake, "switch for shaking")
+        XCTAssertTrue(text("lắc cổ tay hai cái").waitForExistence(timeout: 5), "nobody says how to shake")
+        shot("66 lắc vòng để bật HUD", after: 1)
+        tap(shake, "switch for shaking, off")
+        XCTAssertTrue(text("lắc cổ tay hai cái").waitForNonExistence(timeout: 5), "shaking does not go off")
     }
 
     func testOtherScreens() {
