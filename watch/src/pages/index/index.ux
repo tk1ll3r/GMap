@@ -3,7 +3,8 @@
     <div class="wait" if="{{phase === 'wait'}}">
       <image class="logo" src="/common/logo.png"></image>
       <text class="head">GNavi</text>
-      <text class="hint">{{idle ? 'Chọn điểm đến trên iPhone' : lost ? 'Mở GNavi trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="hint" if="{{!lost && (called || idle && shake && !deaf)}}">{{called ? 'Đang bật HUD…' : 'Lắc hai cái để bật HUD'}}</text>
+      <text class="hint" else>{{lost ? 'Mở GNavi trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 
@@ -78,10 +79,12 @@ import app from '@system.app'
 import brightness from '@system.brightness'
 import file from '@system.file'
 import interconnect from '@system.interconnect'
+import sensor from '@system.sensor'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
+import { Shake } from '../../common/shake.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -90,6 +93,8 @@ const FOLDER = 'internal://cache/map/'
 const TELL = 500
 // So long after a piece of a picture the Band is still busy with it.
 const BUSY = 400
+// The phone gets this long to put up the HUD after a shake.
+const PATIENCE = 6000
 
 // `id` starts at 1: a list never updates an entry whose `tid` is 0.
 const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
@@ -99,7 +104,7 @@ const NOWHERE = spin(0, 0, 0)
 const AWAY = spin(-600, 0, 0)
 
 export default {
-  private: Object.assign(blank(), choices(), { lost: false, asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
+  private: Object.assign(blank(), choices(), { lost: false, called: 0, deaf: 0, asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
 
   onInit() {
     this.heardAt = 0
@@ -127,6 +132,9 @@ export default {
     this.busyUntil = 0
     this.lamp = new Light(brightness)
     this.slips = new Slips()
+    this.wrist = new Shake()
+    this.feeling = false
+    this.isShown = false
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
     this.link.onopen = () => this.hello()
@@ -148,12 +156,16 @@ export default {
   },
   onShow() {
     this.shownAt = Date.now()
+    this.isShown = true
     this.shine()
+    this.feel()
     this.hello()
     this.checking = setInterval(() => this.check(), 2000)
     this.move()
   },
   onHide() {
+    this.isShown = false
+    this.feel()
     clearInterval(this.checking)
     this.halt()
     this.lamp.release()
@@ -164,6 +176,8 @@ export default {
     return this.mapped && this.finger.moved
   },
   onDestroy() {
+    this.isShown = false
+    this.feel()
     clearInterval(this.checking)
     this.halt()
     this.timers.forEach(clearTimeout)
@@ -175,7 +189,7 @@ export default {
     if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
-    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()) })
+    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()), g: this.wrist.tell() })
   },
   send(type, body) {
     const data = body ? { t: type, p: body } : { t: type }
@@ -202,7 +216,10 @@ export default {
       this.settle()
     }
     if (this.phase === 'end') this.asking = false
-    if (set) this.shine()
+    if (set) {
+      this.shine()
+      this.feel()
+    }
     if (answer) this.send(answer)
     if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
     if (flash) this.show(flash)
@@ -224,6 +241,28 @@ export default {
   shine() {
     const dark = this.dark && this.phase === 'ride'
     this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
+  },
+  // Listens to the wrist only while the page waits for something to do: on a ride it is the road that shakes the arm.
+  feel() {
+    const wanted = this.isShown && this.phase === 'wait' && !!this.shake
+    if (wanted === this.feeling) return
+    this.feeling = wanted
+    if (!wanted) return sensor.unsubscribeAccelerometer()
+    this.wrist.reset()
+    sensor.subscribeAccelerometer({
+      interval: 'game',
+      callback: (a) => { if (this.wrist.feed(a, Date.now())) this.shaken() },
+      fail: (e, code) => {
+        this.deaf = 1
+        this.slips.add('a', code, Date.now())
+      }
+    })
+  },
+  shaken() {
+    vibrator.vibrate({ mode: 'short' })
+    this.send('WATCH_COMMAND', { do: 'hud' })
+    this.called = 1
+    this.later(PATIENCE, () => { this.called = 0 })
   },
   // The map is there as soon as both have come, its place and its pictures.
   settle() {

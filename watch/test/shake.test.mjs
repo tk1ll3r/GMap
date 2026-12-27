@@ -1,51 +1,58 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ShakeDetector } from '../src/common/shake.js'
+import { Shake } from '../src/common/shake.js'
 
-const sample = (g) => ({ x: g, y: 0, z: 0 })
-
-test('detects two peaks within the gesture window', () => {
+const G = 9.80665
+// An arm that swings `hz` times a second with `peak` g sideways, while gravity pulls down.
+const swing = (hz, peak) => (t) => ({ x: peak * Math.sin(2 * Math.PI * hz * t / 1000), y: 0, z: 1 })
+const still = () => ({ x: 0, y: 0, z: 1 })
+// When the gesture is recognised. `parts`: [milliseconds, movement].
+function run(parts, { every = 20, unit = 1, shake = new Shake() } = {}) {
   const found = []
-  const detector = new ShakeDetector({ onShake: (at) => found.push(at) })
-  detector.feed(sample(1), 0)
-  detector.feed(sample(2), 100)
-  detector.feed(sample(1), 250)
-  detector.feed(sample(2), 500)
-  assert.deepEqual(found, [500])
-})
+  let now = 1000
+  for (const [length, move] of parts) {
+    for (let t = 0; t < length; t += every, now += every) {
+      const { x, y, z } = move(t)
+      if (shake.feed({ x: x * unit, y: y * unit, z: z * unit }, now)) found.push(now)
+    }
+  }
+  return found
+}
 
-test('accepts a first peak at the start of a sample stream', () => {
-  const found = []
-  const detector = new ShakeDetector({ onShake: (at) => found.push(at) })
-  detector.feed(sample(2), 0)
-  detector.feed(sample(1), 100)
-  detector.feed(sample(2), 300)
-  assert.deepEqual(found, [300])
+test('two quick shakes are recognised while they happen', () => {
+  for (const hz of [2, 3, 4]) for (const peak of [1.8, 2.5, 4]) {
+    const found = run([[1000, still], [2000 / hz, swing(hz, peak)], [1000, still]])
+    assert.equal(found.length, 1, `${hz} a second, ${peak} g`)
+    assert.ok(found[0] < 2000 + 2000 / hz)
+  }
 })
-
-test('ignores one peak and peaks that are too far apart', () => {
-  const found = []
-  const detector = new ShakeDetector({ onShake: () => found.push(true) })
-  detector.feed(sample(2), 0)
-  detector.feed(sample(1), 100)
-  detector.feed(sample(2), 1200)
-  assert.deepEqual(found, [])
+test('it does not matter whether the Band counts in g or in m/s²', () => {
+  const parts = [[1000, still], [700, swing(3, 2.5)], [1000, still]]
+  assert.deepEqual(run(parts, { unit: G }), run(parts))
 })
-
-test('enforces the cooldown', () => {
-  let count = 0
-  const detector = new ShakeDetector({ onShake: () => count++ })
-  for (const [at, g] of [[0, 2], [200, 1], [400, 2], [600, 1], [800, 2], [1000, 1]]) detector.feed(sample(g), at)
-  assert.equal(count, 1)
+test('fewer samples are enough', () => assert.equal(run([[1000, still], [900, swing(3, 2.5)], [600, still]], { every: 60 }).length, 1))
+test('the arm may already be moving when the page opens', () => {
+  for (const unit of [1, G]) assert.equal(run([[1500, swing(3, 2.5)]], { unit }).length, 1)
 })
-
-test('accepts m/s² samples and rejects malformed samples', () => {
-  const found = []
-  const detector = new ShakeDetector({ onShake: () => found.push(true) })
-  assert.equal(detector.feed({ x: 'bad', y: 0, z: 0 }, 0), false)
-  detector.feed({ x: 9.80665, y: 0, z: 0 }, 0)
-  detector.feed({ x: 19.6133, y: 0, z: 0 }, 200)
-  detector.feed({ x: 9.80665, y: 0, z: 0 }, 400)
-  detector.feed({ x: 19.6133, y: 0, z: 0 }, 600)
-  assert.equal(found.length, 1)
+test('raising the arm, walking and a single knock are no shakes', () => {
+  assert.deepEqual(run([[1000, still], [500, swing(1, 1.2)], [3000, still]]), [])
+  assert.deepEqual(run([[10000, swing(1.8, 0.9)]]), [])
+  assert.deepEqual(run([[1000, still], [60, () => ({ x: 6, y: 0, z: 1 })], [2000, still]]), [])
+  assert.deepEqual(run([[1000, still], [340, swing(3, 2.5)], [3000, still]]), [])
+})
+test('knocks that are far apart do not add up', () => {
+  const knock = [60, () => ({ x: 4, y: 0, z: 1 })]
+  assert.deepEqual(run([[1000, still], knock, [900, still], knock, [900, still], knock, [900, still], knock]), [])
+})
+test('going on shaking counts once', () => assert.equal(run([[1000, still], [2000, swing(3, 2.5)]]).length, 1))
+test('damaged samples change nothing', () => {
+  const shake = new Shake()
+  for (const a of [undefined, null, {}, { x: 'a', y: 0, z: 0 }]) assert.equal(shake.feed(a, 0), false)
+  assert.equal(run([[1000, still], [700, swing(3, 2.5)]], { shake }).length, 1)
+})
+test('the strongest jolt is told once', () => {
+  const shake = new Shake()
+  run([[1000, still], [500, swing(2, 2)]], { shake })
+  assert.equal(shake.tell(), 12)
+  assert.equal(shake.tell(), 0)
 })

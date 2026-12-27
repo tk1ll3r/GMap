@@ -215,9 +215,7 @@ struct WatchView: View {
     }
     private func leave() {
         isLeft = true
-        // Otherwise it would have the Band back at once.
-        settings.hud = false
-        band.letGo()
+        model.letGoOfBand()
     }
     private var room: String {
         guard let used = band.facts.used, let total = band.facts.total, total > 0 else { return "—" }

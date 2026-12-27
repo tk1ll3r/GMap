@@ -32,6 +32,8 @@ final class Settings: ObservableObject {
     /// Limit, speed and signs on the Band while no ride is on, and whether they are read out.
     @Published var hud: Bool { didSet { store.set(hud, forKey: "hud") } }
     @Published var hudVoice: Bool { didSet { store.set(hudVoice, forKey: "hudVoice") } }
+    /// Two shakes of the Band, while GNavi is open on it, switch the HUD on.
+    @Published var hudShake: Bool { didSet { store.set(hudShake, forKey: "hudShake") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
@@ -57,6 +59,7 @@ final class Settings: ObservableObject {
         ownRoads = store.bool(forKey: "ownRoads")
         hud = store.bool(forKey: "hud")
         hudVoice = store.bool(forKey: "hudVoice")
+        hudShake = store.bool(forKey: "hudShake")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 

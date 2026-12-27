@@ -27,13 +27,14 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    enum Need: Hashable { case ride, screen, install }
+    /// shake: nothing goes on, but the rider may shake the Band to have the HUD.
+    enum Need: Hashable { case ride, screen, install, shake }
     /// What the rider should know while on the way. crowded: another app takes the Band again and again.
     enum RideTrouble { case away, crowded }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 8
+    static let watchVersion = 9
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -76,6 +77,8 @@ final class BandManager: ObservableObject {
 
     /// The rider pressed stop on the Band.
     var onStop: () -> Void = {}
+    /// The rider has shaken the Band while our page was waiting there.
+    var onShake: () -> Void = {}
 
     private let radio = BandRadio()
     private let mapper = BandMapper()
@@ -93,6 +96,8 @@ final class BandManager: ObservableObject {
     private var readyAt = Date.distantPast
     /// Seconds until the next try, one after the other.
     private static let pauses = [0.5, 2, 5, 10, 20]
+    /// The same while only waiting for a shake.
+    private static let patience = 60.0
     /// When the link to the Band last broke. Other apps have lost it too, and log in again at the same moment.
     private var brokenAt = Date.distantPast
     /// A key has opened this Band since the app was started.
@@ -153,6 +158,8 @@ final class BandManager: ObservableObject {
     /// The page's map, as it last said.
     private var pageMap = RideWire.Receipt()
     private var pageVersion = 0
+    /// When the page last said hello. While it waits it does so every other second.
+    private var greetedAt = Date.distantPast
     private var page = BandPage()
     private var pageTickedAt = Date.distantPast
     private let wire = RideLink(package: BandManager.package)
@@ -265,6 +272,17 @@ final class BandManager: ObservableObject {
         needs.remove(need)
         if needs.isEmpty { idleSince = Date() }
     }
+    /// Whether two shakes of the Band are to switch the HUD on. The page only feels them while it is open and waiting,
+    /// and can only say so while this link is held.
+    func awaitShake(_ on: Bool) {
+        let isNew = on != needs.contains(.shake)
+        if on { hold(.shake) } else if isNew { release(.shake) }
+        if isNew, page.isOpen, !riding { greet() }
+    }
+    private func greet() { send(.helloAck, ["idle": .int(riding ? 0 : 1), "shake": .int(needs.contains(.shake) ? 1 : 0)]) }
+    /// A few words over whatever the page shows.
+    func tell(_ title: String, _ text: String) { if page.isOpen { send(.alert, ["title": .text(title), "text": .text(text), "calm": 1]) } }
+
     /// The user wants Mi Fitness to have the Band.
     func letGo() {
         release(.screen)
@@ -342,7 +360,7 @@ final class BandManager: ObservableObject {
                 guard let self, self.attempt == mine, self.state == .searching else { return }
                 guard !keys.isEmpty else { return self.failed(.noKey) }
                 self.keys = keys
-                self.radio.open(known: self.knownID, suffix: self.watch?.suffix ?? self.nameEnd, patient: self.riding)
+                self.radio.open(known: self.knownID, suffix: self.watch?.suffix ?? self.nameEnd, patient: self.riding || self.needs.contains(.shake))
             }
         }
     }
@@ -399,11 +417,13 @@ final class BandManager: ObservableObject {
         needs.remove(.install)
         guard trouble.passes, !needs.isEmpty else { return }
         tries += 1
-        // On a ride it never gives up; on a screen three tries are enough.
-        guard tries <= 3 || riding else { return }
+        // On a ride it never gives up; on a screen three tries are enough. Waiting for a shake is in no hurry, and leaves the Band to whoever took it.
+        let isGuest = needs == [.shake] && trouble == .radio(.busy)
+        guard tries <= 3 || riding || needs.contains(.shake) else { return }
+        let pause = riding || tries <= 3 && !isGuest ? Self.pauses[min(tries, Self.pauses.count) - 1] : Self.patience
         let next = DispatchWorkItem { [weak self] in if self?.needs.isEmpty == false { self?.connect() } }
         retry = next
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pauses[min(tries, Self.pauses.count) - 1], execute: next)
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause, execute: next)
     }
 
     private func handle(_ event: BandRadio.Event) {
@@ -490,7 +510,7 @@ final class BandManager: ObservableObject {
             installTrouble = reason.installAdvice
             release(.install)
         // One that has worked is not wrong all of a sudden: another app was in the way.
-        case .failed(.keyRejected): failed(hasWorked && riding ? .noAnswer : .keyRejected)
+        case .failed(.keyRejected): failed(hasWorked && (riding || needs.contains(.shake)) ? .noAnswer : .keyRejected)
         case .failed(.noAnswer): failed(.noAnswer)
         case .failed(.busy): failed(.radio(.busy))
         case .failed: failed(.radio(.lost))
@@ -650,16 +670,22 @@ final class BandManager: ObservableObject {
         page.heard(Date())
         switch word {
         case .hello(let version, let map):
-            Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ" + (map.slips.isEmpty ? "" : ", lỗi kênh: " + map.slips.joined(separator: " ")))
+            if riding || !map.slips.isEmpty || -greetedAt.timeIntervalSinceNow > 10 {
+                Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ" + (map.slips.isEmpty ? "" : ", lỗi kênh: " + map.slips.joined(separator: " ")))
+            }
+            // What a shake is and what is not has been set at a desk: real wrists may tell otherwise.
+            if map.jolt >= 5 { Journal.add(.band, "Tay lắc mạnh nhất \(Double(map.jolt) / 10) g") }
+            greetedAt = Date()
             pageMap = map
             pageVersion = version
             facts.greeted = true
-            send(.helloAck, ["idle": .int(riding ? 0 : 1)])
+            greet()
             if check == .asking { return checked(.works) }
             if trial.isEmpty { beginOnPage() } else { nextTrial() }
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
+        case .command("hud"): onShake()
         // Something it should have got has never come.
         case .command("again"):
             Journal.add(.band, "App trên vòng thiếu một tin, gửi lại đủ")

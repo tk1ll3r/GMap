@@ -101,6 +101,11 @@ final class AppModel: ObservableObject {
     private var roadSigns = RoadSignStore([])
     private var hudClock = HudClock()
     private var hudTimer: Timer?
+    /// Runs as long as a shake of the Band may switch the HUD on.
+    private var shakeTimer: Timer?
+    /// When somebody was last on a ride or looked at the app.
+    private var usedAt = Date()
+    private var isOnScreen = true
     /// It is up now, and no other ride has pushed it aside.
     private var hudRuns = false
     private var guide: Guide?
@@ -204,7 +209,9 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
         }
+        band.onShake = { [weak self] in self?.shaken() }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
+        settings.$hudShake.combineLatest(band.$isSetUp).map { $0 && $1 }.removeDuplicates().sink { [weak self] in self?.awaitShake($0) }.store(in: &links)
         settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
             UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
@@ -213,13 +220,18 @@ final class AppModel: ObservableObject {
 
     /// The app is on screen again.
     func returned() {
+        isOnScreen = true
         location.setOnScreen(true)
         location.askAgain()
+        awaitShake(settings.hudShake && band.isSetUp)
         wakeHud()
         // The rider may have copied roads by cable in the meantime.
         Task { await roads.scan() }
     }
-    func left() { location.setOnScreen(false) }
+    func left() {
+        isOnScreen = false
+        location.setOnScreen(false)
+    }
 
     // MARK: Choosing a destination
 
@@ -655,7 +667,7 @@ final class AppModel: ObservableObject {
             }
         }
         guard !isRiding else { return }
-        location.set(!isAwake ? .idle : state == .resting ? .rest : .ride)
+        location.set(isAwake && state != .resting ? .ride : isAwake || shakeTimer != nil ? .rest : .idle)
         if state == .on, !hudRuns {
             hudRuns = true
             leaveRoad()
@@ -678,6 +690,45 @@ final class AppModel: ObservableObject {
     private func tickHud() {
         hudClock.tick(Date())
         followHud()
+    }
+
+    // MARK: Two shakes of the Band switch the HUD on
+
+    /// So long after the last ride or the last look at the app the Band is let go, and the phone may sleep.
+    private static let shakeLasts = 7200.0
+    /// The phone has to be ready beforehand: iOS lets nobody begin with the GPS in the background, so it goes on with rough places,
+    /// and the link to the Band is held. To be switched on while the app is on screen.
+    private func awaitShake(_ on: Bool) {
+        usedAt = Date()
+        band.awaitShake(on)
+        guard on != (shakeTimer != nil) else { return }
+        shakeTimer?.invalidate()
+        shakeTimer = nil
+        if on {
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tickShake() } }
+            RunLoop.main.add(timer, forMode: .common)
+            shakeTimer = timer
+        }
+        followHud()
+    }
+    private func tickShake() {
+        if isOnScreen || isRiding || hudRuns { usedAt = Date() } else if -usedAt.timeIntervalSinceNow > Self.shakeLasts {
+            Journal.add(.band, "Thôi chờ lắc vòng, mở app để chờ tiếp")
+            awaitShake(false)
+        }
+    }
+    private func shaken() {
+        guard settings.hudShake, !isRiding else { return }
+        Journal.add(.band, "Lắc vòng: bật HUD")
+        guard !locationDenied else { return band.tell("Chưa bật được HUD", "Cho GNavi dùng vị trí trên iPhone") }
+        if settings.hud { showHud() } else { settings.hud = true }
+    }
+    /// Mi Fitness is to have the Band, until the app is opened again.
+    func letGoOfBand() {
+        // Otherwise it would have the Band back at once.
+        settings.hud = false
+        awaitShake(false)
+        band.letGo()
     }
 
     // MARK: On the route
@@ -794,7 +845,8 @@ final class AppModel: ObservableObject {
                 follow(fix)
                 band.showHud(bandFace)
                 activity.update(roadState)
-            } else if hud == .off || hud == .asleep { cruise(fix) }
+            // While waiting for a shake places also come with the screen off. Nobody has asked for warnings then.
+            } else if isOnScreen, hud == .off || hud == .asleep { cruise(fix) }
         }
     }
     private func lostSignal() {

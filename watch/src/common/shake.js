@@ -1,50 +1,45 @@
-// Detects a deliberate two-shake gesture from accelerometer samples.
-// The sensor API has used both g and m/s² units on Vela firmware, so samples
-// are normalised before the high-pass filter is applied.
-export class ShakeDetector {
-  constructor({ onShake = () => {}, now = () => Date.now(), threshold = 0.62,
-    minGap = 100, maxGap = 900, cooldown = 2000 } = {}) {
-    this.onShake = onShake
-    this.now = now
-    this.threshold = threshold
-    this.minGap = minGap
-    this.maxGap = maxGap
-    this.cooldown = cooldown
+// Two quick shakes of the wrist, told apart from raising the arm, from walking and from a single knock.
+// Nothing here calls the Band's system, so the tests run it in Node.
+
+// One g as the Band writes it. Its papers do not say which of the two it is.
+const UNITS = [1, 9.80665]
+
+export class Shake {
+  // Every shake goes there and back, and each turning point is a jolt. Two shakes make four; three are enough.
+  // jolt: g on top of gravity. calm: below this the next one may count. within, rest: milliseconds.
+  constructor({ jolt = 0.8, calm = 0.4, count = 3, within = 1200, rest = 2000 } = {}) {
+    Object.assign(this, { jolt, calm, count, within, rest })
     this.reset()
   }
-
   reset() {
-    this.baseline = 1
-    this.lastPeak = null
-    this.lastShake = -Infinity
+    this.mean = 0
+    this.jolts = []
+    this.isHigh = false
+    this.quietUntil = 0
+    this.most = 0
   }
-
-  // Returns true when this sample completes a gesture.
-  feed(sample, at = this.now()) {
-    const x = Number(sample && (sample.x ?? sample.accelerationX))
-    const y = Number(sample && (sample.y ?? sample.accelerationY))
-    const z = Number(sample && (sample.z ?? sample.accelerationZ))
-    if (![x, y, z].every(Number.isFinite)) return false
-
-    let magnitude = Math.sqrt(x * x + y * y + z * z)
-    // Vela builds have returned either g or m/s². Values above 5 are clearly
-    // m/s² for a wrist-worn accelerometer.
-    if (magnitude > 5) magnitude /= 9.80665
-    this.baseline += (magnitude - this.baseline) * 0.12
-    const peak = Math.abs(magnitude - this.baseline) >= this.threshold
-    if (!peak) {
-      if (this.lastPeak !== null && at - this.lastPeak > this.maxGap) this.lastPeak = null
-      return false
-    }
-
-    if (this.lastPeak !== null && at - this.lastPeak >= this.minGap && at - this.lastPeak <= this.maxGap) {
-      this.lastPeak = null
-      if (at - this.lastShake < this.cooldown) return false
-      this.lastShake = at
-      this.onShake(at)
-      return true
-    }
-    this.lastPeak = at
-    return false
+  // `true` for the sample that completes the gesture.
+  feed(a, now) {
+    const size = a ? Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z) : NaN
+    if (!Number.isFinite(size)) return false
+    // Whatever the arm does, over a second or so it is gravity that remains.
+    this.mean = this.mean ? this.mean + (size - this.mean) * 0.05 : size
+    const force = size / (this.mean > 3.5 ? UNITS[1] : UNITS[0]) - 1
+    this.most = Math.max(this.most, force)
+    if (force < this.calm) this.isHigh = false
+    if (force < this.jolt || this.isHigh) return false
+    this.isHigh = true
+    if (now < this.quietUntil) return false
+    this.jolts = this.jolts.filter((at) => now - at < this.within).concat(now)
+    if (this.jolts.length < this.count) return false
+    this.jolts = []
+    this.quietUntil = now + this.rest
+    return true
+  }
+  // The strongest jolt since the last time, in tenths of a g: goes into the phone's journal, so that the limits can be set by real wrists.
+  tell() {
+    const most = Math.round(this.most * 10)
+    this.most = 0
+    return most
   }
 }

@@ -40,6 +40,8 @@ struct HudCard: View {
                 Divider()
                 choices
             }
+            Divider()
+            shake
         }
         .card(padding: 18)
     }
@@ -74,6 +76,19 @@ struct HudCard: View {
             action().font(.body.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44).fixedSize()
         }
     }
+
+    // MARK: Without the phone
+
+    @ViewBuilder private var shake: some View {
+        Toggle("Lắc vòng để bật HUD", isOn: Binding(get: { settings.hudShake }, set: { on in glide { settings.hudShake = on } }))
+        if settings.hudShake {
+            if band.isListed, band.needsInstall { Text("Cập nhật app GNavi trên vòng để dùng.").font(.subheadline).foregroundStyle(Color.warning) }
+            Text(Self.shaking).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+    private static let shaking = "Mở GNavi trên vòng rồi lắc cổ tay hai cái, iPhone cứ để trong túi. "
+        + "Để sẵn sàng, iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm pin tới 2 giờ sau lần dùng cuối. "
+        + "Quá 2 giờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần."
 
     // MARK: What can be chosen
 

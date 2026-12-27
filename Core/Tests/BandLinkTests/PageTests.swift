@@ -205,6 +205,10 @@ final class PageTests: XCTestCase {
         slipped.slips = ["c1006@17", "s1006x3@12"]
         XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":8,"err":["c1006@17","s1006x3@12"]}}"#), .hello(version: 8, slipped))
         XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":8,"err":[]}}"#), .hello(version: 8, .init()))
+        var shaken = RideWire.Receipt()
+        shaken.jolt = 23
+        XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":9,"g":23}}"#), .hello(version: 9, shaken))
+        XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"hud"}}"#), .command("hud"))
         XCTAssertEqual(read(#"{"t":"PONG"}"#), .pong)
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"stop"}}"#), .command("stop"))
         XCTAssertEqual(read(#"{"t":"RASTER_RECEIPT","p":{"have":["1","2"]}}"#), .receipt(.init(have: ["1", "2"])))

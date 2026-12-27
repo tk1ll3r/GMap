@@ -40,9 +40,12 @@ public struct RideWire: Sendable {
         public var got = 0, read = 0, write = 0
         /// Transport telemetry from the page. `sequence` is the last accepted phone message.
         public var sequence = 0, stale = 0, age = 0
-        /// Only with a greeting: how the page has lost the phone since the last one. "s1006x3@12": c closed, e error, s not sent, the Band's code,
+        /// Only with a greeting: how the page has lost the phone since the last one. "s1006x3@12": c closed, e error, s not sent, a no sensor
+        /// for shakes, the Band's code,
         /// how often in a row and how many seconds ago.
         public var slips: [String] = []
+        /// Only with a greeting: the strongest jolt of the wrist since the last one, in tenths of a g.
+        public var jolt = 0
         public init(have: [String] = [], look: [Int] = [], load: Int = 0,
                     sequence: Int = 0, stale: Int = 0, age: Int = 0) {
             self.have = have; self.look = look; self.load = load
@@ -56,7 +59,7 @@ public struct RideWire: Sendable {
         case pong
         /// The page is closing or the glass has gone dark.
         case bye
-        /// A button on the Band: "stop".
+        /// From the Band: "stop" is a button, "hud" two shakes of the wrist, "again" a message that never came.
         case command(String)
         case receipt(Receipt)
         /// The rider's choices have arrived.
@@ -127,6 +130,7 @@ public struct RideWire: Sendable {
         r.plain = number("plain") == 1
         (r.ms, r.most, r.draw, r.hang) = (number("ms"), number("most"), number("draw"), number("hang"))
         (r.got, r.read, r.write) = (number("got"), number("read"), number("write"))
+        r.jolt = number("g")
         r.slips = (p["err"] as? [String] ?? []).prefix(8).map { String($0.prefix(24)) }
         return r
     }
