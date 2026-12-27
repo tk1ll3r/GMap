@@ -1,0 +1,20 @@
+# HUD và lắc vòng
+
+## HUD
+
+Công tắc nằm trong tab Đồng hồ. Khi bật, vòng hiện giờ, tốc độ, biển giới hạn, tên đường và ba biển báo hoặc camera gần nhất phía trước, không cần chọn nơi đến. Trong cùng thẻ đó chọn được loại xe, tay đeo, loại biển muốn báo và có đọc thành tiếng hay không. Trang Giao diện HUD chỉnh cỡ, màu và những phần hiện trên mặt vòng.
+
+HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng yên hai giờ thì HUD ngủ, mở app là chạy tiếp. Lúc HUD bật, app dùng GPS cả khi tắt màn hình.
+
+Đoạn đường phía trước đoán từ ô bản đồ: app đi thẳng theo con đường đang chạy, tối đa 1,2 km. Rẽ sang đường khác thì đoán lại.
+
+## Lắc vòng để bật HUD
+
+Bật công tắc trong thẻ HUD, mở GNavi trên vòng rồi lắc cổ tay hai cái. iPhone có thể khoá màn hình và nằm trong túi.
+
+- Vòng chỉ đọc cảm biến khi app GNavi đang mở trên vòng và đang chờ. Vela không cho quick app chạy nền dùng cảm biến.
+- Ba cú giật mạnh hơn trọng lực 0,8 g trong 1,2 giây được tính là lắc. Ngưỡng nằm ở `watch/src/common/shake.js`.
+- iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 2 giờ sau lần dùng cuối, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 2 giờ thì mở GNavi trên iPhone một lần.
+- Đang dẫn đường thì lắc không có tác dụng.
+
+Lắc mà HUD không bật: mở nhật ký trong Cài đặt và tìm dòng “Tay lắc mạnh nhất … g”. Không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.

@@ -1,7 +1,7 @@
 import BandLink
 import Foundation
 
-/// The outlines of the Band's bold letters, for writing on the map at any angle. Made by scripts/make_letters.py.
+/// The outlines of the Band's bold letters, for writing on the map at any angle. Made by scripts/art/make_letters.py.
 struct Letters: Sendable {
     struct Letter: Sendable {
         /// How far the next letter stands, and rings with y down from the baseline. A letter size is 1.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn the Band's bold font into outlines for the street names on its map: scripts/make_letters.py. Needs fontTools.
+"""Turn the Band's bold font into outlines for the street names on its map: scripts/art/make_letters.py. Needs fontTools.
 
 Core/Sources/BandMap/Resources/letters.bin, all numbers little endian:
   u16 number of letters, then for each: u16 code point, u16 advance, u8 number of rings,
@@ -13,8 +13,8 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT = os.path.join(HERE, "..", "watch", "src", "common", "bold.ttf")
-OUT = os.path.join(HERE, "..", "Core", "Sources", "BandMap", "Resources", "letters.bin")
+FONT = os.path.join(HERE, "..", "..", "watch", "src", "common", "bold.ttf")
+OUT = os.path.join(HERE, "..", "..", "Core", "Sources", "BandMap", "Resources", "letters.bin")
 STEPS = 4
 
 

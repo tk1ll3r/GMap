@@ -7,7 +7,7 @@ packages:
   MapLibre:
     url: https://github.com/maplibre/maplibre-gl-native-distribution
     exactVersion: 7.1.0
-  # Finds routes without a network. scripts/build_roads.sh has to use the same version of Valhalla: 3.9.2.
+  # Finds routes without a network. scripts/data/build_roads.sh has to use the same version of Valhalla: 3.9.2.
   Valhalla:
     url: https://github.com/Rallista/valhalla-mobile
     exactVersion: 0.6.6

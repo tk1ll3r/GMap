@@ -69,6 +69,6 @@ Thời gian chưa tính kẹt xe. Mỗi chuyến phà được cộng 10 phút c
 
 ## Đo lại
 
-Mọi số ở trên tính bằng Valhalla 3.9.3 chạy trên máy (`pip install pyvalhalla`) với dữ liệu OpenStreetMap ngày 22/12/2026 từ `scripts/build_roads.sh`, nên không tốn lần hỏi nào của máy chủ công cộng. Các chuyến nối những cây xăng chọn ngẫu nhiên ở năm thành phố và cả miền Nam.
+Mọi số ở trên tính bằng Valhalla 3.9.3 chạy trên máy (`pip install pyvalhalla`) với dữ liệu OpenStreetMap ngày 22/12/2026 từ `scripts/data/build_roads.sh`, nên không tốn lần hỏi nào của máy chủ công cộng. Các chuyến nối những cây xăng chọn ngẫu nhiên ở năm thành phố và cả miền Nam.
 
 `ChoiceTests` trong `Core/Tests/NavCoreTests` chạy trên câu trả lời ghi sẵn của năm chuyến (`Fixtures/choices.json`).

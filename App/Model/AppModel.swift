@@ -945,7 +945,7 @@ final class AppModel: ObservableObject {
     }
     /// Metres before the end where the house numbers begin to matter.
     private static let closeToTheDoor = 400.0
-    /// Made by scripts/build_numbers.sh. Without it the app has no house numbers of its own, and everything else goes on.
+    /// Made by scripts/data/build_numbers.sh. Without it the app has no house numbers of its own, and everything else goes on.
     nonisolated static let houseFile = Bundle.main.url(forResource: "numbers", withExtension: "bin")
     private func readHouses() async -> HouseNumbers? {
         let read = housesRead ?? Task.detached(priority: .userInitiated) {

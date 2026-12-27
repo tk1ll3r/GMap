@@ -1,6 +1,6 @@
 # Vẽ bản đồ trên vòng
 
-Mọi số ở đây đo trên vòng ảo của Vela (LVGL 9.1.0, vẽ bằng phần mềm, tối đa 30 khung hình mỗi giây). Vòng thật có thể khác. Phim quay bằng `scripts/band-demo.sh`, chấm bằng `scripts/film-score.py`. "Vòng chậm" là vòng ảo phải chia nhân CPU với một tiến trình khác, để mỗi lần vẽ lâu gần bằng những chuyến vẽ chậm nhất từng ghi được trên vòng thật.
+Mọi số ở đây đo trên vòng ảo của Vela (LVGL 9.1.0, vẽ bằng phần mềm, tối đa 30 khung hình mỗi giây). Vòng thật có thể khác. Phim quay bằng `scripts/band-demo.sh`, chấm bằng `scripts/bench/film-score.py`. "Vòng chậm" là vòng ảo phải chia nhân CPU với một tiến trình khác, để mỗi lần vẽ lâu gần bằng những chuyến vẽ chậm nhất từng ghi được trên vòng thật.
 
 ## Điều đã đo được
 

@@ -1,0 +1,41 @@
+# Các bản đã phát hành
+
+## 1.6.0 (28/12/2026)
+
+- Lắc cổ tay hai cái trên vòng để bật HUD, iPhone vẫn ở trong túi. Bật ở tab Đồng hồ, thẻ HUD.
+- App trên vòng bản 9, ký lại bằng chứng chỉ gốc. Bản 8 ký nhầm chứng chỉ khác nên vòng đang có bản 7 không nhận.
+
+## 1.5.0 (26/12/2026)
+
+- Ba kiểu đường: Cân bằng, Đường lớn, Đường nhỏ. Nút Tránh phà. Tối đa năm tuyến.
+- Nút Đổi tuyến khi đang đi, trong đó có một tuyến tránh đoạn trước mặt.
+- Bản đồ iPhone tự quay về xe sau 8 giây không chạm.
+- Vòng hiện đường mới bằng ảnh phác trước, ảnh nét sau.
+
+## 1.4.2 (26/12/2026)
+
+- Vòng tự nối lại sau khi mất sóng, kể cả lúc Mi Fitness cũng đang dùng vòng.
+
+## 1.4.1 (25/12/2026)
+
+- Địa điểm chia sẻ từ Google Maps mở đúng chỗ.
+
+## 1.4.0 (25/12/2026)
+
+- Bản đồ iPhone trượt theo xe từng khung hình. Bản đồ trên vòng thay từng ảnh một nên bớt khựng.
+- Chữ và mũi tên trên vòng tới sớm hơn, không mất mũi tên khi đường truyền rớt gói.
+- Tìm tới từng số nhà và hẻm ở TP.HCM.
+
+## 1.3 (23/12/2026)
+
+- HUD khi không dẫn đường.
+- Tìm đường theo xe máy, tránh cao tốc cấm xe máy, nhận ra lệch tuyến sớm hơn.
+
+## 1.2 (23/12/2026)
+
+- Camera phạt nguội có loại, nguồn và ngày công bố.
+- Giao diện ba tab, kéo được từng phần trên mặt vòng.
+
+## 1.0 (22/12/2026)
+
+- Bản đầu: dẫn đường, thẻ trên màn hình khoá, bản đồ trên vòng, dùng khi mất mạng.

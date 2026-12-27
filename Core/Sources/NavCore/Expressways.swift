@@ -17,7 +17,7 @@ public struct Expressways: Sendable {
             return (Coord(lat.min()! - room, lon.min()! - room), Coord(lat.max()! + room, lon.max()! + room))
         }
     }
-    /// Made by scripts/update_expressways.py. Without it every expressway counts as closed.
+    /// Made by scripts/data/update_expressways.py. Without it every expressway counts as closed.
     public static let bundled: Expressways = Bundle.module.url(forResource: "expressways", withExtension: "json")
         .flatMap { try? Data(contentsOf: $0) }.flatMap { try? Expressways(json: $0) } ?? Expressways()
     init(json: Data) throws {

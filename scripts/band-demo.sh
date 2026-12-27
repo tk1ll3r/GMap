@@ -1,6 +1,6 @@
 #!/bin/sh
 # Show the Band app on a virtual Band: scripts/band-demo.sh script.js picture.png ["seconds seconds..."]
-# With "film:SECONDS" as a step and film.webm in the place of the picture it films that long; scripts/film-score.py measures the film.
+# With "film:SECONDS" as a step and film.webm in the place of the picture it films that long; scripts/bench/film-score.py measures the film.
 # The step "shake" shakes the wrist for a second. LOG=file keeps what the page and the system have said.
 # SRC=folder: a changed copy of watch/src, to compare two versions of the page.
 # BAND=name: another container than `band10`, which scripts/band-emu.sh starts.

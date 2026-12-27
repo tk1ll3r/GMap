@@ -26,8 +26,8 @@ jobs:
         run: python3 scripts/check-rpk.py
       - name: Data tools
         run: |
-          python3 -B scripts/test_places.py
-          python3 -B scripts/test_signs.py
+          python3 -B scripts/data/test_places.py
+          python3 -B scripts/data/test_signs.py
   core:
     runs-on: ubuntu-24.04
     container: swift:6.2

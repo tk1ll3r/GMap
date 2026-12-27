@@ -3,7 +3,7 @@ import NavCore
 import UniformTypeIdentifiers
 import Valhalla
 
-/// Files with the roads of a region, made by scripts/build_roads.sh. The rider copies them into the app's folder,
+/// Files with the roads of a region, made by scripts/data/build_roads.sh. The rider copies them into the app's folder,
 /// by cable or with the Files app.
 @MainActor
 final class RoadFiles: ObservableObject {

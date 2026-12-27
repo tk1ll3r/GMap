@@ -36,7 +36,7 @@ Trong 10.000 s giả lập có mất gói, có lúc đứng 3 s và vòng nuốt
 
 ```sh
 LINK_BENCH=$PWD/link.csv swift test --package-path Core --filter LinkBench
-python3 scripts/latency-report.py link.csv
+python3 scripts/bench/latency-report.py link.csv
 ```
 
 `LINK_BENCH_CUTS="1500,6,2,2;3000,3,1,3"` so các cách cắt ảnh: số ký tự mỗi mảnh, số mảnh mỗi ảnh, số mảnh trên đường, số ảnh vòng chưa báo.

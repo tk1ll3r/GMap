@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the app icons: scripts/make_icon.py <size> <out.png> [round]. No packages needed."""
+"""Draw the app icons: scripts/art/make_icon.py <size> <out.png> [round]. No packages needed."""
 import math
 import struct
 import sys

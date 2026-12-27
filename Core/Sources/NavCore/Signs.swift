@@ -58,7 +58,7 @@ public struct RoadSign: Equatable, Sendable {
     }
 }
 
-/// The signs of `signs.json`, which scripts/update_signs.py makes from OpenStreetMap.
+/// The signs of `signs.json`, which scripts/data/update_signs.py makes from OpenStreetMap.
 public struct RoadSignStore: Sendable {
     public let all: [RoadSign]
     public let date: String
