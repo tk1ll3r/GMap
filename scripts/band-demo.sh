@@ -23,7 +23,7 @@ docker restart -t 1 "$band" > /dev/null
 since() { docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$band")" "$band" 2>&1; }
 await() {
   n=0
-  until since | grep -q "$1"; do n=$((n + 1)); [ $n -lt 60 ] || { echo "Band ảo không tới bước: $1"; exit 1; }; sleep 0.5; done
+  until since | grep -q "$1"; do n=$((n + 1)); [ $n -lt 160 ] || { echo "Band ảo không tới bước: $1"; exit 1; }; sleep 0.5; done
 }
 await 'Startup home app'
 docker cp -q "$work/demo.rpk" "$band:/tmp/demo.rpk"

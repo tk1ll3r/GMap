@@ -22,11 +22,6 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      # 420 MB from a server that is far away and slow.
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/duongdi-emu
-          key: vela-watch-5.0-20250716-${{ hashFiles('scripts/band-emu.sh', 'watch/docker-emu/**') }}
       - name: Start the Band
         run: scripts/band-emu.sh
       - name: Shake it

@@ -14,7 +14,7 @@ Bật công tắc trong thẻ HUD, mở GNavi trên vòng rồi lắc cổ tay h
 
 - Vòng chỉ đọc cảm biến khi app GNavi đang mở trên vòng và đang chờ. Vela không cho quick app chạy nền dùng cảm biến.
 - Ba cú giật mạnh hơn trọng lực 0,8 g trong 1,2 giây được tính là lắc. Ngưỡng nằm ở `watch/src/common/shake.js`.
-- iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 2 giờ sau lần dùng cuối, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 2 giờ thì mở GNavi trên iPhone một lần.
+- iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 2 giờ sau lần dùng cuối, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 2 giờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần.
 - Đang dẫn đường thì lắc không có tác dụng.
 
 Lắc mà HUD không bật: mở nhật ký trong Cài đặt và tìm dòng “Tay lắc mạnh nhất … g”. Không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.
