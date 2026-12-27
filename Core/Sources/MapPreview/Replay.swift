@@ -17,6 +17,7 @@ func replay(_ a: [String]) throws {
     var tiles: [VectorTile.Place: VectorTile] = [:], missing: Set<VectorTile.Place> = []
     /// Pictures on file, those on the glass, and those that are still being written.
     var have: [String] = [], hung: Set<String> = [], writing: [(id: String, done: Double)] = []
+    feed.sketches = painter.sketches && ProcessInfo.processInfo.environment["SKETCHES"] != "0"
     var budget = 0.0, zoom = 0, sums = (bytes: 0, pictures: 0, zooms: 0, bare: 0, speed: 0.0, count: 0), straight = 0, total = (bytes: 0, pictures: 0, zooms: 0, bare: 0, most: 0)
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     print("  until   km/h      KB  pictures  zoom changes  seconds with a gap in the map")
@@ -31,7 +32,7 @@ func replay(_ a: [String]) throws {
         }
         feed.update(plan) { painter.name($0, tiles: tiles, route: mapRoute) }
         while let (cell, name) = feed.missing() {
-            guard let png = painter.paint(cell, tiles: tiles, route: mapRoute) else { break }
+            guard let png = painter.paint(cell, tiles: tiles, route: mapRoute, isSketch: MapFeed.isSketch(name)) else { break }
             feed.drawn(name, png)
         }
         // The page reports every picture as soon as it is stored; the app looks at the link four times a second.
@@ -60,7 +61,7 @@ func replay(_ a: [String]) throws {
         if feed.isStraight { straight += 1 }
         if plan.frame.zoom != zoom { if zoom != 0 { sums.zooms += 1 }; zoom = plan.frame.zoom }
         // `hung` covers the glass only when every picture under it is there.
-        if !plan.now.allSatisfy({ have.contains(painter.name($0, tiles: tiles, route: mapRoute)) }) { sums.bare += 1 }
+        if !plan.now.map({ painter.name($0, tiles: tiles, route: mapRoute) }).allSatisfy({ have.contains($0) || have.contains(MapFeed.sketch($0)) }) { sums.bare += 1 }
         sums.speed += f[3] * 3.6
         sums.count += 1
         if i == fixes.count - 1 || Int(fixes[i + 1][0] / 10) != Int(t / 10) {

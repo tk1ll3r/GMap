@@ -14,7 +14,11 @@ final class BandMapper {
 
     /// Straight stretches of the road get pictures that are turned already.
     var isTurned = true {
-        didSet { if isTurned != oldValue, let route { self.route(route.route) } }
+        didSet {
+            guard isTurned != oldValue, let route else { return }
+            lay(route.route)
+            replan()
+        }
     }
 
     private let store = TileStore.shared
@@ -53,6 +57,7 @@ final class BandMapper {
         stop()
         feed = MapFeed()
         feed.tilt = look.wrist.tilt
+        feed.sketches = painter.sketches
         watch = FaceWatch()
         if let route { self.route(route) }
         planner = MapPlanner(look, window: window)
@@ -65,6 +70,7 @@ final class BandMapper {
         painter = MapPainter(new)
         planner = MapPlanner(new, window: window)
         feed.tilt = new.wrist.tilt
+        feed.sketches = painter.sketches
         names = [:]
         if mapIsNew { fetch(from: rider?.along ?? 0) }
         replan()
@@ -79,11 +85,15 @@ final class BandMapper {
         names = [:]
     }
     func route(_ new: Route) {
-        route = MapRoute(new, isTurned: isTurned)
+        // The next fix says where on this one the rider is. By the old place it would be planned from the wrong end.
+        rider = nil
+        lay(new)
+    }
+    private func lay(_ new: Route) {
+        route = MapRoute(new, isTurned: isTurned, after: route)
         names = [:]
         fetchedTo = 0
         fetch(from: 0)
-        replan()
     }
     /// The page is there and has these pictures. `version`: of the app on the Band.
     func opened(_ have: [String], version: Int) {
@@ -197,7 +207,7 @@ final class BandMapper {
         painting = true
         let there = tiles.filter { cell.tiles.contains($0.key) }, route = route
         queue.async { [painter] in
-            let png = painter.paint(cell, tiles: there, route: route)
+            let png = painter.paint(cell, tiles: there, route: route, isSketch: MapFeed.isSketch(name))
             DispatchQueue.main.async { [weak self] in
                 // A picture that cannot be packed would be tried for ever: go on without a map instead.
                 guard let self else { return }

@@ -70,7 +70,7 @@ final class RideTests: XCTestCase {
     private func road(from start: Coord? = nil, to end: Coord) throws -> Route {
         var request = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!)
         request.httpMethod = "POST"
-        request.httpBody = try Route.request([start ?? home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(), alternates: 2)
+        request.httpBody = try Route.request([start ?? home, end], heading: nil, vehicle: .motorbike, options: RouteOptions(ferries: .never), alternates: 2)
         var answer: Data?
         let done = expectation(description: "route")
         URLSession.shared.dataTask(with: request) { data, _, _ in answer = data; done.fulfill() }.resume()
@@ -189,6 +189,53 @@ final class RideTests: XCTestCase {
         XCTAssertNotNil(answer, "no question")
         answer?.tap()
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the ride does not end")
+    }
+
+    /// Roads of another kind, another route in the middle of a ride, and a map that comes back to the rider by itself.
+    func testOtherRoutes() throws {
+        launch()
+        let airport = Coord(10.8155, 106.664)
+        share("https://www.google.com/maps/place/S%C3%A2n+bay/@10.77,106.70,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d\(airport.lat)!4d\(airport.lon)")
+        tap(app.buttons["Chỉ đường"], "directions", wait: 20)
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route")
+        let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'chỗ rẽ'"))
+        XCTAssertTrue(app.descendants(matching: .any)["Đang tìm thêm tuyến"].firstMatch.waitForNonExistence(timeout: 40), "the search for more routes does not end")
+        XCTAssertGreaterThan(cards.count, 2, "hardly a choice")
+        XCTAssertTrue(cards.element(boundBy: 0).label.contains("Cân bằng"), "another kind of road leads: \(cards.element(boundBy: 0).label)")
+        shot("80 các tuyến", after: 4)
+        let small = app.buttons["Đường nhỏ"].firstMatch, balanced = app.buttons["Cân bằng"].firstMatch
+        slide(to: small, beside: balanced)
+        tap(small, "small roads")
+        shot("81 đường nhỏ", after: 3)
+        XCTAssertTrue(cards.element(boundBy: 0).label.contains("Đường nhỏ"), "small roads do not lead: \(cards.element(boundBy: 0).label)")
+        tap(balanced, "balanced")
+        tap(app.buttons["Bắt đầu"], "start")
+        XCTAssertTrue(app.buttons["Kết thúc"].waitForExistence(timeout: 10), "the ride does not start")
+
+        // A finger moves the map away; some seconds later it is back.
+        let route = try road(to: airport), here = app.buttons["Về vị trí của tôi"]
+        var meters = ride(route, from: 0, seconds: 8)
+        XCTAssertTrue(here.isSelected, "the map does not follow")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.55)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.35)))
+        XCTAssertFalse(here.isSelected, "the map does not let go")
+        shot("82 bản đồ kéo tay")
+        meters = ride(route, from: meters, seconds: 11)
+        XCTAssertTrue(here.isSelected, "the map does not come back")
+        shot("82b bản đồ tự về")
+
+        // Slowly, so that no turn is behind the rider before it is chosen.
+        tap(app.buttons["Đổi tuyến"], "other ways")
+        let searching = app.descendants(matching: .any)["Đang tìm đường khác"].firstMatch
+        let offer = app.buttons.matching(NSPredicate(format: "label CONTAINS ' km' AND label CONTAINS 'qua ' AND NOT label CONTAINS 'Tuyến đang đi'")).firstMatch
+        for _ in 0..<16 where !offer.exists || searching.exists { meters = ride(route, from: meters, seconds: 1, speed: 3) }
+        XCTAssertTrue(offer.exists, "no other way")
+        shot("83 đổi tuyến")
+        offer.tap()
+        XCTAssertTrue(app.buttons["Đổi tuyến"].waitForExistence(timeout: 5), "the list does not close")
+        _ = ride(route, from: meters, seconds: 3, speed: 3)
+        XCTAssertTrue(here.isSelected, "the map does not go back to the rider")
+        shot("84 tuyến mới")
+        end()
     }
 
     func testATripWithAStop() {
@@ -552,6 +599,79 @@ final class RideTests: XCTestCase {
             shot("21\(Character(UnicodeScalar(97 + i)!)) \(name)", after: 1)
             back()
         }
+    }
+
+    /// Places as the share button hands them over: links of the kind Google Maps makes on an iPhone, without coordinates.
+    func testASharedPlace() {
+        launch()
+        share("https://maps.google.com/?q=The+Hummingbird+Caf%C3%A9+%26+Roastery,+103BIS+V%C3%B5+Th%E1%BB%8B+S%C3%A1u,+Ph%C6%B0%E1%BB%9Dng+6,+Qu%E1%BA%ADn+3&ftid=0x31752f6a86db62e3:0x5e26be111bfd42e3&entry=gps")
+        XCTAssertTrue(text("The Hummingbird").waitForExistence(timeout: 20), "the shared place is missing")
+        XCTAssertTrue(app.buttons["Chỉ đường"].exists, "no card of the place")
+        shot("50 nơi được chia sẻ", after: 3)
+        tap(app.buttons["Chỉ đường"], "directions")
+        XCTAssertTrue(app.buttons["Bắt đầu"].waitForExistence(timeout: 30), "no route to the shared place")
+        shot("51 đường tới nơi được chia sẻ", after: 2)
+        tap(app.buttons["Đóng"], "close the routes")
+        tap(app.buttons["Đóng"], "close the place")
+
+        // How it is done, from the search. The button has to be in sight above the keyboard and the results.
+        tap(search, "search bar")
+        let guide = app.buttons["Tìm bằng Google Maps"]
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { app.textFields.firstMatch.tap() }
+        XCTAssertTrue(guide.waitForExistence(timeout: 5) && guide.isHittable, "the way to Google Maps is out of sight")
+        shot("52a tìm kiếm, có bàn phím", after: 1)
+        tap(guide, "guide")
+        shot("52 hướng dẫn chia sẻ", after: 1)
+        XCTAssertTrue(app.buttons["Mở Google Maps"].isHittable, "the button is out of sight")
+        // The place comes while both sheets are open, and has to be seen all the same.
+        share("https://www.google.com/maps/place/Nh%C3%A0+h%C3%A1t+Th%C3%A0nh+ph%E1%BB%91/@10.77,106.70,17z/data=!4m6!3m5!1s0x1:0x2!8m2!3d10.7766128!4d106.7031715")
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 15), "the place is behind the sheets")
+        shot("53 chia sẻ lúc đang mở tìm kiếm", after: 2)
+        XCTAssertTrue(app.buttons["Chỉ đường"].isHittable, "the place is behind the sheets")
+        tap(app.buttons["Đóng"], "close the place")
+
+        // A number Google does not know.
+        share("https://maps.google.com/?q=B%C3%A1nh+M%C3%AC+Huynh+Hoa,+26+%C4%90.+L%C3%AA+Th%E1%BB%8B+Ri%C3%AAng,+Qu%E1%BA%ADn+1,+H%E1%BB%93+Ch%C3%AD+Minh+700000&ftid=0x31752f:0x1&entry=gps")
+        XCTAssertTrue(text("Liên kết không cho biết").waitForExistence(timeout: 20), "the search does not say why")
+        XCTAssertTrue(line("Bánh Mì Hu").waitForExistence(timeout: 20), "nothing found for the words of the link")
+        shot("54 liên kết không có vị trí", after: 1)
+        // Without Google's app its website opens, with what was looked for.
+        tap(app.buttons["Tìm bằng Google Maps"], "guide")
+        tap(app.buttons["Tìm trên Google Maps"], "open Google Maps")
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 20), "the website does not open")
+        shot("55 trang Google Maps", after: 8)
+    }
+    private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+
+    /// The share button of another app. Any page will do whose address holds a place.
+    func testTheShareButton() {
+        launch()
+        safari.launch()
+        safari.open(URL(string: "https://example.com/?q=10.7725,106.698")!)
+        // Newer versions keep the button in a menu.
+        let button = safari.buttons["Share"].firstMatch
+        if !button.waitForExistence(timeout: 15) {
+            tap(safari.buttons.matching(NSPredicate(format: "label IN {'More', 'Page Menu', 'Menu'} OR identifier CONTAINS[c] 'more'")).firstMatch, "Safari's menu")
+        }
+        tap(button, "Safari's share button")
+        shot("56 bảng chia sẻ", after: 3)
+        let gnavi = safari.cells.matching(NSPredicate(format: "label == 'GNavi'")).firstMatch
+        if !gnavi.waitForExistence(timeout: 10) {
+            let tree = XCTAttachment(string: safari.debugDescription)
+            tree.name = "cây giao diện Safari"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        tap(gnavi, "GNavi in the row of apps")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "GNavi does not open")
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 20), "the shared place is missing")
+        shot("57 sau khi bấm chia sẻ", after: 3)
+    }
+    private func share(_ link: String) {
+        var url = URLComponents(string: "duongdi://share")!
+        url.queryItems = [URLQueryItem(name: "text", value: link)]
+        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        app.open(url.url!)
     }
 
     /// White ground, letters of the usual size.

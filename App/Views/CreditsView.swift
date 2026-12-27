@@ -21,6 +21,7 @@ struct CreditsView: View {
                 source("Geofabrik", "Bản OpenStreetMap của Việt Nam, dùng làm dữ liệu đường trên máy.", "https://download.geofabrik.de/asia/vietnam.html")
                 source("OpenStreetMapSpeeds", "Tốc độ thực tế theo loại đường, dùng để ước tính thời gian khi tìm đường trên máy.", "https://github.com/OpenStreetMapSpeeds/schema")
                 source("Photon", "Máy chủ công cộng của komoot.", "https://photon.komoot.io")
+                source("Google Maps", "Tên, địa chỉ và vị trí của nơi bạn chia sẻ từ đó sang GNavi. App chỉ hỏi Google khi mở liên kết như thế.", "https://www.google.com/maps")
             }
             if AppModel.houseFile != nil {
                 Section("Số nhà và hẻm ở TP.HCM") {

@@ -9,6 +9,10 @@ struct FakePage {
     var cells = 0, alerts = 0, pieces = 0, pictures = 0, updates = 0
     /// Pictures that have been stored.
     private(set) var stored = 0
+    /// The names of those it still has, the latest last, and of those on the glass or near it. It keeps so many files, but none of the latter goes.
+    private(set) var files: [String] = [], hung: [String] = []
+    static let most = 36
+    private var arrived: [String] = []
     /// Seconds the page is busy with one message, and with a picture that is complete.
     var pace = 0.0, busy = 0.0
     private(set) var freeAt = Date.distantPast
@@ -22,6 +26,9 @@ struct FakePage {
     mutating func work(_ now: Date) {
         while freeAt <= now {
             stored = pictures
+            files = files.filter { !arrived.contains($0) } + arrived
+            arrived = []
+            while files.count > Self.most, let old = files.firstIndex(where: { !hung.contains($0) }) { files.remove(at: old) }
             guard !inbox.isEmpty else { return }
             let before = pictures
             take(inbox.removeFirst(), now)
@@ -47,10 +54,17 @@ struct FakePage {
         case "SESSION_ENDED", "ARRIVED": phase = "end"
         case "ALERT": alerts += 1
         case "MAP_TILE":
-            if k == "set" { cells = (p["cells"] as? [Any])?.count ?? 0 }
+            if k == "set" {
+                let all = p["cells"] as? [Any] ?? []
+                cells = all.count
+                hung = all.compactMap { ($0 as? [Any])?.first as? String }
+            }
             if k == "tile" {
                 pieces += 1
-                if p["i"] as? Int == (p["n"] as? Int ?? 0) - 1 { pictures += 1 }
+                if p["i"] as? Int == (p["n"] as? Int ?? 0) - 1 {
+                    pictures += 1
+                    arrived.append(p["id"] as? String ?? "")
+                }
             }
         default: break
         }

@@ -23,8 +23,6 @@ public struct RideWire: Sendable {
         case alert = "ALERT", arrived = "ARRIVED", ended = "SESSION_ENDED", settings = "SETTINGS_UPDATE", map = "MAP_TILE"
         /// The page closes; the phone opens it again.
         case restart = "RESTART"
-        /// Enables or disables the Band-side shake listener.
-        case shakeConfig = "SHAKE_CONFIG"
     }
     /// What the page says about its map.
     public struct Receipt: Equatable, Sendable {
@@ -42,20 +40,13 @@ public struct RideWire: Sendable {
         public var got = 0, read = 0, write = 0
         /// Transport telemetry from the page. `sequence` is the last accepted phone message.
         public var sequence = 0, stale = 0, age = 0
+        /// Only with a greeting: how the page has lost the phone since the last one. "s1006x3@12": c closed, e error, s not sent, the Band's code,
+        /// how often in a row and how many seconds ago.
+        public var slips: [String] = []
         public init(have: [String] = [], look: [Int] = [], load: Int = 0,
                     sequence: Int = 0, stale: Int = 0, age: Int = 0) {
             self.have = have; self.look = look; self.load = load
             self.sequence = sequence; self.stale = stale; self.age = age
-        }
-    }
-    /// A gesture detected by the Quick App on the Band.
-    /// `timestamp` is milliseconds on the Band's clock when it is available.
-    public struct Shake: Equatable, Sendable {
-        public let id: String
-        public let timestamp: Int64
-        public init(id: String, timestamp: Int64 = 0) {
-            self.id = id
-            self.timestamp = timestamp
         }
     }
     /// What the page says.
@@ -70,8 +61,6 @@ public struct RideWire: Sendable {
         case receipt(Receipt)
         /// The rider's choices have arrived.
         case settled
-        /// The Band detected the configured shake gesture.
-        case shake(Shake)
     }
 
     private var number = 0
@@ -128,10 +117,6 @@ public struct RideWire: Sendable {
         case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
         case "RASTER_RECEIPT": return .receipt(receipt(p))
         case "SETTINGS_ACK": return .settled
-        case "BAND_SHAKE":
-            guard let id = p["id"] as? String, !id.isEmpty, id.count <= 64 else { return nil }
-            let timestamp = (p["ts"] as? NSNumber)?.int64Value ?? 0
-            return .shake(.init(id: id, timestamp: timestamp))
         default: return nil
         }
     }
@@ -142,6 +127,7 @@ public struct RideWire: Sendable {
         r.plain = number("plain") == 1
         (r.ms, r.most, r.draw, r.hang) = (number("ms"), number("most"), number("draw"), number("hang"))
         (r.got, r.read, r.write) = (number("got"), number("read"), number("write"))
+        r.slips = (p["err"] as? [String] ?? []).prefix(8).map { String($0.prefix(24)) }
         return r
     }
     /// The Band may hand over the object itself, the object as text, or either inside `data`.

@@ -51,8 +51,11 @@ public enum BandEvent: Equatable, Sendable {
     case appOpened(String)
     case appMessage(String, Bytes)
     /// Another app, most likely Mi Fitness, has logged in on this link. Our messages are unreadable until `reclaim`.
+    /// It may still be at it: the session stays silent until it is through, and only then logs in again.
     case taken
     case reclaimed
+    /// The Band has confirmed a question and not answered it. The session is about to log in again; `reclaimed` tells when it is done.
+    case mute
     case registered(Bool)
     case installProgress(Double)
     case installed
@@ -84,9 +87,29 @@ public final class BandSession {
         var pauseUntil: Date?
         var wrongProof = false
     }
-    private static let loginLimit = 3.0
+    private static let loginLimit = 2.0
     private static let loginTries = 5
-    private enum Phase { case idle, opening, open, closed }
+    /// waiting: nothing is sent but confirmations, for another app is logging in or may be about to.
+    private enum Phase { case idle, waiting, opening, open, closed }
+    /// Another app that is logging in on this link, or has just done so. Two logins that got mixed up have left the Band confirming
+    /// everything and answering nothing, for minutes.
+    private struct Guest {
+        let since: Date
+        /// When the Band last had something to say that was not for us.
+        var heardAt: Date
+        /// The Band has let it in.
+        var isIn = false
+    }
+    /// Seconds of silence after its login, and the longest it gets for everything.
+    private static let guestQuiet = 1.5, guestLimit = 8.0
+    /// The same once two came within `strayMemory` and never got in, and when nobody else has been heard on this link.
+    private static let strayLimit = 3.0, strayMemory = 120.0
+    /// A question that the Band always answers: since when it has it, and how long the answer may take.
+    private struct Question { var confirmedAt: Date?; var limit: Double }
+    /// A login that does not last this long has not helped.
+    private static let relapse = 60.0
+    /// Until the session is asked for again.
+    private static let openLimit = 2.5
     private struct Upload { let bytes: Bytes; var parts = 0; var movedAt: Date }
     /// Seconds without any sign of life from an installation.
     private static let installLimit = 30.0
@@ -106,6 +129,22 @@ public final class BandSession {
     private var phase = Phase.idle
     private var openedAt = Date.distantPast
     private var openTries = 0
+    /// Openings of ours that the Band has not answered yet: any other answer is for somebody else.
+    private var opens = 0
+    private var guest: Guest?
+    private var strays: [Date] = []
+    /// Another app has been heard on this link.
+    private var hasCompany = false
+    /// What the last logins were asked with: a late answer to one of these is no sign of another app.
+    private var nonces: [Bytes] = []
+    /// Our proof was on its way when we made way: the next word about a login is about ours.
+    private var owesUs = false
+    /// How long to listen when nobody has come.
+    private var listenUntil = Date.distantPast
+    /// Whether to go in when the wait is over. After `taken` only `reclaim` says so.
+    private var wantsIn = true
+    private var question: Question?
+    private var mutedAt = Date.distantPast
     private var decoder = FrameDecoder()
     private var pipe: BandPipe
     private var keys: BandKeys?
@@ -131,6 +170,11 @@ public final class BandSession {
     public var listsApps = false
     /// Bytes from the Band so far.
     private var received = 0
+    public private(set) var tally = LinkTally()
+    /// When the Band last said something to us that could be read.
+    public private(set) var heardAt = Date.distantPast
+    /// One of the keys has opened this Band a moment ago: a proof that fits none of them is meant for another app.
+    public var trustsKeys = false
 
     public private(set) var isReady = false
     public private(set) var linkStats = LinkStats()
@@ -162,15 +206,30 @@ public final class BandSession {
         newNonce = nonce ?? { (0..<16).map { _ in UInt8.random(in: 0...255) } }
     }
 
-    public func start() {
+    /// `listening`: seconds to wait for other apps first. When a lost link comes back they all log in again, Mi Fitness within half a second.
+    public func start(listening: Double = 0) {
         guard phase == .idle else { return }
-        phase = .opening
-        openedAt = now
-        openTries = 1
         record(kind: "session", stage: "start")
+        guard listening > 0 else { return enter() }
+        phase = .waiting
+        listenUntil = now.addingTimeInterval(listening)
+    }
+    /// Opens the session, which starts the numbering at 0 for everybody. The login follows.
+    private func enter() {
+        guest = nil
+        question = nil
+        held = leftovers() + held
+        pipe = BandPipe(window: policy.window)
+        phase = .opening
+        openTries = 1
+        opens = 0
         sendOpen()
     }
+    /// What has not arrived for certain. It goes again after the next login; the messages of the login itself do not.
+    private func leftovers() -> [BandPipe.Packet] { pipe.empty().filter { $0.encrypted || $0.channel == .bulk } }
     private func sendOpen() {
+        openedAt = now
+        opens += 1
         // Request, version 1.0.0, max packet 64512, window 32, timeout 10 s.
         send(Frame(kind: .session, sequence: 0, payload: [
             1, 1, 3, 0, 1, 0, 0, 2, 2, 0, 0x00, 0xfc, 3, 2, 0, 0x20, 0, 4, 2, 0, 0x10, 0x27,
@@ -183,6 +242,7 @@ public final class BandSession {
         phase = .closed
         isReady = false
         login = nil
+        guest = nil
         log("Hỏng: \(reason), vòng đã gửi \(received) byte")
         event(.failed(reason))
     }
@@ -190,19 +250,92 @@ public final class BandSession {
     public func tick() {
         switch phase {
         case .idle, .closed: return
+        case .waiting: tickGuest()
         case .opening:
-            guard now.timeIntervalSince(openedAt) >= 2.5 else { return }
+            guard now.timeIntervalSince(openedAt) >= Self.openLimit else { return }
             guard openTries < 4 else { return fail(.noAnswer) }
             openTries += 1
-            openedAt = now
             sendOpen()
         case .open:
             tickLogin()
             guard phase == .open else { return }
             guard let result = pipe.tick(now, radioBusy: radioBusy()) else { return fail(.lost) }
             carry(result)
+            tickQuestion()
+            guard phase == .open else { return }
             tickApps()
         }
+    }
+
+    // MARK: Other apps on the link
+
+    /// Another app is logging in, or has just done so: stay silent until it is through. `isIn`: the Band has let it in.
+    private func makeWay(isIn: Bool) {
+        let interrupted = login
+        login = nil
+        question = nil
+        hasCompany = true
+        if phase != .waiting {
+            phase = .waiting
+            held = leftovers() + held
+            owesUs = interrupted?.keys != nil && interrupted?.pauseUntil == nil
+        }
+        if guest == nil { guest = Guest(since: now, heardAt: now) }
+        guest?.heardAt = now
+        guest?.isIn = isIn
+        // Nothing to take before the first login: that one just starts again.
+        let isNews = isReady && (!isTaken || interrupted != nil)
+        if isNews { (isTaken, wantsIn) = (true, false) }
+        if interrupted?.reason == .register { event(.registered(false)) }
+        if isNews { event(.taken) }
+    }
+    /// The Band has spoken, but not to us.
+    private func overheard() {
+        guard phase == .waiting else { return }
+        // Whoever gets confirmations and sealed messages is in.
+        if guest == nil { guest = Guest(since: now, heardAt: now, isIn: true) }
+        guest?.heardAt = now
+    }
+    private func tickGuest() {
+        guard let g = guest else {
+            if wantsIn, now >= listenUntil { enter() }
+            return
+        }
+        let waited = now.timeIntervalSince(g.since)
+        strays.removeAll { now.timeIntervalSince($0) > Self.strayMemory }
+        let limit = hasCompany && strays.count < 2 ? Self.guestLimit : Self.strayLimit
+        guard g.isIn && now.timeIntervalSince(g.heardAt) >= Self.guestQuiet || waited >= limit else { return }
+        guest = nil
+        if g.isIn { strays = [] } else { strays.append(now) }
+        guard wantsIn else { return }
+        log((g.isIn ? "App khác đã xong" : "App khác chưa đăng nhập xong") + String(format: ", vào lại sau %.1f s", waited))
+        enter()
+    }
+
+    /// Asks for something that the Band always tells. `mute` follows when it only confirms the question. `limit`: seconds for the answer.
+    public func check(within limit: Double = 2) {
+        guard isReady, !isHeld else { return }
+        if let q = question { question?.limit = max(q.limit, limit) } else { askForBattery(urgent: true, within: limit) }
+    }
+    private func askForBattery(urgent: Bool = false, within limit: Double = 2) {
+        question = question ?? Question(limit: limit)
+        command(2, 1, urgent: urgent, kind: "question")
+    }
+    private func tickQuestion() {
+        // An installation keeps the Band busy.
+        guard let q = question, let at = q.confirmedAt, now.timeIntervalSince(at) >= q.limit, isReady, !isHeld, upload == nil else { return }
+        let again = now.timeIntervalSince(mutedAt) < Self.relapse
+        mutedAt = now
+        tally.mutes += 1
+        log(again ? "Vòng lại xác nhận mà không trả lời, chờ app khác đăng nhập xong" : "Vòng xác nhận mà không trả lời, đăng nhập lại")
+        isTaken = true
+        wantsIn = true
+        event(.mute)
+        guard again else { return enter() }
+        // The last login did not last: somebody else is still trying to get in, and has to first.
+        phase = .waiting
+        held = leftovers() + held
+        guest = Guest(since: now, heardAt: now)
     }
 
     // MARK: Sending
@@ -238,6 +371,7 @@ public final class BandSession {
                    bytes: packet.body.count, retry: packet.sends - 1)
         }
         for packet in r.arrived {
+            if packet.kind == "question", question?.confirmedAt == nil { question?.confirmedAt = now }
             let rtt = packet.sentAt.map { now.timeIntervalSince($0) }
             linkStats.acknowledged(bytes: packet.body.count, rtt: rtt ?? 0)
             record(packet: packet, stage: "ack", bytes: packet.body.count, rtt: rtt)
@@ -253,17 +387,18 @@ public final class BandSession {
     public func receive(_ data: Data) {
         received += data.count
         record(kind: "link", stage: "receive", bytes: data.count, detail: "notification")
-        for frame in decoder.push(Bytes(data)) where phase == .opening || phase == .open {
+        for frame in decoder.push(Bytes(data)) where [.waiting, .opening, .open].contains(phase) {
+            tally.frames += 1
             switch frame.kind {
             case .ack:
-                if phase == .open { carry(pipe.confirmed(frame.sequence, now)) }
+                if phase == .open { carry(pipe.confirmed(frame.sequence, now)) } else { overheard() }
                 if hasRoom { onRoom() }
-            case .nack: if phase == .open { carry(pipe.wanted(frame.sequence, now)) }
+            case .nack: if phase == .open { carry(pipe.wanted(frame.sequence, now)) } else { overheard() }
             case .session: opened(frame.payload)
             case .data:
                 send(Frame(kind: .ack, sequence: frame.sequence, payload: []))
                 // A lost confirmation makes the Band repeat itself; do not act on the same message twice.
-                if let last = lastReceived, last &- frame.sequence < 32 { continue }
+                if let last = lastReceived, last &- frame.sequence < 32 { tally.repeats += 1; continue }
                 lastReceived = frame.sequence
                 deliver(frame.payload)
             }
@@ -273,10 +408,16 @@ public final class BandSession {
     private func opened(_ payload: Bytes) {
         guard payload.first == 2 else { return }
         lastReceived = nil
-        if phase == .open {
+        let isOurs = opens > 0 && now.timeIntervalSince(openedAt) <= Self.openLimit + 0.5
+        opens = max(opens - 1, 0)
+        guard isOurs else {
+            tally.openings += 1
             log("App khác mở lại phiên")
-            return carry(pipe.restarted(now))
+            return makeWay(isIn: false)
         }
+        // Asked twice, answered twice.
+        if phase == .open { return carry(pipe.restarted(now)) }
+        guard phase == .opening else { return overheard() }
         var i = 1
         while i + 3 <= payload.count {
             let size = Int(payload[i + 1]) | Int(payload[i + 2]) << 8
@@ -290,7 +431,7 @@ public final class BandSession {
         }
         phase = .open
         record(kind: "session", stage: "open", bytes: payload.count)
-        logIn(.first, [1])
+        logIn(isReady ? .reclaim : .first, [1])
     }
 
     private func deliver(_ payload: Bytes) {
@@ -298,16 +439,27 @@ public final class BandSession {
         let body = Bytes(payload[2...])
         guard let message = read(body, encrypted: payload[1] == 2), let type = message.int(1) else {
             // Sealed with a key we do not have: another app has logged in.
+            tally.unreadable += 1
             unreadable += 1
-            if unreadable == 3, login == nil { lose() }
+            if phase == .waiting { overheard() } else if unreadable == 3, login == nil, isReady { lose() }
             return
         }
         unreadable = 0
         let subtype = message.int(2) ?? 0
         if type == 1 {
-            if login != nil { authenticate(subtype, message) } else if subtype == 27 { lose() }
+            if let login, login.pauseUntil == nil { return authenticate(subtype, message) }
+            // Not our login. From the Band's question on, only the one who has asked can finish it.
+            if subtype == 26 {
+                guard let proof = Proof(message), !nonces.contains(where: { fitting(proof, $0) != nil }) else { return overheard() }
+                visited("App khác bắt đầu đăng nhập")
+            } else if subtype == 27 {
+                if owesUs { owesUs = false; return overheard() }
+                lose(isIn: isAccepted(message))
+            }
             return
         }
+        heardAt = now
+        question = nil
         switch (type, subtype) {
         case (2, 1):
             guard let battery = message.message(4)?.message(2)?.message(1) else { return }
@@ -316,7 +468,7 @@ public final class BandSession {
         // On and off the charger, unasked.
         case (2, 79):
             if let state = message.message(4)?.message(49)?.int(1) { event(.charging(state == 1)) }
-            if isReady { command(2, 1) }
+            if isReady { askForBattery() }
         case (2, 2):
             guard let device = message.message(4)?.message(3) else { return }
             if let model = device.text(4) { event(.model(model)) }
@@ -357,19 +509,24 @@ public final class BandSession {
     /// Makes the Band list the apps of this phone, which some models need before a watch app may open.
     /// Logs in twice on the same link: once as Android, once as iPhone.
     public func register() {
-        guard isReady, login == nil else { return }
+        guard isReady else { return }
+        guard !isHeld else { return event(.registered(false)) }
         logIn(.register, [0, 1])
     }
-    /// Takes the link back after `taken`.
+    /// Takes the link back after `taken`, as soon as the other app is through.
     public func reclaim() {
-        guard phase == .open, isTaken, login == nil else { return }
-        logIn(.reclaim, [1])
+        guard isTaken, phase == .waiting else { return }
+        wantsIn = true
+        if guest == nil { enter() }
     }
-    private func lose() {
-        guard isReady, !isTaken else { return }
-        isTaken = true
-        log("App khác đã đăng nhập trên kết nối này")
-        event(.taken)
+    private func lose(isIn: Bool = true) {
+        if isIn { log("App khác đã đăng nhập trên kết nối này") }
+        makeWay(isIn: isIn)
+    }
+    private func visited(_ how: String) {
+        tally.logins += 1
+        log(how)
+        makeWay(isIn: false)
     }
 
     private func logIn(_ reason: Login.Reason, _ kinds: [Int]) {
@@ -378,6 +535,7 @@ public final class BandSession {
     }
     private func sendNonce() {
         let nonce = newNonce()
+        nonces = (nonces + [nonce]).suffix(6)
         login?.nonce = nonce
         login?.keys = nil
         login?.since = now
@@ -406,22 +564,35 @@ public final class BandSession {
         }
     }
 
+    /// What the Band shows to prove that it knows the pairing key.
+    private struct Proof {
+        let nonce: Bytes, mac: Bytes
+        init?(_ message: ProtoReader) {
+            guard let p = message.message(3)?.message(31), let nonce = p.data(1), nonce.count == 16, let mac = p.data(2) else { return nil }
+            (self.nonce, self.mac) = (nonce, mac)
+        }
+    }
+    /// The pairing key with which this proof answers the question `nonce`.
+    private func fitting(_ proof: Proof, _ nonce: Bytes) -> (key: Bytes, keys: BandKeys)? {
+        (key.map { [$0] } ?? candidates).lazy.map { (key: $0, keys: BandKeys(pairingKey: $0, phoneNonce: nonce, bandNonce: proof.nonce)) }
+            .first { BandCrypto.hmac($0.keys.fromBand, proof.nonce + nonce) == proof.mac }
+    }
     private func authenticate(_ subtype: Int, _ message: ProtoReader) {
-        guard let l = login, l.pauseUntil == nil else { return }
+        guard let l = login else { return }
         switch subtype {
         case 26:
-            guard l.keys == nil, let proof = message.message(3)?.message(31), let bandNonce = proof.data(1), bandNonce.count == 16,
-                  let mac = proof.data(2) else { return }
-            let match = (key.map { [$0] } ?? candidates).lazy
-                .map { (key: $0, keys: BandKeys(pairingKey: $0, phoneNonce: l.nonce, bandNonce: bandNonce)) }
-                .first { BandCrypto.hmac($0.keys.fromBand, bandNonce + l.nonce) == mac }
-            guard let match else {
+            guard let proof = Proof(message) else { return }
+            guard let match = fitting(proof, l.nonce) else {
+                if nonces.contains(where: { fitting(proof, $0) != nil }) { return }
+                if key != nil || trustsKeys { return visited("App khác đang đăng nhập cùng lúc") }
                 // Either no key fits, or this answers another app that is logging in right now
                 // and ours is about to follow.
+                guard l.keys == nil else { return }
                 login?.wrongProof = true
                 login?.since = min(l.since, now.addingTimeInterval(0.7 - Self.loginLimit))
                 return
             }
+            guard l.keys == nil else { return }
             key = match.key
             let keys = match.keys
             login?.keys = keys
@@ -433,17 +604,18 @@ public final class BandSession {
             let sealed = BandCrypto.ccmSeal(key: keys.toBand, nonce: keys.toBandNonce + Bytes(repeating: 0, count: 8), phone)
             command(1, 27, urgent: true) {
                 $0.message(3) { $0.message(32) {
-                    $0.data(1, BandCrypto.hmac(keys.toBand, l.nonce + bandNonce))
+                    $0.data(1, BandCrypto.hmac(keys.toBand, l.nonce + proof.nonce))
                     $0.data(2, sealed)
                 } }
             }
         case 27:
-            guard let new = l.keys else { return }
-            guard (message.int(100) ?? 0) == 0 else {
+            guard let new = l.keys else { return lose(isIn: isAccepted(message)) }
+            guard isAccepted(message) else {
                 login?.wrongProof = true
                 return loginMissed()
             }
             keys = new
+            owesUs = false
             login?.kinds.removeFirst()
             if l.kinds.count > 1 {
                 login?.tries = Self.loginTries
@@ -464,6 +636,8 @@ public final class BandSession {
             case .register: event(.registered(true))
             case .reclaim:
                 event(.reclaimed)
+                // What has let us in may have been the answer to somebody else.
+                check()
                 // The Band could not read the question while the link was another app's.
                 if listing != nil {
                     listing = (now, 1)
@@ -473,20 +647,24 @@ public final class BandSession {
         default: break
         }
     }
+    private func isAccepted(_ message: ProtoReader) -> Bool { message.int(100) ?? 0 == 0 }
     private func release() {
         isTaken = false
         unreadable = 0
         let waiting = held
         held = []
-        for packet in waiting { carry(pipe.add(packet, now)) }
+        for packet in waiting {
+            // A warning for a turn that has been taken in the meantime.
+            if let end = packet.expiresAt, end <= now { carry(BandPipe.Result(dropped: [packet])) } else { carry(pipe.add(packet, now)) }
+        }
     }
 
     // MARK: Features
 
-    /// A normal notification. Works on every Band without installing anything.
-    public func notify(id: Int, title: String, body: String, appName: String, package: String, timestamp: String) {
+    /// A normal notification. Works on every Band without installing anything. `deadline` as for `message`.
+    public func notify(id: Int, title: String, body: String, appName: String, package: String, timestamp: String, deadline: TimeInterval? = nil) {
         guard isReady else { return }
-        command(7, 0, urgent: true) { $0.message(9) { $0.message(3) { $0.message(1) {
+        command(7, 0, urgent: true, deadline: deadline) { $0.message(9) { $0.message(3) { $0.message(1) {
             $0.text(1, package)
             $0.text(2, appName)
             $0.text(3, title)
@@ -505,7 +683,7 @@ public final class BandSession {
     /// Battery and storage.
     public func refreshStatus() {
         guard isReady else { return }
-        command(2, 1)
+        askForBattery()
         command(2, 62)
     }
     /// Deletes an app from the Band. `removed` tells how it went.
@@ -591,8 +769,11 @@ public final class BandSession {
         held.removeAll { $0.coalesceKey == coalesceKey }
         return pipe.takeBack(coalesceKey) || held.count < before
     }
-    /// Forgets messages that have not left yet and can wait, for example an outdated map.
-    public func dropWaiting() { pipe.dropWaiting { !$0.urgent && $0.channel == .command } }
+    /// Forgets the pieces of pictures that have not left yet: the map they are for is out of date.
+    public func dropPictures() {
+        held.removeAll { $0.kind == RideLink.picture }
+        pipe.dropWaiting { $0.kind == RideLink.picture }
+    }
     /// Tells the app on the Band whether its phone app is there.
     public func tellPresence(_ package: String, here: Bool) {
         guard let app = reference(package) else { return }

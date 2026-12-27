@@ -33,8 +33,10 @@ public struct RideResume: Codable, Equatable, Sendable {
     /// Save at least this often while riding.
     public static let interval = 30.0
     public let trip: Trip
+    /// Missing in rides from before 1.5.
+    public let options: RouteOptions?
     public let savedAt: Date
-    public init(trip: Trip, savedAt: Date) { self.trip = trip; self.savedAt = savedAt }
+    public init(trip: Trip, options: RouteOptions? = nil, savedAt: Date) { self.trip = trip; self.options = options; self.savedAt = savedAt }
 
     /// Later than 20 minutes the rider is most likely there, or doing something else.
     public func isFresh(_ now: Date) -> Bool { (0...1200).contains(now.timeIntervalSince(savedAt)) }

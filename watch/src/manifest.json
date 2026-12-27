@@ -10,7 +10,6 @@
     { "name": "system.app" },
     { "name": "system.file" },
     { "name": "system.interconnect" },
-    { "name": "system.sensor" },
     { "name": "system.vibrator" },
     { "name": "system.brightness" }
   ],

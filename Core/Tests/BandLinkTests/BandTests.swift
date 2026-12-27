@@ -36,6 +36,14 @@ final class FakeBand {
     /// Refuses to delete anything, or takes a while to do it.
     var keepsApps = false, removesAfter = 0
     var answersInstall = true
+    /// Somebody has asked for a login and not finished it: until one is through, everything is confirmed and nothing answered.
+    private(set) var isUndecided = false
+    /// Messages that were confirmed without anything else happening: their number was an old one, or a login was not finished.
+    private(set) var swallowed = 0
+    /// Stops answering, but still confirms, until the next login.
+    var isMute = false
+    /// Our words arrive sealed with a key that no longer counts, now that others log in too.
+    var mayMisread = false
 
     init(key: Bytes) { self.key = key }
 
@@ -56,11 +64,19 @@ final class FakeBand {
         for f in decoder.push(Bytes(data)) {
             switch f.kind {
             case .session:
+                expected = 0
+                sequence = 0
                 reply(Data(Frame(kind: .session, sequence: 0, payload: [2, 2, 2, 0, 0x00, 0x10, 3, 2, 0, 3, 0]).encoded))
             case .data:
                 if dropNext > 0 { dropNext -= 1; continue }
                 frames += 1
                 if lossy > 0, frames % lossy == 0 { continue }
+                // One that it has had before, or takes for such because another app has used the number.
+                if f.sequence != expected, expected &- f.sequence < 128 {
+                    swallowed += 1
+                    reply(Data(Frame(kind: .ack, sequence: f.sequence, payload: []).encoded))
+                    continue
+                }
                 guard f.sequence == expected else {
                     reply(Data(Frame(kind: .nack, sequence: expected, payload: []).encoded))
                     continue
@@ -93,10 +109,11 @@ final class FakeBand {
     func handle(_ p: Bytes) {
         if p[0] == 2 { bulk.append(Bytes(p[2...])); return }
         let body = Bytes(p[2...])
-        guard let m = ProtoReader(p[1] == 2 ? BandCrypto.ctr(key: keys!.toBand, iv: keys!.toBand, body) : body), let t = m.int(1) else {
-            return XCTFail("Band cannot read a message")
+        if p[1] == 2, isUndecided || isMute { swallowed += 1; return }
+        guard let m = ProtoReader(p[1] == 2 ? BandCrypto.ctr(key: keys!.toBand, iv: keys!.toBand, body) : body), let t = m.int(1), let s = m.int(2) else {
+            if !mayMisread { XCTFail("Band cannot read a message") }
+            return
         }
-        let s = m.int(2)!
         commands.append((t, s, m))
         switch (t, s) {
         case (1, 26):
@@ -105,6 +122,7 @@ final class FakeBand {
             nonce = nonce.map { $0 &+ 1 }
             let new = BandKeys(pairingKey: key, phoneNonce: phoneNonce, bandNonce: nonce)
             offered = new
+            isUndecided = true
             send(1, 26, plain: true) { $0.message(3) { $0.message(31) {
                 $0.data(1, self.nonce)
                 $0.data(2, BandCrypto.hmac(new.fromBand, self.nonce + self.phoneNonce))
@@ -112,13 +130,16 @@ final class FakeBand {
         case (1, 27):
             guard let new = offered else { return XCTFail("confirmed before the nonce") }
             let proof = m.message(3)!.message(32)!
-            XCTAssertEqual(proof.data(1)!, BandCrypto.hmac(new.toBand, phoneNonce + nonce))
+            // Meanwhile somebody else has asked: this answers a question that no longer counts.
+            guard proof.data(1)! == BandCrypto.hmac(new.toBand, phoneNonce + nonce) else { swallowed += 1; return }
             let phone = proof.data(2)!
             let plain = BandCrypto.ctr(key: new.toBand, iv: [2] + new.toBandNonce + Bytes(repeating: 0, count: 10) + [1], Bytes(phone.dropLast(4)))
             // 0 or 1, "iPhone", every capability.
             XCTAssertEqual(Bytes(plain.dropFirst(2)), hex("1a 06 69 50 68 6f 6e 65 20 ff ff ff ff 0f"))
             XCTAssertEqual(plain[0], 8)
             kinds.append(Int(plain[1]))
+            isUndecided = false
+            isMute = false
             send(1, 27, plain: true) { $0.message(3) { $0.message(33) { $0.int(1, 1) } } }
             keys = new
         case (2, 1): send(2, 1) { $0.message(4) { $0.message(2) { $0.message(1) { $0.int(1, 83); $0.int(2, 2) } } } }
@@ -145,21 +166,90 @@ final class FakeBand {
     func count(_ type: Int, _ sub: Int) -> Int { commands.filter { $0.0 == type && $0.1 == sub }.count }
 }
 
+/// Another app on the same link, such as Mi Fitness. It opens the session and logs in step by step; like ours, it hears every answer of the Band.
+final class OtherApp {
+    private let key: Bytes, write: (Data) -> Void
+    private var decoder = FrameDecoder(), sequence: UInt8 = 0, nonce = Bytes(repeating: 1, count: 16), keys: BandKeys?
+    private var isOpening = false, last: Bytes = []
+    private(set) var isIn = false, logins = 0
+    /// It gets as far as its question, and its next message is lost.
+    var stopsHalfway = false
+
+    init(key: Bytes, write: @escaping (Data) -> Void) { (self.key, self.write) = (key, write) }
+
+    func open() {
+        (isIn, isOpening) = (false, true)
+        write(Data(Frame(kind: .session, sequence: 0, payload: [1, 1, 3, 0, 1, 0, 0]).encoded))
+    }
+    func logIn() {
+        (isIn, keys) = (false, nil)
+        nonce = nonce.map { $0 &+ 1 }
+        command(1, 26) { [nonce] in $0.message(3) { $0.message(30) { $0.data(1, nonce) } } }
+    }
+    /// Asks for the battery.
+    func talk() { command(2, 1) }
+    private func command(_ type: Int, _ sub: Int, _ body: ((inout Proto) -> Void)? = nil) {
+        let m = Proto.build { $0.int(1, type); $0.int(2, sub); body?(&$0) }
+        last = [1, type == 1 ? 1 : 2] + (type == 1 ? m : keys!.seal(m))
+        sendLast()
+    }
+    private func sendLast() {
+        let number = sequence
+        sequence &+= 1
+        write(Data(Frame(kind: .data, sequence: number, payload: last).encoded))
+    }
+    func hear(_ data: Data) {
+        for f in decoder.push(Bytes(data)) {
+            switch f.kind {
+            case .session:
+                sequence = 0
+                if isOpening { isOpening = false; logIn() }
+            case .ack: if f.sequence &+ 1 &- sequence < 128 { sequence = f.sequence &+ 1 }
+            case .nack: if f.sequence != sequence { sequence = f.sequence; sendLast() }
+            case .data:
+                guard f.payload[1] == 1, let m = ProtoReader(Bytes(f.payload[2...])), m.int(1) == 1 else { continue }
+                if m.int(2) == 27 { if keys != nil, !isIn { (isIn, logins) = (true, logins + 1) } }
+                guard m.int(2) == 26, let proof = m.message(3)?.message(31), let band = proof.data(1) else { continue }
+                let new = BandKeys(pairingKey: key, phoneNonce: nonce, bandNonce: band)
+                guard BandCrypto.hmac(new.fromBand, band + nonce) == proof.data(2), !stopsHalfway else { continue }
+                keys = new
+                let phone = Proto.build { $0.int(1, 1); $0.text(3, "iPhone"); $0.int(4, 0xffff_ffff) }
+                command(1, 27) { [nonce] in $0.message(3) { $0.message(32) {
+                    $0.data(1, BandCrypto.hmac(new.toBand, nonce + band))
+                    $0.data(2, BandCrypto.ccmSeal(key: new.toBand, nonce: new.toBandNonce + Bytes(repeating: 0, count: 8), phone))
+                } } }
+            }
+        }
+    }
+}
+
 /// A phone and a Band with a clock the test moves.
 final class Pair {
     let band: FakeBand
+    /// Shares the link from the start, and says nothing until it is told to.
+    private(set) var other: OtherApp!
     private(set) var events: [BandEvent] = []
     private(set) var session: BandSession!
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     private var toBand: [Data] = [], toPhone: [Data] = []
     private var busy = false
+    /// Messages of ours, not counting confirmations.
+    private(set) var sent = 0
+    private(set) var log: [String] = []
+    /// What our page on the Band has been told.
+    var said: [String] { band.commands.filter { $0.0 == 20 && $0.1 == 8 }.compactMap { $0.2.message(22)?.message(9)?.text(2) } }
 
     init(_ keys: [Bytes], band key: Bytes) {
         band = FakeBand(key: key)
         // Queue both directions: real radios never call back inside a write.
         band.reply = { [unowned self] in toPhone.append($0); run() }
-        session = BandSession(keys: keys, clock: { [unowned self] in now }, write: { [unowned self] in toBand.append($0); run() },
-                              event: { [unowned self] in events.append($0) })
+        other = OtherApp(key: key) { [unowned self] in toBand.append($0); run() }
+        session = BandSession(keys: keys, clock: { [unowned self] in now }, write: { [unowned self] in
+            var decoder = FrameDecoder()
+            sent += decoder.push(Bytes($0)).filter { $0.kind != .ack }.count
+            toBand.append($0)
+            run()
+        }, event: { [unowned self] in events.append($0) }, log: { [unowned self] in log.append($0) })
     }
     private func run() {
         guard !busy else { return }
@@ -170,6 +260,7 @@ final class Pair {
                 let d = toPhone.removeFirst()
                 session.receive(d.prefix(5))
                 session.receive(Data(d.dropFirst(5)))
+                other.hear(d)
             }
         }
         busy = false
@@ -453,8 +544,12 @@ final class BandTests: XCTestCase {
         p.session.message("x.y", Bytes("wait".utf8))
         XCTAssertEqual(p.band.count(20, 8), 0)
         p.session.reclaim()
+        // A login right behind another one goes unanswered: first the other app has to be quiet.
+        p.pass(1.25)
+        XCTAssertFalse(p.events.contains(.reclaimed))
+        p.pass(0.5)
         XCTAssertTrue(p.events.contains(.reclaimed))
-        XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "wait")
+        XCTAssertEqual(p.said, ["wait"])
         XCTAssertFalse(p.session.isHeld)
     }
     func testUnreadableMessagesMeanAnotherLogin() {
@@ -466,13 +561,15 @@ final class BandTests: XCTestCase {
         p.band.page("{\"t\":\"PONG\"}")
         XCTAssertEqual(p.events.last, .taken)
         p.session.reclaim()
-        XCTAssertEqual(p.events.last, .reclaimed)
+        p.pass(1.75)
+        XCTAssertTrue(p.events.contains(.reclaimed))
     }
     func testAnotherAppReopensTheSession() {
         let p = ready()
         p.band.otherAppReopensSession()
         XCTAssertEqual(p.events.last, .taken)
         p.session.reclaim()
+        p.pass(1.75)
         XCTAssertTrue(p.events.contains(.reclaimed))
         p.session.message("x.y", Bytes("back".utf8))
         XCTAssertEqual(p.band.commands.last?.2.message(22)?.message(9)?.text(2), "back")

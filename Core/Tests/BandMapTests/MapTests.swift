@@ -586,6 +586,149 @@ final class MapTests: XCTestCase {
         // Those of the next stretch wait until the ride gets there.
         XCTAssertEqual(names.count, min(Set((plan.now + plan.soon).filter { $0.frame == plan.frame }.map(\.place)).count, MapFeed.slots))
     }
+
+    // MARK: Another route on the way
+
+    /// The rider has gone straight on where the sample route turns, 806 m from its start, and gets a new route there.
+    private func turnedOff() throws -> (old: MapRoute, new: MapRoute, tiles: [VectorTile.Place: VectorTile]) {
+        let (tile, place, route) = try sample()
+        let other = try Route.parse(Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "Fixtures/turned-off", withExtension: "json"))))[0]
+        let old = MapRoute(route)
+        return (old, MapRoute(other, after: old), [place: tile])
+    }
+    private func names(_ set: [String: WireValue]?) -> [String] {
+        guard case .list(let cells)? = set?["cells"] else { return [] }
+        return cells.compactMap { if case .list(let c) = $0, case .text(let id) = c[0] { return id } else { return nil } }
+    }
+    func testASketchIsSmallAndShowsTheRoute() throws {
+        let (_, new, tiles) = try turnedOff()
+        var planner = MapPlanner()
+        let painter = MapPainter()
+        for cell in planner.plan(rider(new, at: 60), route: new).now where !new.lines(in: cell).isEmpty {
+            let whole = try XCTUnwrap(painter.paint(cell, tiles: tiles, route: new)), sketch = try XCTUnwrap(painter.paint(cell, tiles: tiles, route: new, isSketch: true))
+            XCTAssertLessThan(sketch.count * 5, whole.count * 2)
+            XCTAssertLessThanOrEqual(Parcel.wide(sketch).count, 2)
+            // As much of the route on it, for its size.
+            let blue = UInt8(try XCTUnwrap(Palette(.dark, route: BandLook().route.hex, arrow: BandLook().arrow.hex).colors.firstIndex(of: SIMD3(Float(BandLook().route.hex >> 16 & 255), Float(BandLook().route.hex >> 8 & 255), Float(BandLook().route.hex & 255)))))
+            func share(_ side: Int) -> Double { Double(painter.pixels(cell, tiles: tiles, route: new, side: side).filter { $0 == blue }.count) / Double(side * side) }
+            XCTAssertEqual(share(MapPainter.coarse), share(256), accuracy: 0.02)
+        }
+        XCTAssertTrue(painter.sketches)
+        var look = BandLook()
+        look.sharpness = .medium
+        XCTAssertFalse(MapPainter(look).sketches)
+    }
+    /// The first letters of a name tell whether a square shows anything of the route: such squares go first after a change of route.
+    func testNameTellsWhereTheRouteIs() throws {
+        let (old, new, _) = try turnedOff(), painter = MapPainter()
+        var squares = 0, led = 0, empty = 0
+        for route in [old, new] {
+            var planner = MapPlanner(), seen: Set<MapCell> = []
+            for meters in stride(from: 20, to: route.route.length, by: 120) {
+                let plan = planner.plan(rider(route, at: meters), route: route)
+                for cell in plan.now + plan.soon where seen.insert(cell).inserted {
+                    let leads = painter.name(cell, tiles: [:], route: route).prefix(MapFeed.way) != "0000"
+                    let shows = painter.pixels(cell, tiles: [:], route: route, side: 128) != painter.pixels(cell, tiles: [:], route: nil, side: 128)
+                    if shows { XCTAssertTrue(leads, "\(cell)") }
+                    (squares, led, empty) = (squares + 1, led + (leads ? 1 : 0), empty + (leads && !shows ? 1 : 0))
+                }
+            }
+        }
+        XCTAssertGreaterThan(squares, 60)
+        XCTAssertGreaterThan(led, 20)
+        // A few pixels are left for the edges of what is drawn.
+        XCTAssertLessThanOrEqual(empty * 20, led, "\(empty) of \(led) squares with nothing on them")
+    }
+    func testSketchesComeFirst() throws {
+        let (_, new, tiles) = try turnedOff()
+        var planner = MapPlanner(), feed = MapFeed()
+        feed.sketches = true
+        let painter = MapPainter(), plan = planner.plan(rider(new, at: 60), route: new)
+        feed.update(plan) { painter.name($0, tiles: tiles, route: new) }
+        var order: [String] = []
+        while let (_, name) = feed.missing() { feed.drawn(name, [1, 2, 3]); order.append(name) }
+        let near = plan.now.count + plan.near, sketches = order.prefix(near)
+        XCTAssertTrue(sketches.allSatisfy(MapFeed.isSketch))
+        XCTAssertFalse(order.dropFirst(near).contains(where: MapFeed.isSketch))
+        XCTAssertEqual(order.count, near + Set((plan.now + plan.soon).map { painter.name($0, tiles: tiles, route: new) }).count)
+        // Those with the route on them lead.
+        let led = sketches.prefix(plan.now.count).map { !$0.hasPrefix("0000") }
+        XCTAssertTrue(led[0])
+        XCTAssertEqual(led, led.filter { $0 } + led.filter { !$0 })
+        // They go out in the same order.
+        var sent: [String] = []
+        while let piece = feed.next(t0), case .text(let name)? = piece["id"] { sent.append(name); feed.receipt(sent) }
+        XCTAssertEqual(sent.prefix(near + 1).map { $0 }, Array(order.prefix(near + 1)))
+        // The first map there is shows the way, whatever is still missing around it.
+        var early = MapFeed()
+        early.sketches = true
+        early.update(plan) { painter.name($0, tiles: tiles, route: new) }
+        let way = led.filter { $0 }.count
+        XCTAssertLessThan(way, plan.now.count)
+        early.receipt(Array(order.prefix(way - 1)))
+        XCTAssertNil(early.show(rider(new, at: 60), route: new, now: t0))
+        early.receipt(Array(order.prefix(way)))
+        XCTAssertEqual(Set(names(early.show(rider(new, at: 60), route: new, now: t0))), Set(order.prefix(way)))
+        // The whole picture takes the place of the sketch.
+        early.receipt(Array(order.prefix(way)) + [order[near]])
+        let next = names(early.show(rider(new, at: 60), route: new, now: t0))
+        XCTAssertEqual(next.count, way)
+        XCTAssertEqual(next.filter { !MapFeed.isSketch($0) }, [order[near]])
+        XCTAssertNil(early.missing().map(\.name).flatMap { $0 == MapFeed.sketch(order[near]) ? $0 : nil })
+    }
+    /// A picture with the old route may stay until there is a better one, but it does not come onto the glass any more.
+    func testAnOldRouteIsNotHungUpAgain() throws {
+        let route = try route()
+        var planner = MapPlanner(), feed = MapFeed()
+        feed.sketches = true
+        let rider = rider(route, at: 500), plan = planner.plan(rider, route: route)
+        func id(_ way: String) -> (MapCell) -> String { { "\(way)\($0.column)/\($0.row)/\($0.frame.up)" } }
+        let all = plan.now + plan.soon.filter { $0.frame == plan.frame }
+        feed.update(plan, name: id("aaaa"))
+        // Only what is on the glass hangs there; the pictures ahead have come since.
+        feed.receipt(plan.now.map(id("aaaa")))
+        XCTAssertEqual(Set(names(feed.show(rider, route: route, now: t0))), Set(plan.now.map(id("aaaa"))))
+        feed.receipt(all.map(id("aaaa")))
+        feed.update(plan, name: id("bbbb"))
+        XCTAssertNil(feed.show(rider, route: route, now: t0 + 1), "nothing better yet")
+        let first = try XCTUnwrap(feed.missing()).name
+        XCTAssertTrue(MapFeed.isSketch(first) && first.hasPrefix("bbbb"))
+        feed.receipt(all.map(id("aaaa")) + [first])
+        let mixed = names(feed.show(rider, route: route, now: t0 + 2))
+        XCTAssertEqual(mixed.filter { $0.hasPrefix("bbbb") }, [first])
+        XCTAssertEqual(mixed.count, plan.now.count)
+        // Other street names are no reason for a sketch.
+        feed.receipt((plan.now + plan.soon).map(id("bbbb")))
+        XCTAssertNotNil(feed.show(rider, route: route, now: t0 + 3))
+        feed.update(plan) { "bbbb" + "x\($0.column)/\($0.row)/\($0.frame.up)" }
+        XCTAssertNil(feed.show(rider, route: route, now: t0 + 4))
+        XCTAssertEqual(feed.missing().map { MapFeed.isSketch($0.name) }, false)
+    }
+    func testTheSameRoadKeepsItsPictures() throws {
+        let (_, _, route) = try sample()
+        let old = MapRoute(route), painter = MapPainter()
+        // The rest of the way as if the server had just found it.
+        let rest = route.part(1000...route.length), minutes: [String: Any] = ["time": 200, "length": 1.2]
+        let steps: [[String: Any]] = [["type": 1, "begin_shape_index": 0, "time": 200, "length": 1.2], ["type": 4, "begin_shape_index": rest.count - 1, "time": 0, "length": 0]]
+        let answer: [String: Any] = ["trip": ["summary": minutes, "legs": [["shape": Geo.encodePolyline6(rest), "summary": minutes, "maneuvers": steps] as [String: Any]]] as [String: Any]]
+        let tail = try Route.parse(JSONSerialization.data(withJSONObject: answer))[0]
+        for from in [60.0, 300] {
+            let next = MapRoute(route.branch(from: from, at: 1000, to: tail), after: old)
+            var a = MapPlanner(), b = MapPlanner(), same = 0, all = 0
+            for meters in stride(from: from + 150, to: 900, by: 60) {
+                let was = a.plan(rider(old, at: meters), route: old), new = b.plan(rider(next, at: meters - from), route: next)
+                XCTAssertEqual(was.frame, new.frame, "\(meters)")
+                let known = Set((was.now + was.soon).map { painter.name($0, tiles: [:], route: old) })
+                same += new.now.filter { known.contains(painter.name($0, tiles: [:], route: next)) }.count
+                all += new.now.count
+            }
+            // Not the square where the new one begins: behind it there is no line any more.
+            XCTAssertGreaterThan(Double(same), Double(all) * 0.8, "\(same) of \(all)")
+        }
+        // Another road does not take over anything.
+        let (_, new, _) = try turnedOff()
+        XCTAssertFalse(new.legs.contains { leg in old.legs.contains { $0.middle == leg.middle } && leg.straight == nil })
+    }
     func testOnePictureForEachPlace() throws {
         let route = try route()
         var planner = MapPlanner(), feed = MapFeed()
@@ -791,7 +934,11 @@ final class MapTests: XCTestCase {
         let name = painter.name(cell, tiles: all, route: route)
         XCTAssertEqual(name, painter.name(cell, tiles: all, route: route))
         XCTAssertNotEqual(name, painter.name(cell, tiles: [:], route: route))
-        XCTAssertLessThanOrEqual(name.count, 13)
+        XCTAssertLessThanOrEqual(name.count, 17)
+        // How it begins depends on the route alone.
+        XCTAssertEqual(name.prefix(MapFeed.way), painter.name(cell, tiles: [:], route: route).prefix(MapFeed.way))
+        XCTAssertEqual(painter.name(cell, tiles: all, route: nil).prefix(MapFeed.way), "0000")
+        XCTAssertNotEqual(name.prefix(MapFeed.way), "0000")
         XCTAssertNotNil(painter.paint(cell, tiles: [:], route: route))
         // Another colour or size is another picture.
         var look = BandLook()

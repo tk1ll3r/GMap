@@ -27,7 +27,6 @@ struct SettingsView: View {
                 }
                 Section {
                     line("bell", "Thông báo", settings.phoneNotices ? "Bật" : "Tắt") { NoticePage() }
-                    line("waveform.path.ecg", "Lắc vòng để mở", settings.shakeToOpen ? "Bật" : "Tắt") { ShakePage() }
                     line("location", "Quyền truy cập", access, calls: model.locationDenied) { AccessPage() }
                 }
                 Section {
@@ -67,18 +66,21 @@ private struct RoutePage: View {
                     .pickerStyle(.inline).labelsHidden()
             }
             Section {
+                Picker("Kiểu đường", selection: $settings.roadStyle) { ForEach(RoadStyle.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            } header: { Text("Kiểu đường") } footer: { Text("Kiểu này đứng đầu danh sách tuyến. Tuyến của hai kiểu kia nằm phía sau.") }
+            Section {
                 if settings.vehicle == .car {
                     Toggle("Tránh trạm thu phí", isOn: $settings.avoidTolls)
                     Toggle("Tránh cao tốc", isOn: $settings.avoidHighways)
                 }
                 Toggle("Tránh phà", isOn: $settings.avoidFerries)
-                Toggle("Ít đường lớn", isOn: $settings.calmRoads)
-            } footer: { Text(settings.vehicle == .car ? "Áp dụng từ lần tìm đường sau." : Self.bike) }
+            } footer: { Text((settings.vehicle == .car ? "" : Self.bike) + Self.ferry) }
         }
         .navigationTitle("Tuyến đường").navigationBarTitleDisplayMode(.inline)
     }
-    private static let bike = "Áp dụng từ lần tìm đường sau. Xe máy không trả phí cầu đường và không được đưa vào cao tốc, trừ đoạn có làn riêng. "
-        + "Đường qua phà chỉ đứng đầu khi đường bộ xa hơn nhiều."
+    private static let bike = "Xe máy không trả phí cầu đường và không được đưa vào cao tốc, trừ đoạn có làn riêng. "
+    private static let ferry = "Khi bật Tránh phà, tuyến qua phà chỉ hiện ở cuối danh sách, lúc nó nhanh hơn đường bộ. Nơi không có đường bộ thì vẫn phải qua phà."
 }
 
 private struct VoicePage: View {
@@ -159,42 +161,6 @@ private struct NoticePage: View {
             } footer: { Text("Dùng khi không nối trực tiếp được với vòng: Mi Fitness chuyển thông báo này sang vòng. Cần bật GNavi trong mục thông báo của Mi Fitness.") }
         }
         .navigationTitle("Thông báo").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct ShakePage: View {
-    @EnvironmentObject var settings: Settings
-    @State private var refused = false
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Lắc vòng để mở GNavi", isOn: Binding(get: { settings.shakeToOpen }, set: change))
-                if refused {
-                    Button("Cho phép thông báo trong Cài đặt") { PhoneSettings.open() }
-                }
-            } footer: {
-                Text("Lắc hai lần trong khoảng một giây. Vòng cần đang mở app GNavi và giữ kết nối với iPhone. Khi GNavi chạy nền, iPhone hiện thông báo để bạn chạm mở app.")
-            }
-            Section {
-                Label("Cần firmware có API cảm biến gia tốc của Vela", systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("Lắc vòng để mở")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func change(_ on: Bool) {
-        guard on else { settings.shakeToOpen = false; return }
-        Task {
-            if await PhoneNotices.allow() {
-                settings.shakeToOpen = true
-                refused = false
-            } else {
-                refused = true
-            }
-        }
     }
 }
 

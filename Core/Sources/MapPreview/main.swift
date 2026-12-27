@@ -87,6 +87,8 @@ var straight = 0, under = 0
 var naming = 0.0
 let start = Date(timeIntervalSince1970: 1_800_000_000)
 feed.tilt = window.tilt
+/// `SKETCHES=0`: no coarse pictures first, for comparison.
+feed.sketches = painter.sketches && ProcessInfo.processInfo.environment["SKETCHES"] != "0"
 /// `DRAW=600`: a Band that needs so many milliseconds to draw the map.
 feed.draw = Int(ProcessInfo.processInfo.environment["DRAW"] ?? "") ?? 0
 /// `TO="391/31 Trần Hưng Đạo" HOUSES=App/Resources/numbers.bin`: the ride ends at that house, with the numbers beside the road before.
@@ -143,7 +145,7 @@ while meters <= to {
     while budget > 0 {
         while let (cell, name) = feed.missing() {
             let began = DispatchTime.now().uptimeNanoseconds
-            guard let png = painter.paint(cell, tiles: tiles, route: mapRoute) else { print("cannot pack", cell); exit(1) }
+            guard let png = painter.paint(cell, tiles: tiles, route: mapRoute, isSketch: MapFeed.isSketch(name)) else { print("cannot pack", cell); exit(1) }
             painting += Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
             painted += 1
             bytes += png.count
@@ -173,7 +175,7 @@ while meters <= to {
     if !feed.isShowing { late += 1 }
     if feed.isStraight { straight += 1 }
     under += plan.now.count
-    if feed.isShowing, plan.now.contains(where: { !hung.contains(painter.name($0, tiles: tiles, route: mapRoute)) }) { behind += 1 }
+    if feed.isShowing, plan.now.map({ painter.name($0, tiles: tiles, route: mapRoute) }).contains(where: { !hung.contains($0) && !hung.contains(MapFeed.sketch($0)) }) { behind += 1 }
     var face = BandFace()
     face.progress = p
     face.kph = Int(speed * 3.6)

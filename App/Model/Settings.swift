@@ -13,11 +13,9 @@ final class Settings: ObservableObject {
     @Published var avoidTolls: Bool { didSet { store.set(avoidTolls, forKey: "avoidTolls") } }
     @Published var avoidHighways: Bool { didSet { store.set(avoidHighways, forKey: "avoidHighways") } }
     @Published var avoidFerries: Bool { didSet { store.set(avoidFerries, forKey: "avoidFerries") } }
-    @Published var calmRoads: Bool { didSet { store.set(calmRoads, forKey: "calmRoads") } }
+    @Published var roadStyle: RoadStyle { didSet { store.set(roadStyle.rawValue, forKey: "roadStyle") } }
     /// Turn notices as iPhone notifications, for Mi Fitness to mirror when the direct link is not used.
     @Published var phoneNotices: Bool { didSet { store.set(phoneNotices, forKey: "phoneNotices") } }
-    /// A deliberate shake from the Band asks GNavi to come to the front.
-    @Published var shakeToOpen: Bool { didSet { store.set(shakeToOpen, forKey: "shakeToOpen") } }
     enum Appearance: String, CaseIterable { case system, light, dark }
     @Published var appearance: Appearance { didSet { store.set(appearance.rawValue, forKey: "appearance") } }
     /// nil: light or dark like the rest of the app.
@@ -37,7 +35,8 @@ final class Settings: ObservableObject {
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "buildings": true, "tiltedRide": true, "glides": true, "hudVoice": true])
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "avoidFerries": true, "buildings": true, "tiltedRide": true, "glides": true,
+                                  "hudVoice": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
         speedWarning = store.bool(forKey: "speedWarning")
@@ -45,9 +44,9 @@ final class Settings: ObservableObject {
         avoidTolls = store.bool(forKey: "avoidTolls")
         avoidHighways = store.bool(forKey: "avoidHighways")
         avoidFerries = store.bool(forKey: "avoidFerries")
-        calmRoads = store.bool(forKey: "calmRoads")
+        // Until 1.4 there was only a switch for fewer big roads.
+        roadStyle = store.string(forKey: "roadStyle").flatMap(RoadStyle.init) ?? (store.bool(forKey: "calmRoads") ? .small : .balanced)
         phoneNotices = store.bool(forKey: "phoneNotices")
-        shakeToOpen = store.bool(forKey: "shakeToOpen")
         appearance = store.string(forKey: "appearance").flatMap(Appearance.init) ?? .dark
         mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
         buildings = store.bool(forKey: "buildings")
@@ -62,11 +61,9 @@ final class Settings: ObservableObject {
     }
 
     var routeOptions: RouteOptions {
-        var o = RouteOptions()
+        var o = RouteOptions(style: roadStyle, ferries: avoidFerries ? .never : .rarely)
         o.avoidTolls = avoidTolls
         o.avoidHighways = avoidHighways
-        o.avoidFerries = avoidFerries
-        o.calm = calmRoads
         return o
     }
 }
@@ -141,9 +138,9 @@ enum ResumeStore {
     }
     static func clear() { UserDefaults.standard.removeObject(forKey: key) }
     /// nil when there is none or it is too old.
-    static func load(_ now: Date = Date()) -> Trip? {
+    static func load(_ now: Date = Date()) -> RideResume? {
         guard let data = UserDefaults.standard.data(forKey: key), let ride = try? JSONDecoder().decode(RideResume.self, from: data),
               ride.isFresh(now) else { return nil }
-        return ride.trip
+        return ride
     }
 }
