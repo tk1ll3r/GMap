@@ -46,6 +46,8 @@ public enum BandEvent: Equatable, Sendable {
     case firmware(String)
     /// Bytes.
     case storage(used: Int, total: Int)
+    /// Do-not-disturb on the Band, as `BandQuiet` reads it: asked for, or changed by the rider or by us.
+    case quiet(Bytes), quietChanged(Bytes)
     case apps([BandApp])
     /// The app on the Band asks for its phone app; it has been told we are here.
     case appOpened(String)
@@ -475,6 +477,8 @@ public final class BandSession {
             if let firmware = device.text(2) { event(.firmware(firmware)) }
         case (2, 62):
             if let s = message.message(4)?.message(44), let used = s.int(1), let total = s.int(2), total > 0, used <= total { event(.storage(used: used, total: total)) }
+        case (2, 22): if let setting = message.message(4)?.data(11) { event(.quiet(setting)) }
+        case (2, 23): if let setting = message.message(4)?.data(11) { event(.quietChanged(setting)) }
         case (20, 0): listApps(message)
         case (20, 1): installAnswer(message.message(22)?.message(3)?.int(1) ?? 0)
         case (20, 2):
@@ -677,6 +681,15 @@ public final class BandSession {
     public func dismiss(id: Int, package: String) {
         guard isReady else { return }
         command(7, 1, urgent: true) { $0.message(9) { $0.message(4) { $0.message(1) { $0.int(1, id); $0.text(2, package) } } } }
+    }
+
+    /// Do-not-disturb on the Band.
+    public func perform(_ step: BandQuiet.Step) {
+        guard isReady else { return }
+        switch step {
+        case .ask: command(2, 22, urgent: true)
+        case .set(let setting): command(2, 23, urgent: true) { $0.message(4) { $0.data(11, setting) } }
+        }
     }
 
     public func refreshApps() { if isReady { command(20, 0) } }

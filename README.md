@@ -22,6 +22,7 @@ App chỉ đường cho iPhone, hiện chỗ rẽ, bản đồ và biển báo t
 - Vòng hiện mũi tên, bản đồ trượt theo xe và rung trước chỗ rẽ.
 - HUD không cần nơi đến: tốc độ, biển giới hạn, camera và biển cấm phía trước.
 - Lắc cổ tay để bật HUD khi iPhone còn trong túi.
+- Ẩn tin nhắn và cuộc gọi trên vòng khi đang xem bản đồ.
 - Chạy được khi mất mạng nếu đã tải bản đồ và dữ liệu đường.
 - Nhận địa điểm chia sẻ từ Google Maps.
 
@@ -64,7 +65,7 @@ scripts/watch.sh    # test và đóng gói app trên vòng, cần Docker
 ## Tài liệu
 
 - [Cài lên iPhone](docs/install.md)
-- [HUD và lắc vòng](docs/hud.md)
+- [HUD, lắc vòng và ẩn thông báo](docs/hud.md)
 - [Dựng, test và thử trên vòng ảo](docs/development.md)
 - [Dữ liệu và máy chủ](docs/data.md)
 - [Cách chọn tuyến](docs/routes.md)

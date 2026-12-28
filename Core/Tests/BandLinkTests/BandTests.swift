@@ -36,6 +36,9 @@ final class FakeBand {
     /// Refuses to delete anything, or takes a while to do it.
     var keepsApps = false, removesAfter = 0
     var answersInstall = true
+    /// Do-not-disturb: off, with a timetable. nil: a Band that does not know it.
+    var quiet: Bytes? = hex("08 02 12 04 08 16 10 00 1a 04 08 07 10 00")
+    var keepsQuiet = false
     /// Somebody has asked for a login and not finished it: until one is through, everything is confirmed and nothing answered.
     private(set) var isUndecided = false
     /// Messages that were confirmed without anything else happening: their number was an old one, or a login was not finished.
@@ -145,6 +148,8 @@ final class FakeBand {
         case (2, 1): send(2, 1) { $0.message(4) { $0.message(2) { $0.message(1) { $0.int(1, 83); $0.int(2, 2) } } } }
         case (2, 2): send(2, 2) { $0.message(4) { $0.message(3) { $0.text(1, "serial"); $0.text(2, "3.2.8"); $0.text(4, "Xiaomi Smart Band 10") } } }
         case (2, 62): send(2, 62) { $0.message(4) { $0.message(44) { $0.int(1, 20_971_520); $0.int(2, 133_169_152) } } }
+        case (2, 22): if let quiet { send(2, 22) { $0.message(4) { $0.data(11, quiet) } } }
+        case (2, 23): if quiet != nil, !keepsQuiet { quiet = m.message(4)!.data(11)! }
         case (20, 0):
             if ignoreLists > 0 { ignoreLists -= 1; return }
             if removesAfter > 0 { removesAfter -= 1; if removesAfter == 0 { apps.removeAll { $0.0 != "x.y" } } }

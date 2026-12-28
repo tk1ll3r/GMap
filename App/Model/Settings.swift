@@ -34,6 +34,8 @@ final class Settings: ObservableObject {
     @Published var hudVoice: Bool { didSet { store.set(hudVoice, forKey: "hudVoice") } }
     /// Two shakes of the Band, while GNavi is open on it, switch the HUD on.
     @Published var hudShake: Bool { didSet { store.set(hudShake, forKey: "hudShake") } }
+    /// While GNavi is on the glass of the Band, notifications of other apps stay off it.
+    @Published var bandQuiet: Bool { didSet { store.set(bandQuiet, forKey: "bandQuiet") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
@@ -60,6 +62,7 @@ final class Settings: ObservableObject {
         hud = store.bool(forKey: "hud")
         hudVoice = store.bool(forKey: "hudVoice")
         hudShake = store.bool(forKey: "hudShake")
+        bandQuiet = store.bool(forKey: "bandQuiet")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
 

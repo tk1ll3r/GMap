@@ -1,4 +1,4 @@
-# HUD và lắc vòng
+# HUD, lắc vòng và ẩn thông báo
 
 ## HUD
 
@@ -18,3 +18,14 @@ Bật công tắc trong thẻ HUD, mở GNavi trên vòng rồi lắc cổ tay h
 - Đang dẫn đường thì lắc không có tác dụng.
 
 Lắc mà HUD không bật: mở nhật ký trong Cài đặt và tìm dòng “Tay lắc mạnh nhất … g”. Không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.
+
+## Ẩn thông báo khi xem bản đồ
+
+Công tắc nằm trong tab Đồng hồ, mặc định tắt. Khi bật, GNavi chuyển vòng sang Không làm phiền trong lúc app đang hiện trên vòng, cả khi dẫn đường lẫn khi bật HUD, rồi trả về cài đặt cũ khi bạn rời app hoặc kết thúc chuyến.
+
+- Theo [Xiaomi](https://www.mi.com/uk/support/faq/details/KA-230091/) (tài liệu của Smart Band 9), vòng ở chế độ này vẫn nhận tin nhắn và cuộc gọi nhưng không rung và không sáng màn hình. Báo thức, đếm ngược và cảnh báo sức khoẻ vẫn chạy.
+- iPhone vẫn đổ chuông và hiện thông báo như thường.
+- Vòng đang Không làm phiền sẵn thì GNavi để nguyên. Tự tắt trên vòng giữa chuyến thì GNavi không bật lại.
+- Mất kết nối hoặc iPhone hết pin giữa chuyến thì vòng còn ở Không làm phiền. GNavi trả lại khi được mở lần sau, hoặc bạn tự tắt trên vòng.
+
+Lệnh gửi cho vòng nằm ở `Core/Sources/BandLink/BandQuiet.swift`: hỏi bằng `{2, 22}`, đặt bằng `{2, 23}`, đặt xong thì hỏi lại để chắc vòng đã nhận.

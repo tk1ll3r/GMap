@@ -1,5 +1,9 @@
 # Các bản đã phát hành
 
+## 1.7.0 (28/12/2026)
+
+- Ẩn thông báo của app khác trên vòng khi GNavi đang hiện bản đồ hoặc HUD. Bật ở tab Đồng hồ. Không cần cài lại app trên vòng.
+
 ## 1.6.0 (28/12/2026)
 
 - Lắc cổ tay hai cái trên vòng để bật HUD, iPhone vẫn ở trong túi. Bật ở tab Đồng hồ, thẻ HUD.

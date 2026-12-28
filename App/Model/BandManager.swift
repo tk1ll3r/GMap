@@ -3,6 +3,20 @@ import BandMap
 import Foundation
 import NavCore
 
+/// What the rider had chosen for do-not-disturb on a Band that GNavi keeps quiet. In a file, so that it survives the app.
+private enum QuietStore {
+    private static let key = "quietKept"
+    private static var all: [String: Data] { UserDefaults.standard.dictionary(forKey: key) as? [String: Data] ?? [:] }
+    static var isEmpty: Bool { all.isEmpty }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func setting(of band: UUID) -> Bytes? { all[band.uuidString].map(Bytes.init) }
+    static func keep(_ setting: Bytes?, of band: UUID) {
+        var all = all
+        all[band.uuidString] = setting.map { Data($0) }
+        UserDefaults.standard.set(all, forKey: key)
+    }
+}
+
 /// The Band as the rest of the app sees it. Everything runs on the main queue.
 ///
 /// The link is held only while something needs it: Mi Fitness wants the same Band.
@@ -27,8 +41,8 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    /// shake: nothing goes on, but the rider may shake the Band to have the HUD.
-    enum Need: Hashable { case ride, screen, install, shake }
+    /// shake: nothing goes on, but the rider may shake the Band to have the HUD. quiet: the Band has its do-not-disturb to get back.
+    enum Need: Hashable { case ride, screen, install, shake, quiet }
     /// What the rider should know while on the way. crowded: another app takes the Band again and again.
     enum RideTrouble { case away, crowded }
 
@@ -145,6 +159,18 @@ final class BandManager: ObservableObject {
         return look
     }
 
+    /// The rider wants no notifications of other apps while our page is on the glass.
+    var hushes = false { didSet { if hushes != oldValue { keepQuiet(Date()) } } }
+    private var quiet = BandQuiet()
+    /// The Band that `quiet` is about.
+    private var quietBand: UUID?
+    /// How far it has come with that, and whether a Band still waits for its own setting although no ride is on.
+    @Published private(set) var quietState = BandQuiet.State.idle
+    @Published private(set) var owesQuiet = false
+    private var quietUntil = Date.distantPast
+    /// When the page was last on the glass during this ride.
+    private var glassAt = Date.distantPast
+
     private var destination: String?
     private var riding: Bool { destination != nil }
     /// The ride is only the HUD, which makes way for everything else.
@@ -241,6 +267,9 @@ final class BandManager: ObservableObject {
     func forget() {
         endHud()
         disconnect()
+        needs.remove(.quiet)
+        (quiet, quietBand, owesQuiet) = (BandQuiet(), nil, false)
+        QuietStore.clear()
         PairingStore.forget()
         knownID = nil
         isSetUp = false
@@ -311,6 +340,7 @@ final class BandManager: ObservableObject {
                 pageTickedAt = now
                 if session?.isHeld == false { perform(page.tick(now)) }
                 if !page.isOpen { mapper.closed() }
+                keepQuiet(now)
                 if riding, page.isOpen, begunAt == .distantPast, greetingSince == nil { greetingSince = now }
                 // Its first word can get lost while the link to the page is still opening.
                 if riding, page.isOpen, session?.isHeld == false, let since = greetingSince, now.timeIntervalSince(since) >= 3 {
@@ -329,6 +359,7 @@ final class BandManager: ObservableObject {
             mapper.pump()
         }
         if now.timeIntervalSince(watchedAt) >= 1 { watchedAt = now; watchOver(now) }
+        if needs.contains(.quiet), quiet.kept == nil && state == .ready || now > quietUntil { release(.quiet) }
         // A short wait: leaving one screen for the next must not drop the link.
         if let idleSince, now.timeIntervalSince(idleSince) > 4 { disconnect() }
     }
@@ -456,6 +487,7 @@ final class BandManager: ObservableObject {
             readyAt = Date()
             hasWorked = true
             knownID = link
+            meetQuiet()
             if let key = session?.key { DispatchQueue.global(qos: .utility).async { PairingStore.remember(key) } }
             Journal.add(.band, "Đăng nhập xong")
         // Asked for over and over during a ride: only news is worth drawing the screens again.
@@ -466,6 +498,10 @@ final class BandManager: ObservableObject {
         case .storage(let used, let total):
             facts.used = used
             facts.total = total
+        case .quiet(let setting): perform(quiet.heard(setting, Date()))
+        case .quietChanged(let setting):
+            quiet.reported(setting)
+            quietMoved()
         case .apps(let apps):
             facts.apps = apps.map { Facts.App(package: $0.package, name: $0.name, version: $0.version) }
             isListed = true
@@ -491,6 +527,7 @@ final class BandManager: ObservableObject {
         case .reclaimed:
             Journal.add(.band, "Đã lấy lại kết nối")
             readyAt = Date()
+            quiet.linked()
             sayFarewell()
             greetAgain()
         case .registered(let ok):
@@ -524,6 +561,58 @@ final class BandManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + min(Double(takenAt.count - 1) * 2, 20)) { [weak self] in self?.session?.reclaim() }
     }
 
+    // MARK: Notifications of other apps
+
+    /// While the page is on the glass, and for the moments in which it closes and opens again by itself, or after a new link.
+    private func keepQuiet(_ now: Date) {
+        if riding, page.isOpen { glassAt = now }
+        guard state == .ready, session?.isHeld == false else { return }
+        let isBack = page.isWanted || !page.isActive
+        perform(quiet.update(now, wanted: hushes && riding && (page.isOpen || isBack && now.timeIntervalSince(glassAt) < 12)))
+    }
+    private func perform(_ steps: [BandQuiet.Step]) {
+        // Written down before the Band is told: this app may not live to see the answer.
+        quietMoved()
+        steps.forEach { session?.perform($0) }
+    }
+    private func quietMoved() {
+        if let id = quietBand, QuietStore.setting(of: id) != quiet.kept { QuietStore.keep(quiet.kept, of: id) }
+        if quietState != quiet.state {
+            quietState = quiet.state
+            switch quiet.state {
+            case .quiet: Journal.add(.band, quiet.kept == nil ? "Vòng đang Không làm phiền sẵn" : "Đã bật Không làm phiền trên vòng")
+            case .refused: Journal.add(.band, "Vòng không nhận lệnh Không làm phiền")
+            case .overruled: Journal.add(.band, "Không làm phiền bị tắt trên vòng, để nguyên")
+            case .idle: break
+            }
+        }
+        let owes = !riding && isQuietOwed
+        if owesQuiet != owes {
+            owesQuiet = owes
+            if !owes { Journal.add(.band, "Không làm phiền trên vòng đã trở lại như cũ") }
+        }
+    }
+    /// Before a Band has let us in, any that is written down may be this one.
+    private var isQuietOwed: Bool { quietBand.map { QuietStore.setting(of: $0) != nil } ?? !QuietStore.isEmpty }
+    /// A Band has just let us in.
+    private func meetQuiet() {
+        if let link, link != quietBand {
+            quietBand = link
+            quiet = BandQuiet(kept: QuietStore.setting(of: link))
+        }
+        quiet.linked()
+        // The page is still there, or comes back in a moment.
+        if riding, quiet.kept != nil { glassAt = Date() }
+        keepQuiet(Date())
+    }
+    /// After a ride, and after a start of the app that finds a ride cut short: holds the link until the Band has its own setting back.
+    func giveBackQuiet() {
+        guard !riding, isSetUp, isQuietOwed else { return }
+        owesQuiet = true
+        quietUntil = Date().addingTimeInterval(60)
+        hold(.quiet)
+    }
+
     // MARK: Riding
 
     /// `route` nil: riding without one.
@@ -534,6 +623,7 @@ final class BandManager: ObservableObject {
     private func begin(_ name: String, hud: Bool = false) {
         destination = name
         isHud = hud
+        glassAt = .distantPast
         rideID = String(Int(Date().timeIntervalSince1970), radix: 36)
         face = BandFace()
         wire.begin()
@@ -656,7 +746,8 @@ final class BandManager: ObservableObject {
             mapper.closed()
             greetingSince = nil
             begunAt = .distantPast
-            return page.left(Date())
+            page.left(Date())
+            return keepQuiet(Date())
         }
         // What it said just before it closed.
         guard !page.isClosing else { return }
@@ -815,6 +906,8 @@ final class BandManager: ObservableObject {
         page.stop()
         mapper.stop()
         settling = nil
+        keepQuiet(Date())
+        giveBackQuiet()
         // The last message still has to get there.
         letGoOfRide(after: farewell == nil ? 5 : 60)
     }
@@ -839,6 +932,9 @@ final class BandManager: ObservableObject {
 
     private func notify(_ title: String, _ body: String, within deadline: Double? = nil) {
         guard state == .ready else { return }
+        // The Band would keep it to itself.
+        glassAt = .distantPast
+        perform(quiet.update(Date(), wanted: false))
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd'T'HHmmss"

@@ -205,6 +205,7 @@ final class AppModel: ObservableObject {
         resumable = ResumeStore.load()
         location.start()
         wakeHud()
+        band.giveBackQuiet()
         band.onStop = { [weak self] in
             guard let self else { return }
             if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
@@ -212,6 +213,7 @@ final class AppModel: ObservableObject {
         band.onShake = { [weak self] in self?.shaken() }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
         settings.$hudShake.combineLatest(band.$isSetUp).map { $0 && $1 }.removeDuplicates().sink { [weak self] in self?.awaitShake($0) }.store(in: &links)
+        settings.$bandQuiet.sink { [weak self] in self?.band.hushes = $0 }.store(in: &links)
         settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
             UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
@@ -225,6 +227,7 @@ final class AppModel: ObservableObject {
         location.askAgain()
         awaitShake(settings.hudShake && band.isSetUp)
         wakeHud()
+        band.giveBackQuiet()
         // The rider may have copied roads by cable in the meantime.
         Task { await roads.scan() }
     }
