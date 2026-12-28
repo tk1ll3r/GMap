@@ -1,10 +1,17 @@
 <template>
   <stack class="page">
-    <div class="wait" if="{{phase === 'wait'}}">
+    <!-- Waiting for a shake it is what the rider sees instead of the face of the watch. -->
+    <div class="wait" if="{{phase === 'wait' && !lost && (called || idle && shake && !deaf)}}">
+      <text class="time">{{time}}</text>
+      <text class="day">{{day}}</text>
+      <image class="badge" src="/common/logo.png"></image>
+      <text class="hint">{{called ? 'Đang bật HUD…' : 'Lắc hai cái để bật HUD'}}</text>
+      <text class="tiny">Bản đồ © OpenStreetMap</text>
+    </div>
+    <div class="wait" if="{{phase === 'wait' && (lost || !(called || idle && shake && !deaf))}}">
       <image class="logo" src="/common/logo.png"></image>
       <text class="head">GNavi</text>
-      <text class="hint" if="{{!lost && (called || idle && shake && !deaf)}}">{{called ? 'Đang bật HUD…' : 'Lắc hai cái để bật HUD'}}</text>
-      <text class="hint" else>{{lost ? 'Mở GNavi trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="hint">{{lost ? 'Mở GNavi trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 
@@ -84,7 +91,7 @@ import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
-import { Shake } from '../../common/shake.js'
+import { Shake, clock, listens } from '../../common/shake.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -95,6 +102,9 @@ const TELL = 500
 const BUSY = 400
 // The phone gets this long to put up the HUD after a shake.
 const PATIENCE = 6000
+// How often the page says that it is still there, while it waits for the phone and while the phone waits for it.
+const CALL = 1500
+const STAND = 5000
 
 // `id` starts at 1: a list never updates an entry whose `tid` is 0.
 const slot = (k, cell, at) => (cell ? { id: k + 1, src: FOLDER + cell[0] + '.png', s: hang(cell, at) } : { id: k + 1, src: '', s: spin(0, 0, 0) })
@@ -104,7 +114,7 @@ const NOWHERE = spin(0, 0, 0)
 const AWAY = spin(-600, 0, 0)
 
 export default {
-  private: Object.assign(blank(), choices(), { lost: false, called: 0, deaf: 0, asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
+  private: Object.assign(blank(), choices(), { lost: false, called: 0, deaf: 0, time: '', day: '', asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
 
   onInit() {
     this.heardAt = 0
@@ -135,6 +145,12 @@ export default {
     this.wrist = new Shake()
     this.feeling = false
     this.isShown = false
+    // When the page was hidden, and the milliseconds for which it has felt the wrist since then or since the last check.
+    this.hiddenAt = 0
+    this.felt = 0
+    this.feltAt = 0
+    this.beenAway = null
+    this.checkedAt = 0
     this.link = interconnect.instance()
     this.link.onmessage = (e) => this.receive(e.data)
     this.link.onopen = () => this.hello()
@@ -157,6 +173,9 @@ export default {
   onShow() {
     this.shownAt = Date.now()
     this.isShown = true
+    this.back(this.hiddenAt)
+    this.hiddenAt = 0
+    this.showTime()
     this.shine()
     this.feel()
     this.hello()
@@ -165,6 +184,8 @@ export default {
   },
   onHide() {
     this.isShown = false
+    this.hiddenAt = Date.now()
+    this.felt = 0
     this.feel()
     clearInterval(this.checking)
     this.halt()
@@ -177,19 +198,44 @@ export default {
   },
   onDestroy() {
     this.isShown = false
-    this.feel()
+    if (this.feeling) sensor.unsubscribeAccelerometer()
+    this.feeling = false
     clearInterval(this.checking)
     this.halt()
     this.timers.forEach(clearTimeout)
   },
 
   check() {
-    const quiet = Date.now() - Math.max(this.heardAt, this.shownAt)
+    const now = Date.now()
+    // Every two seconds, unless the glass was dark and the Band has stopped the page without a word.
+    if (this.away(now)) this.back(this.checkedAt)
+    this.checkedAt = now
+    this.felt = 0
+    this.feel()
+    this.showTime()
+    const quiet = now - Math.max(this.heardAt, this.shownAt)
     this.lost = quiet > SILENCE
-    if (quiet > 1500 && (this.phase === 'wait' || this.lost)) this.hello()
+    if (quiet > (this.idle && this.shake ? STAND : CALL) && (this.phase === 'wait' || this.lost)) this.hello()
   },
   hello() {
-    if (this.ready) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()), g: this.wrist.tell() })
+    // Hidden it would pass for open.
+    if (this.ready && this.isShown) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()), g: this.wrist.tell(), z: this.beenAway || undefined })
+  },
+  showTime() {
+    if (this.phase !== 'wait') return
+    const { time, day } = clock(new Date())
+    if (time !== this.time) this.time = time
+    if (day !== this.day) this.day = day
+  },
+  // For the phone's journal: only real Bands can tell what they let a hidden page do.
+  back(since) {
+    if (since && this.shake && this.phase === 'wait') this.beenAway = [Date.now() - since, this.felt].map((ms) => Math.round(ms / 1000))
+    this.checkedAt = 0
+  },
+  // Milliseconds behind another app or the dark glass.
+  away(now) {
+    if (this.hiddenAt) return now - this.hiddenAt
+    return this.checkedAt && now - this.checkedAt > 6000 ? now - this.checkedAt : 0
   },
   send(type, body) {
     const data = body ? { t: type, p: body } : { t: type }
@@ -206,7 +252,10 @@ export default {
       this.rx.missed = false
       this.send('WATCH_COMMAND', { do: 'again' })
     }
-    if (message.type === 'HELLO_ACK') this.slips.clear()
+    if (message.type === 'HELLO_ACK') {
+      this.slips.clear()
+      this.beenAway = null
+    }
     if (message.type === 'MAP_TILE') return this.chart(message.body)
     const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
@@ -242,16 +291,22 @@ export default {
     const dark = this.dark && this.phase === 'ride'
     this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
   },
-  // Listens to the wrist only while the page waits for something to do: on a ride it is the road that shakes the arm.
   feel() {
-    const wanted = this.isShown && this.phase === 'wait' && !!this.shake
+    const wanted = listens(this.phase, this.shake, this.away(Date.now()))
     if (wanted === this.feeling) return
     this.feeling = wanted
     if (!wanted) return sensor.unsubscribeAccelerometer()
     this.wrist.reset()
     sensor.subscribeAccelerometer({
       interval: 'game',
-      callback: (a) => { if (this.wrist.feed(a, Date.now())) this.shaken() },
+      callback: (a) => {
+        const now = Date.now()
+        if (now - this.feltAt < 1000) this.felt += now - this.feltAt
+        this.feltAt = now
+        // Timers may stand still while the glass is dark, so this is the place to come to an end.
+        if (!listens(this.phase, this.shake, this.away(now))) return this.feel()
+        if (this.wrist.feed(a, now)) this.shaken()
+      },
       fail: (e, code) => {
         this.deaf = 1
         this.slips.add('a', code, Date.now())
@@ -260,7 +315,8 @@ export default {
   },
   shaken() {
     vibrator.vibrate({ mode: 'short' })
-    this.send('WATCH_COMMAND', { do: 'hud' })
+    // A hidden page has to be opened first.
+    this.send('WATCH_COMMAND', { do: this.isShown ? 'hud' : 'call' })
     this.called = 1
     this.later(PATIENCE, () => { this.called = 0 })
   },
@@ -441,6 +497,9 @@ export default {
 
   .page { width: 212px; height: 520px; background-color: #000000; }
   .wait, .ask { width: 212px; height: 520px; flex-direction: column; align-items: center; justify-content: center; background-color: #000000; }
+  .time { width: 212px; font-family: Heavy; font-size: 68px; color: #ffffff; text-align: center; }
+  .day { width: 212px; font-family: Plain; font-size: 24px; color: #c5ced6; text-align: center; }
+  .badge { width: 52px; height: 52px; margin-top: 46px; margin-bottom: 4px; }
   .logo { width: 96px; height: 96px; margin-bottom: 22px; }
   .head { width: 180px; font-family: Heavy; font-size: 28px; color: #ffffff; text-align: center; }
   .line { width: 176px; margin-top: 10px; font-family: Plain; font-size: 25px; color: #ffffff; text-align: center; }

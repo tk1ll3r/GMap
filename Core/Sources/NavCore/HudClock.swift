@@ -21,15 +21,14 @@ public struct HudClock: Equatable, Sendable {
     private var rodeAt = Date.distantPast, moves = 0
     /// Where the phone rests, and how many metres it may wander from there.
     private var place: Fix?, leash = Self.shortest
-    /// The places of the last minute at rest, oldest first.
-    private var trail: [Fix] = []
+    private var trail = Trail()
 
     /// Seconds at a standstill until it rests, more than any red light takes, and until it sleeps.
     static let patience = 300.0, night = 7200.0
     /// Seconds of exact places before it gives up again.
     static let glance = 60.0
     /// Metres per second: nobody walks as fast.
-    static let pace = 3.0
+    static let pace = Trail.pace
     /// A walk wakes the GPS for nothing. After each time it has to lead further to do so again.
     private static let shortest = 120.0, longest = 500.0
     public init() {}
@@ -58,7 +57,7 @@ public struct HudClock: Equatable, Sendable {
                 leash = Self.shortest
                 return start(fix.time)
             }
-            if state == .resting, moves > 0 || hasLeft(fix) || isCarried(fix) {
+            if state == .resting, moves > 0 || hasLeft(fix) || trail.isCarried(to: fix) {
                 let known = moves
                 go(.looking, fix.time)
                 moves = known
@@ -83,19 +82,7 @@ public struct HudClock: Equatable, Sendable {
         since = now
         moves = 0
         place = nil
-        trail = []
-    }
-    /// Faster than anybody walks, going by rough places alone, however long the leash has grown: who has walked back to the bike
-    /// rides off. A rough place may jump by itself, so the way has to be spread over the time.
-    private mutating func isCarried(_ fix: Fix) -> Bool {
-        guard fix.accuracy <= 100 else { return false }
-        trail.removeAll { fix.time.timeIntervalSince($0.time) > 60 }
-        defer { trail.append(fix) }
-        return trail.contains { first in
-            let seconds = fix.time.timeIntervalSince(first.time), way = Geo.distance(first.coord, fix.coord)
-            guard seconds >= 10, way > first.accuracy + fix.accuracy + Self.pace * seconds else { return false }
-            return trail.contains { min(Geo.distance(first.coord, $0.coord), Geo.distance($0.coord, fix.coord)) > way * 0.25 }
-        }
+        trail = Trail()
     }
     private mutating func hasLeft(_ fix: Fix) -> Bool {
         guard fix.accuracy <= 200 else { return false }
@@ -103,5 +90,27 @@ public struct HudClock: Equatable, Sendable {
         if Geo.distance(place.coord, fix.coord) > leash + place.accuracy + fix.accuracy { return true }
         if fix.accuracy < place.accuracy { self.place = fix }
         return false
+    }
+}
+
+/// The rough places of the last minute, which tell a ride from a walk.
+public struct Trail: Equatable, Sendable {
+    /// Oldest first.
+    private var fixes: [Fix] = []
+    /// Metres per second: nobody walks as fast.
+    static let pace = 3.0
+    public init() {}
+
+    /// Faster than anybody walks, going by rough places alone: who has walked back to the bike rides off.
+    /// A rough place may jump by itself, so the way has to be spread over the time.
+    public mutating func isCarried(to fix: Fix) -> Bool {
+        guard fix.accuracy <= 100 else { return false }
+        fixes.removeAll { fix.time.timeIntervalSince($0.time) > 60 }
+        defer { fixes.append(fix) }
+        return fixes.contains { first in
+            let seconds = fix.time.timeIntervalSince(first.time), way = Geo.distance(first.coord, fix.coord)
+            guard seconds >= 10, way > first.accuracy + fix.accuracy + Self.pace * seconds else { return false }
+            return fixes.contains { min(Geo.distance(first.coord, $0.coord), Geo.distance($0.coord, fix.coord)) > way * 0.25 }
+        }
     }
 }

@@ -46,6 +46,8 @@ public struct RideWire: Sendable {
         public var slips: [String] = []
         /// Only with a greeting: the strongest jolt of the wrist since the last one, in tenths of a g.
         public var jolt = 0
+        /// Only with a greeting: the seconds the page was hidden or behind the dark glass, and for how many of them it still felt the wrist.
+        public var hidden: [Int] = []
         public init(have: [String] = [], look: [Int] = [], load: Int = 0,
                     sequence: Int = 0, stale: Int = 0, age: Int = 0) {
             self.have = have; self.look = look; self.load = load
@@ -59,7 +61,7 @@ public struct RideWire: Sendable {
         case pong
         /// The page is closing or the glass has gone dark.
         case bye
-        /// From the Band: "stop" is a button, "hud" two shakes of the wrist, "again" a message that never came.
+        /// From the Band: "stop" is a button, "hud" two shakes of the wrist, "call" the same while the page is hidden, "again" a message that never came.
         case command(String)
         case receipt(Receipt)
         /// The rider's choices have arrived.
@@ -131,6 +133,7 @@ public struct RideWire: Sendable {
         (r.ms, r.most, r.draw, r.hang) = (number("ms"), number("most"), number("draw"), number("hang"))
         (r.got, r.read, r.write) = (number("got"), number("read"), number("write"))
         r.jolt = number("g")
+        if let z = p["z"] as? [Int], z.count == 2 { r.hidden = z }
         r.slips = (p["err"] as? [String] ?? []).prefix(8).map { String($0.prefix(24)) }
         return r
     }

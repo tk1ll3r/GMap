@@ -86,9 +86,10 @@ struct HudCard: View {
             Text(Self.shaking).font(.subheadline).foregroundStyle(.secondary)
         }
     }
-    private static let shaking = "Mở GNavi trên vòng rồi lắc cổ tay hai cái, iPhone cứ để trong túi. "
-        + "Để sẵn sàng, iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm pin tới 2 giờ sau lần dùng cuối. "
-        + "Quá 2 giờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần."
+    private static let shaking = "Chỉ cần lắc cổ tay hai cái, iPhone cứ để trong túi. "
+        + "Vòng chỉ nghe được cú lắc khi GNavi đang mở, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ và ngày thay cho mặt đồng hồ. "
+        + "Vuốt để thoát thì mặt đồng hồ trở lại, tới khi xe chạy hoặc bạn mở GNavi trên iPhone.\n"
+        + "iPhone chờ tới 2 giờ sau lần dùng cuối. Quá 2 giờ, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
 
     // MARK: What can be chosen
 

@@ -43,3 +43,17 @@ export class Shake {
     return most
   }
 }
+
+// How long a hidden page goes on listening, where the Band lets it: every sample costs battery.
+export const LISTEN = 20 * 60 * 1000
+
+// Whether to listen to the wrist: only while the page waits for something to do, on a ride it is the road that shakes the arm.
+// `hidden`: milliseconds behind another app or the dark glass, 0 while the page is shown.
+export const listens = (phase, shake, hidden) => phase === 'wait' && !!shake && hidden < LISTEN
+
+const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy']
+// The page that waits stands in for the face of the watch.
+export const clock = (d) => ({
+  time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'),
+  day: DAYS[d.getDay()] + ', ' + d.getDate() + '/' + (d.getMonth() + 1)
+})

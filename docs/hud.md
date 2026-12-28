@@ -10,14 +10,24 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 ## Lắc vòng để bật HUD
 
-Bật công tắc trong thẻ HUD, mở GNavi trên vòng rồi lắc cổ tay hai cái. iPhone có thể khoá màn hình và nằm trong túi.
+Bật công tắc trong thẻ HUD rồi lắc cổ tay hai cái. iPhone có thể khoá màn hình và nằm trong túi.
 
-- Vòng chỉ đọc cảm biến khi app GNavi đang mở trên vòng và đang chờ. Vela không cho quick app chạy nền dùng cảm biến.
+- Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ và ngày thay cho mặt đồng hồ.
+- Vuốt để thoát thì mặt đồng hồ trở lại. GNavi tự hiện lại khi xe chạy, sau 20 giây ở lần đầu rồi thưa dần tới 10 phút một lần, hoặc khi bạn mở app trên iPhone.
+- Trang bị khuất sau app khác hay sau màn hình tắt vẫn nghe tiếp tối đa 20 phút, nếu vòng cho phép. Lắc lúc đó thì iPhone mở lại trang rồi bật HUD.
 - Ba cú giật mạnh hơn trọng lực 0,8 g trong 1,2 giây được tính là lắc. Ngưỡng nằm ở `watch/src/common/shake.js`.
 - iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 2 giờ sau lần dùng cuối, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 2 giờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần.
 - Đang dẫn đường thì lắc không có tác dụng.
 
-Lắc mà HUD không bật: mở nhật ký trong Cài đặt và tìm dòng “Tay lắc mạnh nhất … g”. Không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.
+Lắc mà HUD không bật thì mở nhật ký trong Cài đặt:
+
+- “Tay lắc mạnh nhất … g”: không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.
+- “App trên vòng bị khuất … s, trong đó nghe được cú lắc … s”: cho biết vòng có để app nghe tiếp khi màn hình tắt không. Tài liệu của Xiaomi không nói rõ, và vòng ảo không thử được.
+
+### Các cách khác đã xem
+
+- Band gửi được gia tốc thô qua Bluetooth (`{8, 53}`), không cần app nào mở. Nhưng phải mở một bài tập trên vòng, vòng tự cộng calo cho bài tập đó, và dữ liệu về liên tục khoảng 100 mẫu mỗi giây.
+- Xiaomi chỉ liệt kê âm thanh, tải tệp và định vị là việc được [chạy nền](https://iot.mi.com/vela/quickapp/zh/guide/framework/other/background-running.html), không có cảm biến.
 
 ## Ẩn thông báo khi xem bản đồ
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Shake } from '../src/common/shake.js'
+import { LISTEN, Shake, clock, listens } from '../src/common/shake.js'
 
 const G = 9.80665
 // An arm that swings `hz` times a second with `peak` g sideways, while gravity pulls down.
@@ -55,4 +55,15 @@ test('the strongest jolt is told once', () => {
   run([[1000, still], [500, swing(2, 2)]], { shake })
   assert.equal(shake.tell(), 12)
   assert.equal(shake.tell(), 0)
+})
+test('only the waiting page listens, hidden not for ever', () => {
+  assert.equal(listens('wait', 1, 0), true)
+  assert.equal(listens('wait', 1, 60000), true)
+  assert.equal(listens('wait', 1, LISTEN), false)
+  assert.equal(listens('wait', 0, 0), false)
+  assert.equal(listens('ride', 1, 0), false)
+})
+test('the time stands in for the face of the watch', () => {
+  assert.deepEqual(clock(new Date(2026, 11, 28, 7, 5)), { time: '07:05', day: 'Thứ hai, 28/12' })
+  assert.deepEqual(clock(new Date(2027, 0, 3, 23, 59)), { time: '23:59', day: 'Chủ nhật, 3/1' })
 })

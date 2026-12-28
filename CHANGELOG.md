@@ -1,5 +1,10 @@
 # Các bản đã phát hành
 
+## 1.8.0 (28/12/2026)
+
+- Lắc vòng là ra HUD, không phải mở GNavi trên vòng trước: iPhone tự mở sẵn trang chờ. Trang chờ hiện giờ và ngày.
+- App trên vòng lên bản 10. Cập nhật trong tab Đồng hồ.
+
 ## 1.7.0 (28/12/2026)
 
 - Ẩn thông báo của app khác trên vòng khi GNavi đang hiện bản đồ hoặc HUD. Bật ở tab Đồng hồ. Không cần cài lại app trên vòng.

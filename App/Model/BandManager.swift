@@ -48,7 +48,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 9
+    static let watchVersion = 10
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -170,6 +170,10 @@ final class BandManager: ObservableObject {
     private var quietUntil = Date.distantPast
     /// When the page was last on the glass during this ride.
     private var glassAt = Date.distantPast
+
+    /// The page that waits for a shake, and when the rider was last seen on the way.
+    private var standby = BandStandby()
+    private var movedAt = Date.distantPast
 
     private var destination: String?
     private var riding: Bool { destination != nil }
@@ -307,6 +311,18 @@ final class BandManager: ObservableObject {
         let isNew = on != needs.contains(.shake)
         if on { hold(.shake) } else if isNew { release(.shake) }
         if isNew, page.isOpen, !riding { greet() }
+        if on { standby.renew() }
+    }
+    /// The phone is on the way somewhere, though nothing is being shown of it.
+    func moved() { movedAt = Date() }
+    /// Only an open page feels a shake, so it is opened without the rider and waits there like a watch face.
+    private func standBy(_ now: Date) {
+        // Pages before version 9 have no sense for it.
+        let isAble = isListed && (installedVersion ?? 0) >= 9 && session?.isHeld == false
+        let isFree = !riding && !page.isActive && installing == nil && removing == nil && trial.isEmpty && check != .asking && now >= hudAfter
+        guard standby.update(now, wanted: needs.contains(.shake) && isAble && isFree, isOpen: page.isOpen, isMoving: now.timeIntervalSince(movedAt) < 90) else { return }
+        Journal.add(.band, "Mở sẵn app trên vòng để chờ lắc")
+        session?.open(Self.package)
     }
     private func greet() { send(.helloAck, ["idle": .int(riding ? 0 : 1), "shake": .int(needs.contains(.shake) ? 1 : 0)]) }
     /// A few words over whatever the page shows.
@@ -341,6 +357,7 @@ final class BandManager: ObservableObject {
                 if session?.isHeld == false { perform(page.tick(now)) }
                 if !page.isOpen { mapper.closed() }
                 keepQuiet(now)
+                standBy(now)
                 if riding, page.isOpen, begunAt == .distantPast, greetingSince == nil { greetingSince = now }
                 // Its first word can get lost while the link to the page is still opening.
                 if riding, page.isOpen, session?.isHeld == false, let since = greetingSince, now.timeIntervalSince(since) >= 3 {
@@ -510,6 +527,7 @@ final class BandManager: ObservableObject {
             Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
             sayFarewell()
             openPage()
+            stillThere()
         case .removed(let package, let gone):
             Journal.add(.band, "Xoá \(package): \(gone ? "xong" : "không được")")
             removing = nil
@@ -518,6 +536,7 @@ final class BandManager: ObservableObject {
             guard package == Self.package else { break }
             Journal.add(.band, "Vòng báo app đã mở")
             page.heard(Date())
+            standby.heard(Date())
             // The word itself may have come first.
             if Date().timeIntervalSince(begunAt) > 3 { greetingSince = Date() }
         case .appMessage(let package, let bytes):
@@ -530,6 +549,7 @@ final class BandManager: ObservableObject {
             quiet.linked()
             sayFarewell()
             greetAgain()
+            stillThere()
         case .registered(let ok):
             Journal.add(.band, ok ? "Đã đăng ký với vòng" : "Đăng ký không được")
             perform(page.registrationDone(Date()))
@@ -666,6 +686,8 @@ final class BandManager: ObservableObject {
         session?.dropPictures()
         openPage()
     }
+    /// After a new link the page that waits believes that the phone is gone.
+    private func stillThere() { if !riding, standby.isThere { session?.tellPresence(Self.package, here: true) } }
     private func beginOnPage() {
         guard let destination else { return }
         greetingSince = nil
@@ -747,8 +769,11 @@ final class BandManager: ObservableObject {
             greetingSince = nil
             begunAt = .distantPast
             page.left(Date())
+            standby.left(Date())
             return keepQuiet(Date())
         }
+        // Shaken behind another app or the dark glass: it is not open, and has to be.
+        if case .command("call") = word { return onShake() }
         // What it said just before it closed.
         guard !page.isClosing else { return }
         if page.isLeaving(Date()) {
@@ -759,12 +784,14 @@ final class BandManager: ObservableObject {
             }
         }
         page.heard(Date())
+        standby.heard(Date())
         switch word {
         case .hello(let version, let map):
             if riding || !map.slips.isEmpty || -greetedAt.timeIntervalSinceNow > 10 {
                 Journal.add(.band, "App trên vòng chào, bản \(version), có \(map.have.count) ảnh bản đồ" + (map.slips.isEmpty ? "" : ", lỗi kênh: " + map.slips.joined(separator: " ")))
             }
             // What a shake is and what is not has been set at a desk: real wrists may tell otherwise.
+            if map.hidden.count == 2, map.hidden[0] >= 5 { Journal.add(.band, "App trên vòng bị khuất \(map.hidden[0]) s, trong đó nghe được cú lắc \(map.hidden[1]) s") }
             if map.jolt >= 5 { Journal.add(.band, "Tay lắc mạnh nhất \(Double(map.jolt) / 10) g") }
             greetedAt = Date()
             pageMap = map

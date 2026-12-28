@@ -103,6 +103,7 @@ final class AppModel: ObservableObject {
     private var hudTimer: Timer?
     /// Runs as long as a shake of the Band may switch the HUD on.
     private var shakeTimer: Timer?
+    private var trail = Trail()
     /// When somebody was last on a ride or looked at the app.
     private var usedAt = Date()
     private var isOnScreen = true
@@ -844,6 +845,10 @@ final class AppModel: ObservableObject {
             if case .choosing(let trip) = stage, loading, work == nil { findRoutes(trip) }
             hudClock.update(fix)
             followHud()
+            if shakeTimer != nil, trail.isCarried(to: fix) || fix.accuracy <= 50 && (fix.speed ?? 0) >= 3 {
+                usedAt = Date()
+                band.moved()
+            }
             if hudRuns {
                 follow(fix)
                 band.showHud(bandFace)
