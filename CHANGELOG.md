@@ -1,5 +1,11 @@
 # Các bản đã phát hành
 
+## 1.9.3 (28/12/2026)
+
+- Lắc để về nhà hoặc tới cơ quan: có đường nhanh hơn. Trước đây iPhone nằm yên có thể đợi vị trí mới tới 12 giây; giờ dùng ngay vị trí đang có nếu đủ chính xác, và tìm lại nếu GPS cho thấy bạn đứng ở chỗ khác.
+- Chỉ dẫn đầu tiên hiện trên vòng ngay khi có đường, không còn dòng “Đang chờ GPS” trong khoảng một giây.
+- App trên vòng vẫn là bản 12, không phải cập nhật.
+
 ## 1.9.2 (28/12/2026)
 
 - Đỡ tốn pin: iPhone chờ cú lắc 30 phút sau lần dùng cuối thay cho 2 giờ, và trong lúc chờ thức dậy mỗi giây một lần thay cho bốn lần. Quá 30 phút thì mở GNavi trên iPhone một lần rồi lắc.

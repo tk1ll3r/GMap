@@ -207,6 +207,8 @@ final class BandManager: ObservableObject {
     private var pageTickedAt = Date.distantPast
     private let wire = RideLink(package: BandManager.package)
     private var face = BandFace()
+    /// The page has begun with nothing to show yet, and says that it waits for the GPS: the first words must not queue behind that.
+    private var isBlank = false
 
     private var knownID: UUID? {
         get { UserDefaults.standard.string(forKey: "bandID").flatMap(UUID.init) }
@@ -749,6 +751,7 @@ final class BandManager: ObservableObject {
         var start: [String: WireValue] = ["to": .text(destination), "id": .text(rideID)]
         if canFeel { start["shake"] = .int(feels(isHud)) }
         send(.started, start)
+        isBlank = face == BandFace()
         sendFace(Date(), atOnce: true)
         if !isHud { mapper.opened(pageMap.have, version: pageVersion) }
     }
@@ -926,7 +929,8 @@ final class BandManager: ObservableObject {
         let now = Date()
         warn(camera, now)
         shade(now)
-        sendFace(now)
+        sendFace(now, atOnce: isBlank)
+        isBlank = false
     }
     /// The Band's own warnings, at the distances chosen for it. The voice on the phone keeps to its own.
     private func warn(_ camera: CameraAlert?, _ now: Date) {

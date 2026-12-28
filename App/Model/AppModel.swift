@@ -411,7 +411,12 @@ final class AppModel: ObservableObject {
                 search = all
                 (loading, isLookingFurther) = (false, true)
                 arrange()
-                if startWith != nil { return startDriving() }
+                guard startWith != nil else { continue }
+                if let fix = self.fix, errand?.place.isWrong(fix) == true {
+                    Journal.add(.route, "GPS cho thấy đang ở chỗ khác, tìm lại từ đó")
+                    return findRoutes(trip)
+                }
+                return startDriving()
             }
             isLookingFurther = false
             Journal.add(.route, "Có \(choices.count) tuyến: " + choices.map { "\($0.style.title) \(Int($0.route.length)) m\($0.route.hasFerry ? " qua phà" : "")" }.joined(separator: ", ")
@@ -795,10 +800,10 @@ final class AppModel: ObservableObject {
 
     /// On the way to home or work without anybody touching the phone. The places it had while waiting were rough, so it first
     /// waits for an exact one: a route from the next street would begin with a detour.
-    private struct Errand { let spot: Library.Spot, since = Date(); var isAsked = false }
+    private struct Errand { let spot: Library.Spot, since = Date(); var place = StartPlace(Date()) }
     private var errand: Errand?
-    /// Metres of doubt that are good enough, the seconds after which any place will do, and those after which it gives up.
-    private static let exact = 30.0, impatient = 12.0, hopeless = 40.0
+    /// Seconds after which it gives up.
+    private static let hopeless = 40.0
     private func head(for spot: Library.Spot) {
         guard errand == nil else { return }
         guard let place = library.place(spot) else { return band.tell("Chưa đặt \(spot.title)", "Mở GNavi trên iPhone, vào Cài đặt") }
@@ -808,17 +813,18 @@ final class AppModel: ObservableObject {
         errand = mine
         band.tell("Đang tìm đường", spot.title)
         followHud()
+        runErrand()
+        // A phone that lies still gets no places that could ask again.
         Task {
-            try? await Task.sleep(for: .seconds(Self.hopeless))
-            if let errand, errand.since == mine.since, !errand.isAsked { giveUp("Chưa có GPS, ra chỗ thoáng rồi lắc lại") }
+            while let errand, errand.since == mine.since, !errand.place.isAsked {
+                guard Date().timeIntervalSince(mine.since) < Self.hopeless else { return giveUp("Chưa có GPS, ra chỗ thoáng rồi lắc lại") }
+                try? await Task.sleep(for: .seconds(0.5))
+                runErrand()
+            }
         }
     }
-    private func runErrand(_ fix: Fix) {
-        guard let mine = errand, !mine.isAsked, let place = library.place(mine.spot) else { return }
-        // The first exact places after a rest are often off.
-        let waited = fix.time.timeIntervalSince(mine.since)
-        guard waited >= 2 && fix.accuracy <= Self.exact || waited >= Self.impatient && fix.accuracy <= 150 else { return }
-        errand?.isAsked = true
+    private func runErrand() {
+        guard let fix, let place = errand.flatMap({ library.place($0.spot) }), errand?.place.takes(fix, Date()) == true else { return }
         cancelSearch()
         waitingSince = nil
         startWith = settings.routeOptions
@@ -968,7 +974,7 @@ final class AppModel: ObservableObject {
         case .roaming: roam(fix)
         default:
             if case .choosing(let trip) = stage, loading, work == nil { findRoutes(trip) }
-            runErrand(fix)
+            runErrand()
             hudClock.update(fix)
             followHud()
             if shakeTimer != nil, trail.isCarried(to: fix) || fix.accuracy <= 50 && (fix.speed ?? 0) >= 3 {

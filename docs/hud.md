@@ -33,7 +33,7 @@ Mỗi lần mở, trang trên vòng chỉ xin cảm biến một lần. Bản 11
 - Có chọn việc cho lúc HUD bật hoặc lúc đang đi thì trang giữ cảm biến suốt chuyến và bỏ qua cú lắc khi xe chạy. Không chọn thì trả ngay khi HUD hoặc chỉ đường hiện lên.
 - Đã trả mà lại cần nghe, ví dụ đổi việc giữa lúc HUD đang bật, thì iPhone đóng trang và mở trang mới, mất khoảng 3 giây.
 
-Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, iPhone chờ GPS chính xác tới 30 m (lâu nhất 12 giây) rồi mới tìm tuyến, theo kiểu đường đã chọn. Vòng báo khi chưa đặt nơi, mất mạng hoặc không có GPS.
+Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, iPhone tìm tuyến ngay từ vị trí đang có nếu sai số không quá 30 m, theo kiểu đường đã chọn. Vị trí thô hơn thì chờ thêm: tới 80 m sau 3 giây, 100 m sau 6 giây, 150 m sau 10 giây. Trong lúc tìm mà GPS cho thấy bạn đứng ở chỗ khác thì iPhone tìm lại một lần từ chỗ đó. Vòng báo khi chưa đặt nơi, mất mạng hoặc không có GPS.
 
 ### Lực lắc
 
