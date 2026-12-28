@@ -64,6 +64,8 @@ final class BandManager: ObservableObject {
         var apps: [App]?
         /// Our page has answered on this Band before.
         var greeted: Bool?
+        /// It tells how its do-not-disturb stands. A Band 10 with firmware 3.2.8 never answered.
+        var tellsQuiet: Bool?
     }
 
     @Published private(set) var state = State.off
@@ -113,7 +115,7 @@ final class BandManager: ObservableObject {
     private var keys: [Bytes] = []
     private var needs: Set<Need> = []
     private var idleSince: Date?
-    private var timer: Timer?
+    private var timer: Timer?, timerPace = 0.0
     private var retry: DispatchWorkItem?
     private var tries = 0
     private var attempt = 0
@@ -369,9 +371,22 @@ final class BandManager: ObservableObject {
         connect()
     }
 
+    /// Seconds between two looks at everything. Pictures and logins need it quick; while only a shake is waited for, for half an hour
+    /// with the phone in the pocket, each look costs battery.
+    private var pace: Double {
+        guard needs.isSubset(of: [.shake, .quiet]), !riding, installing == nil, removing == nil, trial.isEmpty, check != .asking else { return 0.25 }
+        switch state {
+        case .ready: return session?.isHeld == false ? 1 : 0.25
+        case .failed: return 1
+        case .off, .searching, .connecting: return 0.25
+        }
+    }
     private func startTimer() {
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        let pace = pace
+        guard timer == nil || timerPace != pace else { return }
+        timer?.invalidate()
+        timerPace = pace
+        let timer = Timer(timeInterval: pace, repeats: true) { [weak self] _ in self?.tick() }
         // Also while a finger scrolls a list.
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -407,7 +422,8 @@ final class BandManager: ObservableObject {
         if now.timeIntervalSince(watchedAt) >= 1 { watchedAt = now; watchOver(now) }
         if needs.contains(.quiet), quiet.kept == nil && state == .ready || now > quietUntil { release(.quiet) }
         // A short wait: leaving one screen for the next must not drop the link.
-        if let idleSince, now.timeIntervalSince(idleSince) > 4 { disconnect() }
+        if let idleSince, now.timeIntervalSince(idleSince) > 4 { return disconnect() }
+        if timer != nil { startTimer() }
     }
 
     private func watchOver(_ now: Date) {
@@ -544,7 +560,12 @@ final class BandManager: ObservableObject {
         case .storage(let used, let total):
             facts.used = used
             facts.total = total
-        case .quiet(let setting): perform(quiet.heard(setting, Date()))
+        case .quiet(let setting):
+            if facts.tellsQuiet != true {
+                facts.tellsQuiet = true
+                Journal.add(.band, "Vòng cho biết chế độ Không làm phiền")
+            }
+            perform(quiet.heard(setting, Date()))
         case .quietChanged(let setting):
             quiet.reported(setting)
             quietMoved()
@@ -557,6 +578,8 @@ final class BandManager: ObservableObject {
             sayFarewell()
             openPage()
             stillThere()
+            // Asked for its own sake: the switch for notifications is only there when the Band can do it.
+            if facts.tellsQuiet != true, needs.contains(.screen) || hushes { session?.perform(.ask) }
         case .removed(let package, let gone):
             Journal.add(.band, "Xoá \(package): \(gone ? "xong" : "không được")")
             removing = nil
@@ -617,7 +640,7 @@ final class BandManager: ObservableObject {
         if riding, page.isOpen { glassAt = now }
         guard state == .ready, session?.isHeld == false else { return }
         let isBack = page.isWanted || !page.isActive
-        perform(quiet.update(now, wanted: hushes && riding && (page.isOpen || isBack && now.timeIntervalSince(glassAt) < 12)))
+        perform(quiet.update(now, wanted: hushes && facts.tellsQuiet == true && riding && (page.isOpen || isBack && now.timeIntervalSince(glassAt) < 12)))
     }
     private func perform(_ steps: [BandQuiet.Step]) {
         // Written down before the Band is told: this app may not live to see the answer.

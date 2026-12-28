@@ -600,13 +600,9 @@ final class RideTests: XCTestCase {
         tap(shake, "switch for shaking, off")
         XCTAssertTrue(deeds.waitForNonExistence(timeout: 5), "shaking does not go off")
 
-        let quiet = app.switches["Ẩn thông báo khi xem bản đồ"].firstMatch
-        scroll(to: quiet)
-        tap(quiet, "switch for notifications")
-        XCTAssertTrue(text("vòng chuyển sang Không làm phiền").waitForExistence(timeout: 5), "nobody says what happens to notifications")
-        shot("67 ẩn thông báo", after: 1)
-        tap(quiet, "switch for notifications, off")
-        XCTAssertTrue(text("vòng chuyển sang Không làm phiền").waitForNonExistence(timeout: 5), "hiding notifications does not go off")
+        // Only there once a Band has told how its do-not-disturb stands.
+        app.swipeUp()
+        XCTAssertFalse(app.switches["Ẩn thông báo khi xem bản đồ"].firstMatch.exists, "a switch that no Band has answered for")
     }
 
     /// Pulls the map a little under the pin and saves.

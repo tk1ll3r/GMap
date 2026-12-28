@@ -102,7 +102,7 @@ struct ShakeView: View {
 
     private static let waiting = "Vòng chỉ nghe được cú lắc khi GNavi đang mở, nên iPhone tự mở sẵn một trang chờ có giờ và ngày. "
         + "Vuốt để thoát thì mặt đồng hồ trở lại, tới khi xe chạy hoặc bạn mở GNavi trên iPhone.\n"
-        + "iPhone chờ tới 2 giờ sau lần dùng cuối. Quá 2 giờ, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
+        + "iPhone chờ 30 phút sau lần dùng cuối hoặc sau khi xe dừng, rồi nghỉ cho đỡ tốn pin. Lúc đó, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
     private static let unused = "iPhone không mở sẵn trang chờ trên vòng, đỡ tốn pin hơn."
     private static let moving = "Hai trường hợp này chỉ nhận lắc khi xe đứng yên hoặc nhích chậm. Lúc xe chạy, đường xóc cũng làm rung tay."
 }

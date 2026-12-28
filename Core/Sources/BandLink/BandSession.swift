@@ -477,7 +477,10 @@ public final class BandSession {
             if let firmware = device.text(2) { event(.firmware(firmware)) }
         case (2, 62):
             if let s = message.message(4)?.message(44), let used = s.int(1), let total = s.int(2), total > 0, used <= total { event(.storage(used: used, total: total)) }
-        case (2, 22): if let setting = message.message(4)?.data(11) { event(.quiet(setting)) }
+        case (2, 22):
+            if let setting = message.message(4)?.data(11) { event(.quiet(setting)) } else {
+                log("Vòng trả lời lạ khi hỏi Không làm phiền: " + message.outline)
+            }
         case (2, 23): if let setting = message.message(4)?.data(11) { event(.quietChanged(setting)) }
         case (20, 0): listApps(message)
         case (20, 1): installAnswer(message.message(22)?.message(3)?.int(1) ?? 0)

@@ -566,8 +566,11 @@ final class AppModel: ObservableObject {
         if let first { state.instruction = first }
         activity.start(trip.destination.name, state, mayOpen: isOnScreen)
     }
+    /// Whether the ride that is just starting comes from a shake, and how long it has been standing.
+    private var isShakenOff = false, rest = RideRest(.distantFuture)
     private func rideStarted() {
-        errand = nil
+        rest = RideRest(Date(), isDoubtful: errand != nil || isShakenOff)
+        (errand, isShakenOff) = (nil, false)
         location.set(.ride)
         location.askPrecise()
         UIApplication.shared.isIdleTimerDisabled = true
@@ -713,7 +716,7 @@ final class AppModel: ObservableObject {
     // MARK: Two shakes of the Band
 
     /// So long after the last ride or the last look at the app the Band is let go, and the phone may sleep.
-    private static let shakeLasts = 7200.0
+    private static let shakeLasts = 1800.0
     /// While no ride is on, the phone has to be ready beforehand: iOS lets nobody begin with the GPS in the background, so it goes on
     /// with rough places, and the link to the Band is held. To be switched on while the app is on screen.
     private func awaitShake(_ plan: ShakePlan, _ isSetUp: Bool) {
@@ -768,7 +771,9 @@ final class AppModel: ObservableObject {
             cancelSearch()
             waitingSince = nil
             stage = .browse
+            isShakenOff = true
             startRoaming()
+            isShakenOff = false
         case .home: head(for: .home)
         case .work: head(for: .work)
         case .hudOff: settings.hud = false
@@ -874,6 +879,23 @@ final class AppModel: ObservableObject {
         band.endRide()
         finish()
     }
+    /// A ride that nobody has ended must not keep the GPS going all night. One that has been under way is offered again.
+    private func endForgotten() -> Bool {
+        guard isRiding, !isTrial, rest.isOver(Date()) else { return false }
+        Journal.add(.route, rest.hasMoved ? "Tự dừng chuyến, xe đứng yên 1 giờ" : "Tự dừng chuyến, xe chưa chạy")
+        var left: RideResume?
+        if rest.hasMoved, case .driving(let trip) = stage {
+            left = RideResume(trip: trip.rest(after: guide?.stopsPassed ?? 0), options: choice?.question.options, savedAt: Date())
+        }
+        activity.stop()
+        band.endRide()
+        finish()
+        if let left {
+            ResumeStore.save(left)
+            resumable = left
+        } else { message = "GNavi đã tự dừng vì xe đứng yên lâu." }
+        return true
+    }
     private func arrive(_ trip: Trip) {
         Journal.add(.route, "Đến nơi")
         var last = activityState(progress)
@@ -939,6 +961,8 @@ final class AppModel: ObservableObject {
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
         shakeGate.update(fix.speed)
+        if isRiding { rest.update(fix) }
+        if endForgotten() { return }
         switch stage {
         case .driving(let trip): drive(fix, trip)
         case .roaming: roam(fix)
@@ -960,7 +984,7 @@ final class AppModel: ObservableObject {
         }
     }
     private func lostSignal() {
-        guard isRiding || hudRuns else { return }
+        guard isRiding || hudRuns, !endForgotten() else { return }
         problem = "Mất tín hiệu GPS"
         if isDriving, !memory.away(Date(), isVague: true) { lose(.gps(nil)) }
         logNote()

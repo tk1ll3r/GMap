@@ -111,7 +111,7 @@ struct WatchView: View {
         }
         HudCard()
         ShakeCard()
-        QuietCard()
+        if band.facts.tellsQuiet == true || band.owesQuiet { QuietCard() }
         if settings.hud {
             FactCard(symbol: battery.symbol, colour: battery.colour, label: battery.label, value: battery.value)
             customize

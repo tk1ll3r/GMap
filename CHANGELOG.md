@@ -1,5 +1,12 @@
 # Các bản đã phát hành
 
+## 1.9.2 (28/12/2026)
+
+- Đỡ tốn pin: iPhone chờ cú lắc 30 phút sau lần dùng cuối thay cho 2 giờ, và trong lúc chờ thức dậy mỗi giây một lần thay cho bốn lần. Quá 30 phút thì mở GNavi trên iPhone một lần rồi lắc.
+- Tự dừng chuyến bỏ quên khi xe đứng yên 1 giờ, hoặc sau 10 phút nếu chuyến do cú lắc mở ra mà xe chưa chạy.
+- Công tắc Ẩn thông báo chỉ hiện với vòng có trả lời về chế độ Không làm phiền. Smart Band 10 phần mềm 3.2.8 không trả lời nên không còn công tắc này.
+- App trên vòng vẫn là bản 12, không phải cập nhật.
+
 ## 1.9.1 (28/12/2026)
 
 - Sửa lỗi vòng tự khởi động lại ngay sau khi lắc, lúc HUD hoặc chỉ đường vừa hiện. Lỗi có từ 1.9.0.
