@@ -125,11 +125,11 @@ struct SpotEditor: View {
         guard !Task.isCancelled else { return }
         let found = await Services.name(of: pin)
         guard !Task.isCancelled else { return }
-        words = SavedPlace(name: found.flatMap { $0.name.nonEmpty } ?? "Điểm đã chọn", address: found?.address ?? "", coord: pin)
+        words = SavedPlace(name: found.flatMap { $0.name.nonEmpty } ?? "Điểm đã chọn", address: found?.address ?? "", coord: pin, isLookedUp: true)
     }
     private func save() {
         guard let pin else { return }
-        model.library.set(spot, known ?? SavedPlace(name: "Điểm đã chọn", address: String(format: "%.5f, %.5f", pin.lat, pin.lon), coord: pin))
+        model.library.set(spot, known ?? SavedPlace(name: "Điểm đã chọn", address: String(format: "%.5f, %.5f", pin.lat, pin.lon), coord: pin, isLookedUp: true))
         leave()
     }
     private func leave() {

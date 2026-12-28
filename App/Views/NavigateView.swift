@@ -288,7 +288,7 @@ struct SpotPicker: View {
     let spot: Library.Spot
     var body: some View {
         SearchView(purpose: .init(title: "Đặt \(spot.title)", here: true) { place in
-            let here = model.moment.fix.map { SavedPlace(name: spot.title, address: "", coord: $0.coord) }
+            let here = model.moment.fix.map { SavedPlace(name: spot.title, address: "", coord: $0.coord, isLookedUp: true) }
             if let place = place ?? here { model.library.set(spot, place) }
         })
     }
