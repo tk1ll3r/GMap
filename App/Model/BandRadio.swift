@@ -181,7 +181,9 @@ extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
         fail(.lost)
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        guard p == peripheral, isJoined else { return }
+        guard p == peripheral else { return }
+        // The end of an earlier link, reported late. The new one must not go with it: nothing else would wake the phone.
+        guard isJoined else { return central.connect(p) }
         Journal.add(.band, "Mất nối: \(error?.localizedDescription ?? "vòng ngắt")")
         fail(.lost)
     }
