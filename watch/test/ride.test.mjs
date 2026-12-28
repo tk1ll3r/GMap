@@ -78,7 +78,7 @@ test('a ride starts clean and takes only the fields that changed', () => {
 })
 test('the same ride goes on where it was, another one starts clean', () => {
   const again = apply(open({ t: 'SESSION_STARTED', p: { id: '7' } }), '7').set
-  assert.deepEqual(again, { phase: 'ride', ride: '7' })
+  assert.deepEqual(again, { phase: 'ride', ride: '7', shake: 0 })
   const other = apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7')
   assert.deepEqual(other.set.b, {})
   assert.equal(other.spot, null)

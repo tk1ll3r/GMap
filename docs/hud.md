@@ -28,11 +28,16 @@ Khi vòng đang chờ:
 
 Khi HUD đang bật hoặc đang đi, vòng chỉ nghe lúc xe xuống dưới 5 km/h và thôi nghe khi xe vượt 10 km/h, vì đường xóc cũng làm rung tay.
 
+Mỗi lần mở, trang trên vòng chỉ xin cảm biến một lần. Bản 11 trả cảm biến rồi xin lại ngay khi HUD hiện lên, và Band 10 thật khởi động lại sau cả hai lần lắc trong nhật ký ngày 28/12/2026. Vòng ảo không bị vì cảm biến của nó là giả. Từ bản 12:
+
+- Có chọn việc cho lúc HUD bật hoặc lúc đang đi thì trang giữ cảm biến suốt chuyến và bỏ qua cú lắc khi xe chạy. Không chọn thì trả ngay khi HUD hoặc chỉ đường hiện lên.
+- Đã trả mà lại cần nghe, ví dụ đổi việc giữa lúc HUD đang bật, thì iPhone đóng trang và mở trang mới, mất khoảng 3 giây.
+
 Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, iPhone chờ GPS chính xác tới 30 m (lâu nhất 12 giây) rồi mới tìm tuyến, theo kiểu đường đã chọn. Vòng báo khi chưa đặt nơi, mất mạng hoặc không có GPS.
 
 ### Lực lắc
 
-Ba cú giật trong 1,2 giây được tính là lắc. Mỗi cú phải mạnh hơn trọng lực 0,6 g ở mức Nhẹ, 0,8 g ở mức Vừa và 1,3 g ở mức Mạnh. Các số này đặt theo vòng ảo và tính toán, chưa đo trên nhiều cổ tay. Phần Lắc thử trong trang cài đặt cho biết cú mạnh nhất vòng đo được.
+Ba cú giật trong 1,2 giây được tính là lắc. Mỗi cú phải mạnh hơn trọng lực 0,6 g ở mức Nhẹ, 0,8 g ở mức Vừa và 1,3 g ở mức Mạnh. Các số này đặt theo vòng ảo và tính toán, chưa đo trên nhiều cổ tay; hai lần lắc đầu tiên có số đo là 1,7 g và 2,2 g. Phần Lắc thử trong trang cài đặt cho biết cú mạnh nhất vòng đo được.
 
 Lắc mà không có gì xảy ra thì mở nhật ký trong Cài đặt:
 

@@ -214,6 +214,7 @@ final class AppModel: ObservableObject {
             if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
         }
         band.onShake = { [weak self] in self?.shaken() }
+        band.feels = { [weak self] isHud in self?.feels(at: isHud ? .hud : .ride) ?? 0 }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
         settings.$shake.combineLatest(band.$isSetUp).sink { [weak self] in self?.awaitShake($0, $1) }.store(in: &links)
         settings.$bandQuiet.sink { [weak self] in self?.band.hushes = $0 }.store(in: &links)
@@ -746,11 +747,11 @@ final class AppModel: ObservableObject {
         awaitShake(settings.shake, band.isSetUp)
     }
     private var shakeMoment: ShakePlan.Moment { isRiding ? .ride : hudRuns ? .hud : .waiting }
-    /// Tells the page whether to feel for a shake now. `speed`: metres per second.
-    private func listen(_ speed: Double?) {
-        shakeGate.update(speed)
-        let plan = settings.shake, isOfUse = plan[shakeMoment] != .nothing || isTryingShake && !isRiding
-        band.feels = plan.isOn && isOfUse && shakeGate.isOpen ? plan.force.jolt : 0
+    /// What the page is told about shakes. Asked for whenever something is sent: what held while it waited is wrong for the HUD.
+    private func feels(at moment: ShakePlan.Moment) -> Int {
+        let plan = settings.shake
+        guard plan.isOn, plan[moment] != .nothing || isTryingShake && moment == .hud else { return 0 }
+        return shakeGate.isOpen ? plan.force.jolt : -1
     }
     private func shaken() {
         let moment = shakeMoment, deed = settings.shake[moment]
@@ -937,7 +938,7 @@ final class AppModel: ObservableObject {
         defer { RideMeter.current?.thought(CACurrentMediaTime() - from) }
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
-        listen(fix.speed)
+        shakeGate.update(fix.speed)
         switch stage {
         case .driving(let trip): drive(fix, trip)
         case .roaming: roam(fix)

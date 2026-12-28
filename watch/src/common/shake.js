@@ -36,6 +36,11 @@ export class Shake {
     this.quietUntil = now + this.rest
     return true
   }
+  // What the last shake has set off is just coming up, and the arm may still be going.
+  hush(now) {
+    this.jolts = []
+    this.quietUntil = now + this.rest
+  }
   // The strongest jolt since the last time, in tenths of a g: goes into the phone's journal, so that the limits can be set by real wrists.
   tell() {
     const most = Math.round(this.most * 10)
@@ -47,9 +52,28 @@ export class Shake {
 // How long a hidden page goes on listening, where the Band lets it: every sample costs battery.
 export const LISTEN = 20 * 60 * 1000
 
-// Whether to listen to the wrist. On a ride the phone asks for it only while standing: the road shakes the arm, too.
-// `shake`: what counts as a jolt, in tenths of a g, 0 for nothing. `hidden`: milliseconds behind another app or the dark glass, 0 while the page is shown.
-export const listens = (phase, shake, hidden) => !!shake && (phase === 'wait' ? hidden < LISTEN : phase === 'ride' && !hidden)
+// Whether a shake counts now. On a ride the phone asks for it only while standing: the road shakes the arm, too.
+// `shake`: what counts as a jolt, in tenths of a g, 0 for nothing on this ride, below 0 for nothing just now.
+// `hidden`: milliseconds behind another app or the dark glass, 0 while the page is shown.
+export const listens = (phase, shake, hidden) => shake > 0 && (phase === 'wait' ? hidden < LISTEN : phase === 'ride' && !hidden)
+// Whether the sensor stays on, because a shake may count again.
+export const keeps = (phase, shake, hidden) => hidden < LISTEN && (phase === 'wait' || phase === 'ride' && shake !== 0)
+
+// A real Band goes down and starts anew when a page gives its sensor back and asks for it again (version 11 did, 28/12/2026).
+// So a page asks once, and after giving it back only a fresh page can listen.
+export class Ear {
+  constructor() { this.state = 'new' }
+  get isOn() { return this.state === 'on' }
+  // What to do now: 'on', 'off', 'renew', or nothing.
+  turn(wanted, kept) {
+    if (this.state === 'new' && wanted) return (this.state = 'on')
+    if (this.state === 'on' && !kept) {
+      this.state = 'spent'
+      return 'off'
+    }
+    return this.state === 'spent' && wanted ? 'renew' : undefined
+  }
+}
 
 const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy']
 // The page that waits stands in for the face of the watch.

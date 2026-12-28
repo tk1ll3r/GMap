@@ -35,6 +35,19 @@ final class StandbyTests: XCTestCase {
         XCTAssertEqual(d.openings, [])
         XCTAssertTrue(d.standby.isThere)
     }
+    func testAFreshPageInThePlaceOfTheOldOne() {
+        let d = Desk()
+        d.wait(5)
+        d.standby.close(d.now)
+        // What the old one still says does not mean that it stays.
+        d.standby.heard(d.now)
+        d.standby.left(d.now)
+        d.wait(60, speaks: true)
+        XCTAssertEqual(d.openings, [0, 7])
+        d.standby.close(d.now)
+        d.wait(60)
+        XCTAssertEqual(d.openings, [0, 7, 69], "it went without a goodbye")
+    }
     func testPutAwayByTheRiderItStaysAwayAtRest() {
         let d = Desk()
         d.wait(5)

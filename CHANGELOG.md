@@ -1,5 +1,11 @@
 # Các bản đã phát hành
 
+## 1.9.1 (28/12/2026)
+
+- Sửa lỗi vòng tự khởi động lại ngay sau khi lắc, lúc HUD hoặc chỉ đường vừa hiện. Lỗi có từ 1.9.0.
+- Sửa vị trí Nhà, Cơ quan: kéo ghim sang nhà khác thì tên và địa chỉ được tra lại.
+- App trên vòng lên bản 12. Cập nhật trong tab Đồng hồ.
+
 ## 1.9.0 (28/12/2026)
 
 - Chọn việc cho cú lắc cổ tay, riêng cho lúc vòng đang chờ, lúc HUD đang bật và lúc đang đi: bật HUD, mở bản đồ, dẫn đường về nhà hoặc tới cơ quan, đọc lại chỉ dẫn, bật tắt giọng đọc, đổi bản đồ và chữ. Có ba mức lực lắc và chỗ lắc thử. Ở tab Đồng hồ, thẻ Lắc cổ tay.

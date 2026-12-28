@@ -33,10 +33,13 @@ jobs:
         run: |
           LOG=still.log scripts/band-demo.sh watch/test/demo-shake.js still.png "4"
           ! grep -q '"do":"shake"' still.log
-      - name: Shake it at a red light, then on the road
+      # A real Band goes down when a page asks for its sensor a second time; this one does not, so the requests are counted.
+      - name: Shake it for the HUD, there, on the road and at a red light
         run: |
-          LOG=ride.log scripts/band-demo.sh watch/test/demo-shake-ride.js ride.png "1 shake 9 shake 1"
-          test "$(grep -c 'to phone:.*"do":"shake"' ride.log)" = 1
+          LOG=ride.log scripts/band-demo.sh watch/test/demo-shake-start.js ride.png "2 shake 3 shake 1 shake 4 shake 2"
+          grep -E 'to phone:.*"do":"|sensor_impl::subscribe' ride.log
+          test "$(grep -c 'sensor_impl::subscribe()' ride.log)" = 1
+          test "$(grep -c 'to phone:.*"do":"shake"' ride.log)" = 3
       - uses: actions/upload-artifact@v7
         if: always()
         with:

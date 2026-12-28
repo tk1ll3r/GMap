@@ -1,7 +1,7 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 11
+export const VERSION = 12
 
 export function blank() {
   return {
@@ -126,8 +126,9 @@ export function apply(message, ride) {
     case 'PING':
       return { answer: 'PONG' }
     case 'SESSION_STARTED':
-      // The same ride goes on after the glass was dark: keep what is there.
-      return p.id && p.id === ride ? { set: { phase: 'ride', ride } } : { set: Object.assign(blank(), { phase: 'ride', ride: p.id || '' }), spot: null }
+      // The same ride goes on after the glass was dark: keep what is there. shake: said at once, so that the page knows whether to keep its sensor.
+      return p.id && p.id === ride ? { set: { phase: 'ride', ride, shake: p.shake || 0 } }
+        : { set: Object.assign(blank(), { phase: 'ride', ride: p.id || '', shake: p.shake || 0 }), spot: null }
     case 'SETTINGS_UPDATE':
       return { set: p, answer: 'SETTINGS_ACK' }
     case 'NAVIGATION_UPDATE': {

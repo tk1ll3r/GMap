@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LISTEN, Shake, clock, listens } from '../src/common/shake.js'
+import { Ear, LISTEN, Shake, clock, keeps, listens } from '../src/common/shake.js'
 
 const G = 9.80665
 // An arm that swings `hz` times a second with `peak` g sideways, while gravity pulls down.
@@ -77,9 +77,34 @@ test('the page listens as long as the phone wants it, hidden not for ever', () =
   assert.equal(listens('ride', 8, 0), true)
   assert.equal(listens('ride', 8, 60000), false)
   assert.equal(listens('ride', 0, 0), false)
+  assert.equal(listens('ride', -1, 0), false)
   assert.equal(listens('end', 8, 0), false)
 })
 test('the time stands in for the face of the watch', () => {
   assert.deepEqual(clock(new Date(2026, 11, 28, 7, 5)), { time: '07:05', day: 'Thứ hai, 28/12' })
   assert.deepEqual(clock(new Date(2027, 0, 3, 23, 59)), { time: '23:59', day: 'Chủ nhật, 3/1' })
+})
+
+// Everything a page goes through, as [phase, shake, hidden]. Returns what it asked of the Band's sensor.
+const asks = (...life) => {
+  const ear = new Ear()
+  return life.map(([phase, shake, hidden = 0]) => ear.turn(listens(phase, shake, hidden), keeps(phase, shake, hidden))).filter(Boolean)
+}
+test('a page asks for the sensor once, whatever happens', () => {
+  // The HUD comes up after a shake, and nothing is to be done there.
+  assert.deepEqual(asks(['wait', 0], ['wait', 8], ['ride', 0], ['ride', 0], ['end', 0]), ['on', 'off'])
+  // What version 11 made of it, and the Band went down.
+  assert.deepEqual(asks(['wait', 8], ['ride', 0], ['ride', 8], ['ride', 0]), ['on', 'off', 'renew'])
+  // Red lights along the way.
+  assert.deepEqual(asks(['wait', 8], ['ride', 8], ['ride', -1], ['ride', 8], ['ride', -1], ['ride', 8], ['end', 8]), ['on', 'off'])
+  assert.deepEqual(asks(['ride', -1], ['ride', 8], ['ride', -1], ['ride', 13]), ['on'])
+  // The rider switches it off and on while the page waits, or looks at something else.
+  assert.deepEqual(asks(['wait', 8], ['wait', 0], ['wait', 8], ['wait', 8, 60000], ['wait', 8]), ['on'])
+  assert.deepEqual(asks(['wait', 8], ['wait', 8, LISTEN], ['wait', 8, LISTEN + 1], ['wait', 8]), ['on', 'off', 'renew'])
+})
+test('the shake that has set something off does not set off the next thing', () => {
+  const shake = new Shake()
+  shake.hush(1000)
+  assert.deepEqual(run([[1900, swing(3, 2.5)]], { shake }), [])
+  assert.equal(run([[1000, still], [900, swing(3, 2.5)]], { shake: new Shake() }).length, 1)
 })

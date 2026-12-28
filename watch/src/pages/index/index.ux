@@ -91,7 +91,7 @@ import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
-import { Shake, clock, listens } from '../../common/shake.js'
+import { Ear, Shake, clock, keeps, listens } from '../../common/shake.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -143,7 +143,8 @@ export default {
     this.lamp = new Light(brightness)
     this.slips = new Slips()
     this.wrist = new Shake()
-    this.feeling = false
+    this.ear = new Ear()
+    this.askedAnew = 0
     this.isShown = false
     // When the page was hidden, and the milliseconds for which it has felt the wrist since then or since the last check.
     this.hiddenAt = 0
@@ -198,8 +199,7 @@ export default {
   },
   onDestroy() {
     this.isShown = false
-    if (this.feeling) sensor.unsubscribeAccelerometer()
-    this.feeling = false
+    if (this.ear.isOn) sensor.unsubscribeAccelerometer()
     clearInterval(this.checking)
     this.halt()
     this.timers.forEach(clearTimeout)
@@ -258,6 +258,7 @@ export default {
     }
     if (message.type === 'MAP_TILE') return this.chart(message.body)
     const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
+    if (set && set.phase === 'ride' && this.phase === 'wait') this.wrist.hush(Date.now())
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
     if (spot !== undefined) {
       this.spot = spot
@@ -292,11 +293,12 @@ export default {
     this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
   },
   feel() {
-    const wanted = listens(this.phase, this.shake, this.away(Date.now()))
-    if (wanted) this.wrist.jolt = this.shake / 10
-    if (wanted === this.feeling) return
-    this.feeling = wanted
-    if (!wanted) return sensor.unsubscribeAccelerometer()
+    const hidden = this.away(Date.now())
+    if (this.shake > 0) this.wrist.jolt = this.shake / 10
+    const step = this.ear.turn(listens(this.phase, this.shake, hidden), keeps(this.phase, this.shake, hidden))
+    if (step === 'off') return sensor.unsubscribeAccelerometer()
+    if (step === 'renew') return this.renew()
+    if (step !== 'on') return
     this.wrist.reset()
     sensor.subscribeAccelerometer({
       interval: 'game',
@@ -304,15 +306,26 @@ export default {
         const now = Date.now()
         if (now - this.feltAt < 1000) this.felt += now - this.feltAt
         this.feltAt = now
-        // Timers may stand still while the glass is dark, so this is the place to come to an end.
-        if (!listens(this.phase, this.shake, this.away(now))) return this.feel()
-        if (this.wrist.feed(a, now)) this.shaken()
+        const hidden = this.away(now)
+        // The timer of check() stands still behind the dark glass, so this is the place to come to an end; but not inside the sensor's own call.
+        if (!keeps(this.phase, this.shake, hidden)) {
+          if (!this.ending) this.ending = setTimeout(() => { this.ending = 0; this.feel() }, 0)
+          return
+        }
+        if (listens(this.phase, this.shake, hidden) && this.wrist.feed(a, now)) this.shaken()
       },
       fail: (e, code) => {
         this.deaf = 1
         this.slips.add('a', code, Date.now())
       }
     })
+  },
+  // The phone closes this page and opens a fresh one.
+  renew() {
+    const now = Date.now()
+    if (!this.isShown || now - this.askedAnew < 10000) return
+    this.askedAnew = now
+    this.send('WATCH_COMMAND', { do: 'renew' })
   },
   shaken() {
     vibrator.vibrate({ mode: 'short' })

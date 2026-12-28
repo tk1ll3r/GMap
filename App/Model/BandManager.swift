@@ -48,7 +48,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 11
+    static let watchVersion = 12
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -98,8 +98,8 @@ final class BandManager: ObservableObject {
     private var call: ShakeCall?
     /// Words for a page that was not there.
     private var untold: (words: [String: WireValue], at: Date)?
-    /// On a ride and under the HUD: how strong a jolt has to be, 0 when a shake is of no use now.
-    var feels = 0
+    /// How strong a jolt has to be under the HUD, or else on a ride: 0 when no shake is of use there, below 0 when only not now.
+    var feels: (_ isHud: Bool) -> Int = { _ in 0 }
     /// The last shakes since the app was started, and the strongest jolt the page has told of, in g.
     struct Felt: Equatable { var shakes = 0, last = 0.0, most = 0.0 }
     @Published private(set) var felt = Felt()
@@ -723,7 +723,9 @@ final class BandManager: ObservableObject {
         begunAt = Date()
         wire.forget()
         settle(tries: 1)
-        send(.started, ["to": .text(destination), "id": .text(rideID)])
+        var start: [String: WireValue] = ["to": .text(destination), "id": .text(rideID)]
+        if canFeel { start["shake"] = .int(feels(isHud)) }
+        send(.started, start)
         sendFace(Date(), atOnce: true)
         if !isHud { mapper.opened(pageMap.have, version: pageVersion) }
     }
@@ -740,7 +742,13 @@ final class BandManager: ObservableObject {
         guard riding, page.isOpen, greetingSince == nil, session?.isHeld == false,
               BandPage.isFull(pageMap.load, speed: Double(face.kph) / 3.6, toNext: face.progress?.toNext) else { return }
         Journal.add(.band, "Trang trên vòng đã nhận \(pageMap.load) KB ảnh, đóng rồi mở lại")
+        reopenPage(now)
+    }
+    /// Version 11 of the page asked for its sensor again and again, which took the Band down: it must not hear of shakes on a ride.
+    private var canFeel: Bool { pageVersion >= 12 }
+    private func reopenPage(_ now: Date) {
         send(.restart)
+        guard riding else { return standby.close(now) }
         session?.dropPictures()
         mapper.closed()
         begunAt = .distantPast
@@ -834,6 +842,11 @@ final class BandManager: ObservableObject {
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
         case .shaken(let jolt, _): shaken(jolt)
+        // It has given its sensor back, and only a fresh page may ask for it.
+        case .command("renew"):
+            guard !page.isClosing, session?.isHeld == false else { break }
+            Journal.add(.band, "Mở lại app trên vòng để nghe lắc")
+            reopenPage(Date())
         // Something it should have got has never come.
         case .command("again"):
             Journal.add(.band, "App trên vòng thiếu một tin, gửi lại đủ")
@@ -935,7 +948,7 @@ final class BandManager: ObservableObject {
         // Pages before version 6 have no pictures of signs, and get words.
         var fields = face.fields(look, on: side, pictures: (pageVersion > 0 ? pageVersion : installedVersion ?? 0) >= 6, now: now)
         fields["dark"] = .int(isDark ? 1 : 0)
-        if pageVersion >= 11 { fields["shake"] = .int(feels) }
+        if canFeel { fields["shake"] = .int(feels(isHud)) }
         wire.face(fields, atOnce: atOnce)
     }
     private var side: BandLook.Face { isHud ? .hud : mapper.isShowing ? .map : .text }
