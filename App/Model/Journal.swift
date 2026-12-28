@@ -22,14 +22,14 @@ enum Journal {
         let now = Date()
         queue.async {
             let line = "\(clock.string(from: now)) \(topic.rawValue) \(hide(text))\n"
-            if ((try? current.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > limit {
-                try? FileManager.default.removeItem(at: previous)
-                try? FileManager.default.moveItem(at: current, to: previous)
-            }
             if let file = try? FileHandle(forWritingTo: current) {
-                _ = try? file.seekToEnd()
+                // Asked of the file itself: a URL remembers the size it once had, and then every line threw away all the others.
+                let size = (try? file.seekToEnd()) ?? 0
                 try? file.write(contentsOf: Data(line.utf8))
                 try? file.close()
+                guard size > limit else { return }
+                try? FileManager.default.removeItem(at: previous)
+                try? FileManager.default.moveItem(at: current, to: previous)
             } else {
                 try? Data(line.utf8).write(to: current, options: .completeFileProtectionUntilFirstUserAuthentication)
             }

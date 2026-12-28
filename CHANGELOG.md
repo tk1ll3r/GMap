@@ -1,5 +1,10 @@
 # Các bản đã phát hành
 
+## 1.10.1 (29/12/2026)
+
+- Nhật ký đầy 1,5 MB thì được cất sang tệp cũ. Trước đây từ lúc đó mỗi dòng mới lại xoá các dòng trước, tới khi mở lại app.
+- App trên vòng vẫn là bản 13, không phải cập nhật.
+
 ## 1.10.0 (28/12/2026)
 
 - Lắc để về nhà hoặc tới cơ quan: bản đồ mở ngay trên vòng, đường đi hiện lên sau khi tìm xong. Trước đây vòng ở lại màn hình chờ tới lúc có đường. Lắc khi đang ở nhà cũng mở bản đồ, 3 phút không đi đâu thì tự đóng.
