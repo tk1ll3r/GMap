@@ -19,6 +19,7 @@ struct SettingsView: View {
                     line("arrow.triangle.turn.up.right.diamond", "Tuyến đường", settings.vehicle.title) { RoutePage() }
                     line("speaker.wave.2", "Giọng đọc", settings.voice ? "Bật" : "Tắt", calls: settings.voice && !Voice.hasVietnamese) { VoicePage() }
                     line("exclamationmark.triangle", "Cảnh báo", warnings) { WarningPage() }
+                    line("house", "Nhà và cơ quan", spots) { SpotsPage() }
                     line("camera", "Camera của tôi", model.library.cameras.isEmpty ? "Chưa có" : "\(model.library.cameras.count)") { CamerasPage() }
                 }
                 Section {
@@ -39,6 +40,10 @@ struct SettingsView: View {
     }
     private func line<Page: View>(_ symbol: String, _ title: String, _ value: String, calls: Bool = false, @ViewBuilder _ page: () -> Page) -> some View {
         NavigationLink { page() } label: { SettingRow(symbol: symbol, title: title, value: value, calls: calls) }
+    }
+    private var spots: String {
+        let known = Library.Spot.allCases.filter { model.library.spots[$0] != nil }
+        return known.count == 1 ? "Đã đặt \(known[0].title)" : known.isEmpty ? "Chưa đặt" : "Đã đặt"
     }
     private var warnings: String {
         switch (settings.speedWarning, settings.cameraWarning) {

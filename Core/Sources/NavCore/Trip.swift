@@ -8,6 +8,12 @@ public struct SavedPlace: Codable, Identifiable, Equatable, Sendable {
     public init(id: UUID = UUID(), name: String, address: String, coord: Coord) {
         self.id = id; self.name = name; self.address = address; self.coord = coord
     }
+    /// Metres by which a map may be wrong about a house.
+    static let doubt = 150.0
+    /// The same place with its pin put right; nil when it has gone so far that this is some other place.
+    public func moved(to c: Coord) -> SavedPlace? {
+        Geo.distance(coord, c) <= Self.doubt ? SavedPlace(id: id, name: name, address: address, coord: c) : nil
+    }
 }
 
 /// Where the rider is going, and by way of what.

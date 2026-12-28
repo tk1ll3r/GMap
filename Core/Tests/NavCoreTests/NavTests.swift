@@ -153,4 +153,11 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(Say.distance(2000), "2 ki lô mét")
         XCTAssertEqual(Say.duration(3900), "1 giờ 5 phút")
     }
+
+    func testAPinPutRight() {
+        let home = SavedPlace(name: "12 Lê Lợi", address: "Quận 1", coord: Coord(10.7731, 106.7005))
+        let door = Geo.move(home.coord, bearing: 80, meters: 40)
+        XCTAssertEqual(home.moved(to: door), SavedPlace(id: home.id, name: "12 Lê Lợi", address: "Quận 1", coord: door))
+        XCTAssertNil(home.moved(to: Geo.move(home.coord, bearing: 80, meters: 400)), "another house")
+    }
 }

@@ -300,6 +300,8 @@ extension Library {
         // A house number is what the last metres go by.
         spots[spot].map { SavedPlace(name: spot.title, address: $0.address.isEmpty || HouseAddress($0.name) != nil ? $0.name : $0.address, coord: $0.coord) }
     }
+    /// Whether a place is home or work.
+    func spot(_ place: SavedPlace) -> Spot? { Spot.allCases.first { spots[$0]?.coord == place.coord && $0.title == place.name } }
     func note(_ spot: Spot) -> String { spots[spot].map { $0.name == spot.title ? "Đã lưu" : $0.name } ?? "Chưa đặt" }
 }
 
@@ -307,6 +309,7 @@ struct PlaceCard: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var moment: RideMoment
     let place: SavedPlace
+    @State private var moving: Library.Spot?
     var body: some View {
         let isSaved = model.library.isFavourite(place)
         VStack(alignment: .leading, spacing: 14) {
@@ -317,13 +320,21 @@ struct PlaceCard: View {
                     if let fix = moment.fix { Text("Cách \(Say.short(Geo.distance(fix.coord, place.coord)))").font(.subheadline) }
                 }
                 Spacer(minLength: 0)
-                Button { model.library.toggleFavourite(place) } label: {
-                    Image(systemName: isSaved ? "star.fill" : "star").font(.title3).foregroundStyle(.yellow).frame(width: 44, height: 44)
+                if let spot = model.library.spot(place) {
+                    Button { moving = spot } label: { Label("Sửa vị trí", systemImage: "pencil").font(.subheadline.weight(.semibold)).frame(minHeight: 44) }
+                } else {
+                    Button { model.library.toggleFavourite(place) } label: {
+                        Image(systemName: isSaved ? "star.fill" : "star").font(.title3).foregroundStyle(.yellow).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(isSaved ? "Bỏ lưu địa điểm" : "Lưu địa điểm")
                 }
-                .accessibilityLabel(isSaved ? "Bỏ lưu địa điểm" : "Lưu địa điểm")
                 CloseButton { model.back() }
             }
             Button { model.findRoutes(Trip(to: place)) } label: { Label("Chỉ đường", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }.buttonStyle(MainButton())
+        }
+        .sheet(item: $moving) { spot in
+            // The card is about the place as it was.
+            SpotSheet(spot: spot) { if let new = model.library.place(spot) { model.show(new) } else { model.back() } }
         }
     }
 }
