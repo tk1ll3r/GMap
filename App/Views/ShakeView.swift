@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Two shakes of the wrist in place of a button: the switch, and what they do now.
 struct ShakeCard: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var band: BandManager
     @EnvironmentObject var settings: Settings
     var body: some View {
@@ -10,6 +11,7 @@ struct ShakeCard: View {
             Toggle("Lắc cổ tay để điều khiển", isOn: Binding(get: { settings.shake.isOn }, set: { on in glide { settings.shake.isOn = on } }))
             if settings.shake.isOn {
                 if band.isListed, band.needsInstall { Text("Cập nhật app GNavi trên vòng để dùng.").font(.subheadline).foregroundStyle(Color.warning) }
+                if settings.shake.waiting != .nothing, !model.isAlwaysAllowed { AlwaysButton() }
                 NavigationLink { ShakeView() } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 10) {
@@ -48,7 +50,8 @@ struct ShakeView: View {
             Section {
                 choice(.waiting)
                 missing(.waiting)
-            } header: { Text("Khi lắc hai cái") } footer: { Text(settings.shake.waiting == .nothing ? Self.unused : Self.waiting) }
+                if settings.shake.isOn, settings.shake.waiting != .nothing, !model.isAlwaysAllowed { AlwaysButton() }
+            } header: { Text("Khi lắc hai cái") } footer: { Text(settings.shake.waiting == .nothing ? Self.unused : Self.waiting + (model.isAlwaysAllowed ? Self.asleep : Self.awake)) }
             Section {
                 choice(.hud)
                 missing(.hud)
@@ -102,7 +105,28 @@ struct ShakeView: View {
 
     private static let waiting = "Vòng chỉ nghe được cú lắc khi GNavi đang mở, nên iPhone tự mở sẵn một trang chờ có giờ và ngày. "
         + "Vuốt để thoát thì mặt đồng hồ trở lại, tới khi xe chạy hoặc bạn mở GNavi trên iPhone.\n"
-        + "iPhone chờ 30 phút sau lần dùng cuối hoặc sau khi xe dừng, rồi nghỉ cho đỡ tốn pin. Lúc đó, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
+    private static let asleep = "iPhone chờ mà không bật GPS, lắc rồi GPS mới chạy. Đã vuốt đóng GNavi trên iPhone thì mở lại app một lần."
+    private static let awake = "Khi chưa cho phép vị trí Luôn luôn, iPhone phải giữ định vị suốt lúc chờ, nên chỉ chờ 30 phút sau lần dùng cuối. Sau đó, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
     private static let unused = "iPhone không mở sẵn trang chờ trên vòng, đỡ tốn pin hơn."
     private static let moving = "Hai trường hợp này chỉ nhận lắc khi xe đứng yên hoặc nhích chậm. Lúc xe chạy, đường xóc cũng làm rung tay."
+}
+
+/// Without the right to know the place at any time the phone cannot sleep while it waits for a shake.
+private struct AlwaysButton: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Button { model.askAlways() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "location.fill").foregroundStyle(.orange).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Cho phép vị trí Luôn luôn").foregroundStyle(Color.primary)
+                    Text("Để iPhone không phải bật định vị suốt lúc chờ lắc").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Chevron()
+            }
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+    }
 }

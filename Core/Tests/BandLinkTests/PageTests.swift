@@ -210,6 +210,7 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(read(#"{"t":"HELLO","p":{"v":9,"g":23}}"#), .hello(version: 9, shaken))
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"shake","g":17}}"#), .shaken(jolt: 17, isHidden: false))
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"shake","g":9,"z":1}}"#), .shaken(jolt: 9, isHidden: true))
+        XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"shake","g":9,"k":81234}}"#), .shaken(jolt: 9, isHidden: false, number: 81234))
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"hud"}}"#), .shaken(jolt: 0, isHidden: false), "version 10")
         XCTAssertEqual(read(#"{"t":"WATCH_COMMAND","p":{"do":"call"}}"#), .shaken(jolt: 0, isHidden: true), "version 10")
         XCTAssertNil(read(#"{"t":"WATCH_COMMAND"}"#))

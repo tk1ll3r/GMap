@@ -1,7 +1,7 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 12
+export const VERSION = 13
 
 export function blank() {
   return {

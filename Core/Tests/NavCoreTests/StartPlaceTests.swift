@@ -25,10 +25,10 @@ final class StartPlaceTests: XCTestCase {
     }
     func testRoughPlaces() {
         // As at 15:22, indoors.
-        XCTAssertEqual(wait([fix(78, at: 0), fix(76, at: 6.5), fix(62, at: 10)]), 3)
-        XCTAssertEqual(wait([fix(95, at: 0)]), 6)
-        XCTAssertEqual(wait([fix(50, at: 0)]), 3)
-        XCTAssertEqual(wait([fix(140, at: 0)]), 10)
+        XCTAssertEqual(wait([fix(78, at: 0), fix(76, at: 6.5), fix(62, at: 10)]), 2)
+        XCTAssertEqual(wait([fix(95, at: 0)]), 5)
+        XCTAssertEqual(wait([fix(50, at: 0)]), 0)
+        XCTAssertEqual(wait([fix(140, at: 0)]), 8)
         XCTAssertEqual(wait([fix(80, at: 0), fix(12, at: 1)]), 1)
         XCTAssertNil(wait([fix(400, at: 0)]))
         XCTAssertNil(wait([]))

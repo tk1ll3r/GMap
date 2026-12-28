@@ -220,6 +220,8 @@ public final class BandSession {
     private func enter() {
         guest = nil
         question = nil
+        // What was meant for the other app does not count against us.
+        unreadable = 0
         held = leftovers() + held
         pipe = BandPipe(window: policy.window)
         phase = .opening
@@ -442,8 +444,9 @@ public final class BandSession {
         guard let message = read(body, encrypted: payload[1] == 2), let type = message.int(1) else {
             // Sealed with a key we do not have: another app has logged in.
             tally.unreadable += 1
+            guard phase == .open else { return overheard() }
             unreadable += 1
-            if phase == .waiting { overheard() } else if unreadable == 3, login == nil, isReady { lose() }
+            if unreadable == 3, login == nil, isReady { lose() }
             return
         }
         unreadable = 0

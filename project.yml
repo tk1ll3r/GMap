@@ -54,6 +54,7 @@ targets:
         UIAppFonts: [bold.ttf, text.ttf]
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: GNavi dùng vị trí để chỉ đường và báo biển báo, camera phía trước, kể cả khi bạn tắt màn hình lúc đang đi.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Chọn Luôn luôn để lắc vòng là mở được chỉ đường khi iPhone đang trong túi. Lúc chờ, GNavi không bật GPS.
         NSBluetoothAlwaysUsageDescription: GNavi kết nối Xiaomi Band để hiện chỉ dẫn rẽ trên cổ tay.
         NSLocationTemporaryUsageDescriptionDictionary:
           PreciseNavigation: Chỉ đường từng chỗ rẽ cần vị trí chính xác.
@@ -129,8 +130,8 @@ targets:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.9.3"
-    CURRENT_PROJECT_VERSION: "20"
+    MARKETING_VERSION: "1.10.0"
+    CURRENT_PROJECT_VERSION: "21"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
 schemes:

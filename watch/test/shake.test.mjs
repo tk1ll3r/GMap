@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Ear, LISTEN, Shake, clock, keeps, listens } from '../src/common/shake.js'
+import { Call, Ear, LISTEN, Shake, clock, keeps, listens } from '../src/common/shake.js'
 
 const G = 9.80665
 // An arm that swings `hz` times a second with `peak` g sideways, while gravity pulls down.
@@ -107,4 +107,24 @@ test('the shake that has set something off does not set off the next thing', () 
   shake.hush(1000)
   assert.deepEqual(run([[1900, swing(3, 2.5)]], { shake }), [])
   assert.equal(run([[1000, still], [900, swing(3, 2.5)]], { shake: new Shake() }).length, 1)
+})
+test('a shake is said again until the phone answers, under the same number', () => {
+  const call = new Call()
+  assert.equal(call.again(0), null)
+  const body = call.start({ do: 'shake', g: 15 }, 5001234)
+  assert.deepEqual(body, { k: 1234, do: 'shake', g: 15 })
+  const said = []
+  for (let t = 5001234; t < 5031234; t += 20) { const b = call.again(t); if (b) said.push([t - 5001234, b.k]) }
+  assert.deepEqual(said, [1900, 3800, 5700, 7600, 9500, 11400, 13300].map((t) => [t, 1234]))
+  const heard = (type, body) => {
+    call.start({ do: 'shake' }, 6000777)
+    call.heard({ type, body })
+    return call.again(6009000) === null
+  }
+  assert.ok(heard('SESSION_STARTED', {}) && heard('ALERT', {}) && heard('HELLO_ACK', { idle: 1, k: 777 }))
+  // A phone that is back and does not know of it hears it at once.
+  call.start({ do: 'shake' }, 6000777)
+  call.heard({ type: 'HELLO_ACK', body: { idle: 1 } })
+  assert.equal(call.again(6000900).k, 777)
+  assert.ok(!heard('HELLO_ACK', { idle: 1, k: 5 }) && !heard('HELLO_ACK', { idle: 1 }) && !heard('PING', undefined))
 })

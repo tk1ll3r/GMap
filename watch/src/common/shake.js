@@ -75,6 +75,34 @@ export class Ear {
   }
 }
 
+// A shake that the phone has not answered yet. It is said again: Mi Fitness may have had the link just then.
+export class Call {
+  constructor() { this.clear() }
+  clear() { this.body = null }
+  // The number tells the phone that it is still the same shake.
+  start(body, now) {
+    this.body = Object.assign({ k: now % 1000000 }, body)
+    this.at = now
+    this.left = 7
+    return this.body
+  }
+  // The phone has done something, or names the shake that it has heard. A mere greeting comes from a phone that is back and has missed it.
+  heard({ type, body }) {
+    if (['SESSION_STARTED', 'NAVIGATION_UPDATE', 'ALERT'].includes(type)) return this.clear()
+    if (!this.body || type !== 'HELLO_ACK') return
+    if (body.k === this.body.k) this.clear()
+    else this.at = 0
+  }
+  // What to say now, if anything. `gap`: milliseconds since the last time.
+  again(now, gap = 1900) {
+    if (!this.body || now - this.at < gap) return null
+    if (!this.left) this.clear()
+    this.left--
+    this.at = now
+    return this.body
+  }
+}
+
 const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy']
 // The page that waits stands in for the face of the watch.
 export const clock = (d) => ({

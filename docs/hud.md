@@ -23,7 +23,11 @@ Khi vòng đang chờ:
 - Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ, ngày và việc mà cú lắc sẽ làm.
 - Vuốt để thoát thì mặt đồng hồ trở lại. GNavi tự hiện lại khi xe chạy, sau 20 giây ở lần đầu rồi thưa dần tới 10 phút một lần, hoặc khi bạn mở app trên iPhone.
 - Trang bị khuất sau app khác hay sau màn hình tắt vẫn nghe tiếp tối đa 20 phút, nếu vòng cho phép. Lắc lúc đó thì iPhone mở lại trang rồi mới làm việc đã chọn.
-- iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 30 phút sau lần dùng cuối hoặc sau khi xe dừng, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 30 phút, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần.
+- iPhone cần quyền vị trí Luôn luôn. Có quyền này thì trong lúc chờ, định vị chạy ở mức thô nhất (3 km, không dùng GPS), iPhone được ngủ và Bluetooth đánh thức nó khi vòng lắc. Dấu vị trí trên màn hình chỉ hiện khi GPS chạy thật. Chờ được 12 giờ sau lần dùng cuối.
+- Chỉ có quyền Khi dùng app thì iOS hiện dấu vị trí suốt lúc chờ, và iPhone phải thức, nên GNavi chỉ chờ 30 phút.
+- iOS không cho app bắt đầu định vị từ lúc chạy nền, nên app giữ sẵn định vị thô rồi nâng lên khi có cú lắc. Nếu GPS không lên trong 40 giây thì từ lần sau iPhone thức để chờ, định vị ở mức 100 m. Nhật ký có dòng “GPS không lên khi iPhone đang ngủ”.
+- Hết giờ chờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần. iOS không mở lại app đã bị vuốt đóng.
+- Mi Fitness dùng chung kết nối với vòng. Khi nó đăng nhập thì GNavi không đọc được tin của vòng. GNavi đăng nhập lại sau 3 giây, và lâu dần tới 5 phút nếu nó vào liên tục. Từ bản 13, vòng gửi lại cú lắc mỗi 2 giây, tối đa 7 lần, tới khi iPhone nhận được.
 - Chọn “Không làm gì” thì iPhone không mở sẵn trang chờ và không giữ vòng.
 
 Khi HUD đang bật hoặc đang đi, vòng chỉ nghe lúc xe xuống dưới 5 km/h và thôi nghe khi xe vượt 10 km/h, vì đường xóc cũng làm rung tay.
@@ -33,7 +37,7 @@ Mỗi lần mở, trang trên vòng chỉ xin cảm biến một lần. Bản 11
 - Có chọn việc cho lúc HUD bật hoặc lúc đang đi thì trang giữ cảm biến suốt chuyến và bỏ qua cú lắc khi xe chạy. Không chọn thì trả ngay khi HUD hoặc chỉ đường hiện lên.
 - Đã trả mà lại cần nghe, ví dụ đổi việc giữa lúc HUD đang bật, thì iPhone đóng trang và mở trang mới, mất khoảng 3 giây.
 
-Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, iPhone tìm tuyến ngay từ vị trí đang có nếu sai số không quá 30 m, theo kiểu đường đã chọn. Vị trí thô hơn thì chờ thêm: tới 80 m sau 3 giây, 100 m sau 6 giây, 150 m sau 10 giây. Trong lúc tìm mà GPS cho thấy bạn đứng ở chỗ khác thì iPhone tìm lại một lần từ chỗ đó. Vòng báo khi chưa đặt nơi, mất mạng hoặc không có GPS.
+Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, vòng mở bản đồ ngay với dòng “Đang chờ GPS” hoặc “Đang tìm đường”, rồi tuyến hiện lên trên bản đồ đó. iPhone tìm tuyến từ vị trí đang có nếu sai số không quá 50 m, theo kiểu đường đã chọn. Vị trí thô hơn thì chờ thêm: tới 80 m sau 2 giây, 100 m sau 5 giây, 150 m sau 8 giây. Trong lúc tìm mà GPS cho thấy bạn đứng ở chỗ khác thì iPhone tìm lại một lần từ chỗ đó. Đang đứng trong vòng 100 m quanh nơi đó thì vòng báo và chỉ mở bản đồ, 3 phút không đi đâu thì tự đóng. Mất mạng thì vòng báo và giữ bản đồ. Vòng cũng báo khi chưa đặt nơi hoặc không có GPS.
 
 ### Lực lắc
 
@@ -60,7 +64,9 @@ Lắc mà không có gì xảy ra thì mở nhật ký trong Cài đặt:
 
 ## Tự dừng chuyến bỏ quên
 
-Chuyến đi giữ GPS chính xác cả khi tắt màn hình, nên quên bấm dừng là hao pin cả đêm. GNavi tự dừng khi xe đứng yên 1 giờ. Chuyến do cú lắc mở ra mà xe chưa chạy lần nào thì dừng sau 10 phút. Chuyến có tuyến đã chạy dở thì lần mở app sau có câu hỏi đi tiếp.
+Chuyến đi giữ GPS chính xác cả khi tắt màn hình, nên quên bấm dừng là hao pin cả đêm. Xe đứng yên 5 phút mà không ai mở app thì GPS nghỉ, và chạy lại khi iPhone rời chỗ. GNavi tự dừng khi xe đứng yên 1 giờ. Chuyến do cú lắc mở ra mà xe chưa chạy lần nào thì dừng sau 10 phút. Chuyến có tuyến đã chạy dở thì lần mở app sau có câu hỏi đi tiếp.
+
+Trong nhà, GPS tự báo tốc độ 2 đến 4 m/s dù iPhone nằm yên. Tối 28/12/2026 một chuyến bỏ quên chạy 80 phút vì vậy. Giờ tốc độ chỉ được tính khi iPhone cũng rời chỗ xa hơn sai số.
 
 ## Ẩn thông báo khi xem bản đồ
 

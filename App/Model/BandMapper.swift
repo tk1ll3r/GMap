@@ -52,7 +52,7 @@ final class BandMapper {
     var isShowing: Bool { isOpen && feed.isShowing }
     private var window: MapWindow { BandLayout.window(look, isRoute: route != nil) }
 
-    /// `route` nil: riding without one.
+    /// `route` nil: riding without one, or it is still being looked for.
     func start(_ route: Route?) {
         stop()
         feed = MapFeed()
@@ -87,7 +87,9 @@ final class BandMapper {
     func route(_ new: Route) {
         // The next fix says where on this one the rider is. By the old place it would be planned from the wrong end.
         rider = nil
+        let isFirst = route == nil
         lay(new)
+        if isFirst { planner = MapPlanner(look, window: window) }
     }
     private func lay(_ new: Route) {
         route = MapRoute(new, isTurned: isTurned, after: route)

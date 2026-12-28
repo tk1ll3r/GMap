@@ -25,6 +25,8 @@ public struct BandStandby: Equatable, Sendable {
 
     public init() {}
 
+    /// The Band has been told to open it, and it has not answered yet.
+    public var isOpening: Bool { if case .opening = place { return true } else { return isClosing } }
     public var isThere: Bool { if case .there = place { return true } else { return false } }
 
     /// To be called every second while the link is up. `wanted`: a shake would be of use now. `isOpen`: the page has just spoken.

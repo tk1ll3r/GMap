@@ -64,7 +64,8 @@ public struct RideWire: Sendable {
         /// From the Band: "stop" is a button, "again" a message that never came.
         case command(String)
         /// Two shakes of the wrist. `jolt`: the strongest, in tenths of a g. `isHidden`: the page is behind another app or the dark glass.
-        case shaken(jolt: Int, isHidden: Bool)
+        /// `number`: from version 13 on the page says it again until it is answered.
+        case shaken(jolt: Int, isHidden: Bool, number: Int? = nil)
         case receipt(Receipt)
         /// The rider's choices have arrived.
         case settled
@@ -123,7 +124,7 @@ public struct RideWire: Sendable {
         case "BYE": return .bye
         case "WATCH_COMMAND":
             switch p["do"] as? String {
-            case "shake": return .shaken(jolt: p["g"] as? Int ?? 0, isHidden: p["z"] as? Int == 1)
+            case "shake": return .shaken(jolt: p["g"] as? Int ?? 0, isHidden: p["z"] as? Int == 1, number: p["k"] as? Int)
             // Pages before version 11 have a word for each.
             case "hud": return .shaken(jolt: 0, isHidden: false)
             case "call": return .shaken(jolt: 0, isHidden: true)

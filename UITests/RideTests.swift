@@ -648,7 +648,9 @@ final class RideTests: XCTestCase {
         tap(line("Nhà"), "home")
         tap(app.buttons["Xoá"], "remove")
         tap(app.buttons["Xoá vị trí"], "remove, yes")
-        XCTAssertTrue(line("Nhà").waitForExistence(timeout: 5) && line("Nhà").label.contains("Chưa đặt"), "home is still there")
+        // The line is there while the page before it still slides away, with its old words.
+        let gone = expectation(for: NSPredicate(format: "label CONTAINS %@", "Chưa đặt"), evaluatedWith: line("Nhà"))
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed, "home is still there")
     }
 
     func testOtherScreens() {

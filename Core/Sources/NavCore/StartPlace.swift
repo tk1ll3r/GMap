@@ -8,7 +8,7 @@ public struct StartPlace: Equatable, Sendable {
     private var asked: Fix?
     private var isSecond = false
     /// Metres of doubt that are good enough after so many seconds. Wi-Fi alone gives 65 to 80.
-    private static let doubts: [(after: Double, meters: Double)] = [(0, 30), (3, 80), (6, 100), (10, 150)]
+    private static let doubts: [(after: Double, meters: Double)] = [(0, 50), (2, 80), (5, 100), (8, 150)]
     /// Seconds a place may be old. After `patience` without a new one the phone has not moved, and an older one will do.
     private static let fresh = 10.0, old = 120.0, patience = 2.0
 

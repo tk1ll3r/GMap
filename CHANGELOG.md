@@ -1,5 +1,14 @@
 # Các bản đã phát hành
 
+## 1.10.0 (28/12/2026)
+
+- Lắc để về nhà hoặc tới cơ quan: bản đồ mở ngay trên vòng, đường đi hiện lên sau khi tìm xong. Trước đây vòng ở lại màn hình chờ tới lúc có đường. Lắc khi đang ở nhà cũng mở bản đồ, 3 phút không đi đâu thì tự đóng.
+- Chờ cú lắc không còn bật định vị liên tục: iPhone ngủ, vòng lắc thì mới thức và bật GPS. Cần chọn Luôn luôn khi iPhone hỏi quyền vị trí. Có quyền này thì chờ được 12 giờ thay cho 30 phút.
+- Xe đứng yên 5 phút thì GPS nghỉ, chạy lại khi iPhone rời chỗ. Sai số GPS trong nhà không còn bị tính là xe đang chạy, nên chuyến bỏ quên tự dừng đúng giờ.
+- Vòng ra xa rồi về gần: iPhone nối lại ngay, không còn tự ngắt mỗi phút.
+- Mi Fitness giành vòng lúc đang chờ lắc: iPhone giữ kết nối và vào lại sau vài giây. Cú lắc rơi đúng lúc đó được vòng gửi lại.
+- App trên vòng lên bản 13. Cập nhật trong tab Đồng hồ.
+
 ## 1.9.3 (28/12/2026)
 
 - Lắc để về nhà hoặc tới cơ quan: có đường nhanh hơn. Trước đây iPhone nằm yên có thể đợi vị trí mới tới 12 giây; giờ dùng ngay vị trí đang có nếu đủ chính xác, và tìm lại nếu GPS cho thấy bạn đứng ở chỗ khác.
