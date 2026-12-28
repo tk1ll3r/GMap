@@ -11,11 +11,18 @@ final class RideActivity {
     private var activity: Activity<RideAttributes>?
     private var shown: State?
     private var shownAt = Date.distantPast
+    /// A ride that began with the screen off still waits for its card.
+    private(set) var isDue = false
 
     /// The card is there, and nobody has wiped it away.
     var isOn: Bool { activity.map { $0.activityState == .active || $0.activityState == .stale } ?? false }
-    /// Only works while the app is on screen.
-    func start(_ destination: String, _ state: State) {
+    /// Only works while the app is on screen. `mayOpen` false: a card that is there goes on under its old name, and the right one has to wait.
+    func start(_ destination: String, _ state: State, mayOpen: Bool = true) {
+        isDue = !mayOpen
+        guard mayOpen else {
+            shownAt = .distantPast
+            return update(state)
+        }
         clear()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { Journal.add(.app, "Live Activity bị tắt trong Cài đặt"); return }
         do {
@@ -42,12 +49,14 @@ final class RideActivity {
     }
     /// The last state stays for a minute, then the card goes away by itself.
     func arrive(_ state: State) {
+        isDue = false
         guard let activity else { return }
         self.activity = nil
         let last = ActivityContent(state: state, staleDate: nil)
         Task { await activity.end(last, dismissalPolicy: .after(Date().addingTimeInterval(60))) }
     }
     func stop() {
+        isDue = false
         guard let activity else { return }
         self.activity = nil
         Task { await activity.end(nil, dismissalPolicy: .immediate) }

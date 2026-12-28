@@ -1,4 +1,4 @@
-# HUD, lắc vòng và ẩn thông báo
+# HUD, lắc cổ tay và ẩn thông báo
 
 ## HUD
 
@@ -8,21 +8,44 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 Đoạn đường phía trước đoán từ ô bản đồ: app đi thẳng theo con đường đang chạy, tối đa 1,2 km. Rẽ sang đường khác thì đoán lại.
 
-## Lắc vòng để bật HUD
+## Lắc cổ tay
 
-Bật công tắc trong thẻ HUD rồi lắc cổ tay hai cái. iPhone có thể khoá màn hình và nằm trong túi.
+Bật “Lắc cổ tay để điều khiển” trong tab Đồng hồ, bấm vào thẻ để chọn việc. Cùng một cú lắc hai cái làm việc khác nhau tuỳ lúc:
 
-- Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ và ngày thay cho mặt đồng hồ.
+| Lúc lắc | Chọn được | Mặc định |
+|---|---|---|
+| Vòng đang chờ | bật HUD, mở bản đồ không cần tuyến, dẫn đường về nhà, dẫn đường tới cơ quan, không làm gì | bật HUD |
+| HUD đang bật | tắt HUD, đọc tên đường và biển phía trước, bật tắt giọng đọc, dẫn đường về nhà hoặc tới cơ quan | không làm gì |
+| Đang đi | đọc lại chỉ dẫn, bật tắt giọng đọc, đổi bản đồ và chữ | không làm gì |
+
+Khi vòng đang chờ:
+
+- Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ, ngày và việc mà cú lắc sẽ làm.
 - Vuốt để thoát thì mặt đồng hồ trở lại. GNavi tự hiện lại khi xe chạy, sau 20 giây ở lần đầu rồi thưa dần tới 10 phút một lần, hoặc khi bạn mở app trên iPhone.
-- Trang bị khuất sau app khác hay sau màn hình tắt vẫn nghe tiếp tối đa 20 phút, nếu vòng cho phép. Lắc lúc đó thì iPhone mở lại trang rồi bật HUD.
-- Ba cú giật mạnh hơn trọng lực 0,8 g trong 1,2 giây được tính là lắc. Ngưỡng nằm ở `watch/src/common/shake.js`.
+- Trang bị khuất sau app khác hay sau màn hình tắt vẫn nghe tiếp tối đa 20 phút, nếu vòng cho phép. Lắc lúc đó thì iPhone mở lại trang rồi mới làm việc đã chọn.
 - iPhone giữ kết nối với vòng và định vị ở mức tiết kiệm tới 2 giờ sau lần dùng cuối, rồi thả ra. iOS không cho app mở GPS từ lúc chạy nền, nên app phải giữ sẵn. Hết 2 giờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần.
-- Đang dẫn đường thì lắc không có tác dụng.
+- Chọn “Không làm gì” thì iPhone không mở sẵn trang chờ và không giữ vòng.
 
-Lắc mà HUD không bật thì mở nhật ký trong Cài đặt:
+Khi HUD đang bật hoặc đang đi, vòng chỉ nghe lúc xe xuống dưới 5 km/h và thôi nghe khi xe vượt 10 km/h, vì đường xóc cũng làm rung tay.
 
-- “Tay lắc mạnh nhất … g”: không có dòng này hoặc số nhỏ hơn 0,8 nghĩa là lắc chưa đủ mạnh.
+Dẫn đường về nhà hoặc tới cơ quan cần đặt nơi đó trước, trong Cài đặt, mục Nhà và cơ quan. Lắc xong, iPhone chờ GPS chính xác tới 30 m (lâu nhất 12 giây) rồi mới tìm tuyến, theo kiểu đường đã chọn. Vòng báo khi chưa đặt nơi, mất mạng hoặc không có GPS.
+
+### Lực lắc
+
+Ba cú giật trong 1,2 giây được tính là lắc. Mỗi cú phải mạnh hơn trọng lực 0,6 g ở mức Nhẹ, 0,8 g ở mức Vừa và 1,3 g ở mức Mạnh. Các số này đặt theo vòng ảo và tính toán, chưa đo trên nhiều cổ tay. Phần Lắc thử trong trang cài đặt cho biết cú mạnh nhất vòng đo được.
+
+Lắc mà không có gì xảy ra thì mở nhật ký trong Cài đặt:
+
+- “Tay lắc mạnh nhất … g”: không có dòng này hoặc số nhỏ hơn mức đã chọn nghĩa là lắc chưa đủ mạnh.
 - “App trên vòng bị khuất … s, trong đó nghe được cú lắc … s”: cho biết vòng có để app nghe tiếp khi màn hình tắt không. Tài liệu của Xiaomi không nói rõ, và vòng ảo không thử được.
+
+### Những việc đã xét và bỏ
+
+- Dừng chuyến: lắc nhầm một lần là mất chỉ dẫn giữa đường. Trên vòng chạm vào màn hình rồi bấm Dừng.
+- Lưu camera: phải chọn loại và tốc độ, lắc nhầm thì để lại camera sai trong danh sách.
+- Gọi điện, nhắn tin: iOS bắt phải chạm trên iPhone mới gửi được.
+- Tìm iPhone, chỉnh nhạc: vòng có sẵn.
+- Gán hai việc cho hai kiểu lắc: phải chờ xem người dùng còn lắc nữa không, nên việc nào cũng chậm đi. Cần số đo từ tay thật trước đã.
 
 ### Các cách khác đã xem
 

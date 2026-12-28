@@ -56,12 +56,28 @@ test('the strongest jolt is told once', () => {
   assert.equal(shake.tell(), 12)
   assert.equal(shake.tell(), 0)
 })
-test('only the waiting page listens, hidden not for ever', () => {
-  assert.equal(listens('wait', 1, 0), true)
-  assert.equal(listens('wait', 1, 60000), true)
-  assert.equal(listens('wait', 1, LISTEN), false)
+test('the rider chooses how hard to shake', () => {
+  const parts = (peak) => [[1000, still], [700, swing(3, peak)], [1000, still]]
+  const count = (jolt, peak) => run(parts(peak), { shake: new Shake({ jolt }) }).length
+  // A swing of 1.4 g is felt as 0.7 on top of gravity, one of 2 g as 1.2, one of 2.8 g as 2.
+  assert.deepEqual([0.6, 0.8, 1.3].map((jolt) => count(jolt, 1.4)), [1, 0, 0])
+  assert.deepEqual([0.6, 0.8, 1.3].map((jolt) => count(jolt, 2)), [1, 1, 0])
+  assert.deepEqual([0.6, 0.8, 1.3].map((jolt) => count(jolt, 2.8)), [1, 1, 1])
+})
+test('walking and raising the arm are no shakes, however light they may be', () => {
+  const shake = () => new Shake({ jolt: 0.6 })
+  assert.deepEqual(run([[10000, swing(1.8, 0.9)]], { shake: shake() }), [])
+  assert.deepEqual(run([[1000, still], [500, swing(1, 1.2)], [3000, still]], { shake: shake() }), [])
+})
+test('the page listens as long as the phone wants it, hidden not for ever', () => {
+  assert.equal(listens('wait', 8, 0), true)
+  assert.equal(listens('wait', 8, 60000), true)
+  assert.equal(listens('wait', 8, LISTEN), false)
   assert.equal(listens('wait', 0, 0), false)
-  assert.equal(listens('ride', 1, 0), false)
+  assert.equal(listens('ride', 8, 0), true)
+  assert.equal(listens('ride', 8, 60000), false)
+  assert.equal(listens('ride', 0, 0), false)
+  assert.equal(listens('end', 8, 0), false)
 })
 test('the time stands in for the face of the watch', () => {
   assert.deepEqual(clock(new Date(2026, 11, 28, 7, 5)), { time: '07:05', day: 'Thứ hai, 28/12' })

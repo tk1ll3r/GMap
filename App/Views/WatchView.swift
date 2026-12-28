@@ -110,6 +110,7 @@ struct WatchView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         HudCard()
+        ShakeCard()
         QuietCard()
         if settings.hud {
             FactCard(symbol: battery.symbol, colour: battery.colour, label: battery.label, value: battery.value)

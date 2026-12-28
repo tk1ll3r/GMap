@@ -1,4 +1,4 @@
-# The Band page on Xiaomi's own emulator: it opens, feels two shakes of the wrist and shows the HUD.
+# The Band page on Xiaomi's own emulator: it opens, feels two shakes of the wrist and tells the phone.
 name: Band emulator
 
 on:
@@ -28,11 +28,15 @@ jobs:
         run: |
           LOG=shake.log scripts/band-demo.sh watch/test/demo-shake.js shake.png "2 shake 1"
           grep -o 'to phone: {"t":"WATCH_COMMAND".*' shake.log | tee said.txt
-          grep -q '"do":"hud"' said.txt
+          grep -q '"do":"shake"' said.txt
       - name: Do not shake it
         run: |
           LOG=still.log scripts/band-demo.sh watch/test/demo-shake.js still.png "4"
-          ! grep -q '"do":"hud"' still.log
+          ! grep -q '"do":"shake"' still.log
+      - name: Shake it at a red light, then on the road
+        run: |
+          LOG=ride.log scripts/band-demo.sh watch/test/demo-shake-ride.js ride.png "1 shake 9 shake 1"
+          test "$(grep -c 'to phone:.*"do":"shake"' ride.log)" = 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:

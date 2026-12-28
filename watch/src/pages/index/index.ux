@@ -5,7 +5,7 @@
       <text class="time">{{time}}</text>
       <text class="day">{{day}}</text>
       <image class="badge" src="/common/logo.png"></image>
-      <text class="hint">{{called ? 'Đang bật HUD…' : 'Lắc hai cái để bật HUD'}}</text>
+      <text class="hint">{{called ? busy : hint}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
     <div class="wait" if="{{phase === 'wait' && (lost || !(called || idle && shake && !deaf))}}">
@@ -100,7 +100,7 @@ const FOLDER = 'internal://cache/map/'
 const TELL = 500
 // So long after a piece of a picture the Band is still busy with it.
 const BUSY = 400
-// The phone gets this long to put up the HUD after a shake.
+// The phone gets this long to do what a shake is for.
 const PATIENCE = 6000
 // How often the page says that it is still there, while it waits for the phone and while the phone waits for it.
 const CALL = 1500
@@ -293,6 +293,7 @@ export default {
   },
   feel() {
     const wanted = listens(this.phase, this.shake, this.away(Date.now()))
+    if (wanted) this.wrist.jolt = this.shake / 10
     if (wanted === this.feeling) return
     this.feeling = wanted
     if (!wanted) return sensor.unsubscribeAccelerometer()
@@ -316,7 +317,8 @@ export default {
   shaken() {
     vibrator.vibrate({ mode: 'short' })
     // A hidden page has to be opened first.
-    this.send('WATCH_COMMAND', { do: this.isShown ? 'hud' : 'call' })
+    this.send('WATCH_COMMAND', { do: 'shake', g: this.wrist.tell(), z: this.isShown ? undefined : 1 })
+    if (this.phase !== 'wait') return
     this.called = 1
     this.later(PATIENCE, () => { this.called = 0 })
   },

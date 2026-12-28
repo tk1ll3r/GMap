@@ -6,9 +6,9 @@ const UNITS = [1, 9.80665]
 
 export class Shake {
   // Every shake goes there and back, and each turning point is a jolt. Two shakes make four; three are enough.
-  // jolt: g on top of gravity. calm: below this the next one may count. within, rest: milliseconds.
-  constructor({ jolt = 0.8, calm = 0.4, count = 3, within = 1200, rest = 2000 } = {}) {
-    Object.assign(this, { jolt, calm, count, within, rest })
+  // jolt: g on top of gravity; below half of it the next one may count. within, rest: milliseconds.
+  constructor({ jolt = 0.8, count = 3, within = 1200, rest = 2000 } = {}) {
+    Object.assign(this, { jolt, count, within, rest })
     this.reset()
   }
   reset() {
@@ -26,7 +26,7 @@ export class Shake {
     this.mean = this.mean ? this.mean + (size - this.mean) * 0.05 : size
     const force = size / (this.mean > 3.5 ? UNITS[1] : UNITS[0]) - 1
     this.most = Math.max(this.most, force)
-    if (force < this.calm) this.isHigh = false
+    if (force < this.jolt / 2) this.isHigh = false
     if (force < this.jolt || this.isHigh) return false
     this.isHigh = true
     if (now < this.quietUntil) return false
@@ -47,9 +47,9 @@ export class Shake {
 // How long a hidden page goes on listening, where the Band lets it: every sample costs battery.
 export const LISTEN = 20 * 60 * 1000
 
-// Whether to listen to the wrist: only while the page waits for something to do, on a ride it is the road that shakes the arm.
-// `hidden`: milliseconds behind another app or the dark glass, 0 while the page is shown.
-export const listens = (phase, shake, hidden) => phase === 'wait' && !!shake && hidden < LISTEN
+// Whether to listen to the wrist. On a ride the phone asks for it only while standing: the road shakes the arm, too.
+// `shake`: what counts as a jolt, in tenths of a g, 0 for nothing. `hidden`: milliseconds behind another app or the dark glass, 0 while the page is shown.
+export const listens = (phase, shake, hidden) => !!shake && (phase === 'wait' ? hidden < LISTEN : phase === 'ride' && !hidden)
 
 const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy']
 // The page that waits stands in for the face of the watch.

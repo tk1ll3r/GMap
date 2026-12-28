@@ -1,5 +1,11 @@
 # Các bản đã phát hành
 
+## 1.9.0 (28/12/2026)
+
+- Chọn việc cho cú lắc cổ tay, riêng cho lúc vòng đang chờ, lúc HUD đang bật và lúc đang đi: bật HUD, mở bản đồ, dẫn đường về nhà hoặc tới cơ quan, đọc lại chỉ dẫn, bật tắt giọng đọc, đổi bản đồ và chữ. Có ba mức lực lắc và chỗ lắc thử. Ở tab Đồng hồ, thẻ Lắc cổ tay.
+- Trang đặt và sửa vị trí Nhà, Cơ quan bằng cách kéo bản đồ dưới ghim. Ở Cài đặt, mục Nhà và cơ quan, hoặc nút Sửa vị trí trên thẻ Nhà.
+- App trên vòng lên bản 11. Cập nhật trong tab Đồng hồ.
+
 ## 1.8.0 (28/12/2026)
 
 - Lắc vòng là ra HUD, không phải mở GNavi trên vòng trước: iPhone tự mở sẵn trang chờ. Trang chờ hiện giờ và ngày.

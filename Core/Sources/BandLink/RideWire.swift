@@ -61,8 +61,10 @@ public struct RideWire: Sendable {
         case pong
         /// The page is closing or the glass has gone dark.
         case bye
-        /// From the Band: "stop" is a button, "hud" two shakes of the wrist, "call" the same while the page is hidden, "again" a message that never came.
+        /// From the Band: "stop" is a button, "again" a message that never came.
         case command(String)
+        /// Two shakes of the wrist. `jolt`: the strongest, in tenths of a g. `isHidden`: the page is behind another app or the dark glass.
+        case shaken(jolt: Int, isHidden: Bool)
         case receipt(Receipt)
         /// The rider's choices have arrived.
         case settled
@@ -119,7 +121,14 @@ public struct RideWire: Sendable {
         case "HELLO": return .hello(version: p["v"] as? Int ?? 0, receipt(p))
         case "PONG": return .pong
         case "BYE": return .bye
-        case "WATCH_COMMAND": return (p["do"] as? String).map { .command($0) }
+        case "WATCH_COMMAND":
+            switch p["do"] as? String {
+            case "shake": return .shaken(jolt: p["g"] as? Int ?? 0, isHidden: p["z"] as? Int == 1)
+            // Pages before version 11 have a word for each.
+            case "hud": return .shaken(jolt: 0, isHidden: false)
+            case "call": return .shaken(jolt: 0, isHidden: true)
+            case let word: return word.map { .command($0) }
+            }
         case "RASTER_RECEIPT": return .receipt(receipt(p))
         case "SETTINGS_ACK": return .settled
         default: return nil

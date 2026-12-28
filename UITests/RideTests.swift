@@ -47,6 +47,7 @@ final class RideTests: XCTestCase {
         for _ in 0..<5 where element.frame.maxX > app.frame.maxX { spot(0.8).press(forDuration: 0.05, thenDragTo: spot(0.2)) }
     }
     /// Down the page until the element can be touched.
+    private func scroll(back element: XCUIElement) { for _ in 0..<5 where !(element.exists && element.isHittable) { app.swipeDown() } }
     private func scroll(to element: XCUIElement) { for _ in 0..<5 where !(element.exists && element.isHittable) { app.swipeUp() } }
 
     private func launch(_ more: [String] = [], size: String = "XXXL", look: String = "dark") {
@@ -570,13 +571,34 @@ final class RideTests: XCTestCase {
         tap(hud, "switch of the HUD")
         XCTAssertTrue(cameras.waitForNonExistence(timeout: 5), "the HUD does not go off")
 
-        let shake = app.switches["Lắc vòng để bật HUD"].firstMatch
+        let shake = app.switches["Lắc cổ tay để điều khiển"].firstMatch, deeds = line("Vòng đang chờ")
         scroll(to: shake)
         tap(shake, "switch for shaking")
-        XCTAssertTrue(text("lắc cổ tay hai cái").waitForExistence(timeout: 5), "nobody says how to shake")
-        shot("66 lắc vòng để bật HUD", after: 1)
+        XCTAssertTrue(text("iPhone cứ để trong túi").waitForExistence(timeout: 5), "nobody says how to shake")
+        scroll(to: deeds)
+        shot("66 lắc cổ tay", after: 1)
+        tap(deeds, "what a shake does")
+        shot("66a việc cho cú lắc", after: 1)
+        choose("Dẫn đường về nhà", for: "Vòng đang chờ")
+        choose("Tắt HUD", for: "HUD đang bật")
+        choose("Đọc lại chỉ dẫn", for: "Đang đi")
+        shot("66b đã chọn", after: 1)
+        // Home has no place yet: the way to it is right here.
+        let home = line("Vị trí Nhà")
+        scroll(back: home)
+        tap(home, "where home is")
+        placeHome()
+        XCTAssertTrue(home.waitForExistence(timeout: 5), "saving does not lead back")
+        XCTAssertFalse(home.label.contains("Chưa đặt"), "home is not saved")
+        choose("Bật HUD", for: "Vòng đang chờ")
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5), "home is still asked for")
+        app.swipeUp()
+        shot("66c lực lắc và lắc thử", after: 1)
+        back()
+        XCTAssertTrue(deeds.waitForExistence(timeout: 5) && deeds.label.contains("Đọc lại chỉ dẫn"), "the choices are not kept")
+        scroll(back: shake)
         tap(shake, "switch for shaking, off")
-        XCTAssertTrue(text("lắc cổ tay hai cái").waitForNonExistence(timeout: 5), "shaking does not go off")
+        XCTAssertTrue(deeds.waitForNonExistence(timeout: 5), "shaking does not go off")
 
         let quiet = app.switches["Ẩn thông báo khi xem bản đồ"].firstMatch
         scroll(to: quiet)
@@ -585,6 +607,52 @@ final class RideTests: XCTestCase {
         shot("67 ẩn thông báo", after: 1)
         tap(quiet, "switch for notifications, off")
         XCTAssertTrue(text("vòng chuyển sang Không làm phiền").waitForNonExistence(timeout: 5), "hiding notifications does not go off")
+    }
+
+    /// Pulls the map a little under the pin and saves.
+    private func placeHome() {
+        let save = app.buttons["Lưu vị trí Nhà"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "there is nothing to save with")
+        shot("67a vị trí Nhà", after: 4)
+        let map = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        map.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.32)))
+        shot("67b kéo bản đồ dưới ghim", after: 3)
+        XCTAssertTrue(save.isEnabled, "no place under the pin")
+        tap(save, "save home")
+    }
+    /// A line that opens a menu, and one of its choices.
+    private func choose(_ choice: String, for name: String) {
+        scroll(to: line(name))
+        tap(line(name), name)
+        tap(app.buttons[choice].firstMatch, choice)
+    }
+
+    /// Home and work: set in the Settings, put right from the card on the map, and removed.
+    func testHomeAndWork() {
+        launch()
+        tab("Cài đặt")
+        tap(line("Nhà và cơ quan"), "home and work")
+        shot("80 nhà và cơ quan", after: 1)
+        tap(line("Nhà"), "home")
+        placeHome()
+        XCTAssertTrue(line("Nhà").waitForExistence(timeout: 5) && !line("Nhà").label.contains("Chưa đặt"), "home is not saved")
+        shot("81 đã đặt Nhà", after: 1)
+        back()
+        tab("Dẫn đường")
+        tap(app.buttons["Nhà"].firstMatch, "home on the map")
+        let change = app.buttons["Sửa vị trí"]
+        XCTAssertTrue(change.waitForExistence(timeout: 5), "the card of home has no way to change it")
+        shot("82 thẻ Nhà", after: 2)
+        tap(change, "change")
+        placeHome()
+        XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 5), "the card is gone")
+        tap(app.buttons["Đóng"].firstMatch, "close the card")
+        tab("Cài đặt")
+        tap(line("Nhà và cơ quan"), "home and work")
+        tap(line("Nhà"), "home")
+        tap(app.buttons["Xoá"], "remove")
+        tap(app.buttons["Xoá vị trí"], "remove, yes")
+        XCTAssertTrue(line("Nhà").waitForExistence(timeout: 5) && line("Nhà").label.contains("Chưa đặt"), "home is still there")
     }
 
     func testOtherScreens() {

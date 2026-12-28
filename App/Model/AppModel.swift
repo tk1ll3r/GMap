@@ -103,6 +103,8 @@ final class AppModel: ObservableObject {
     private var hudTimer: Timer?
     /// Runs as long as a shake of the Band may switch the HUD on.
     private var shakeTimer: Timer?
+    private var shakeGate = ShakeGate()
+    private var isTryingShake = false
     private var trail = Trail()
     /// When somebody was last on a ride or looked at the app.
     private var usedAt = Date()
@@ -213,7 +215,7 @@ final class AppModel: ObservableObject {
         }
         band.onShake = { [weak self] in self?.shaken() }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
-        settings.$hudShake.combineLatest(band.$isSetUp).map { $0 && $1 }.removeDuplicates().sink { [weak self] in self?.awaitShake($0) }.store(in: &links)
+        settings.$shake.combineLatest(band.$isSetUp).sink { [weak self] in self?.awaitShake($0, $1) }.store(in: &links)
         settings.$bandQuiet.sink { [weak self] in self?.band.hushes = $0 }.store(in: &links)
         settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
@@ -226,8 +228,10 @@ final class AppModel: ObservableObject {
         isOnScreen = true
         location.setOnScreen(true)
         location.askAgain()
-        awaitShake(settings.hudShake && band.isSetUp)
+        awaitShake(settings.shake, band.isSetUp)
         wakeHud()
+        // Set off by a shake, with the phone in the pocket.
+        if isRiding, activity.isDue { startActivity() }
         band.giveBackQuiet()
         // The rider may have copied roads by cable in the meantime.
         Task { await roads.scan() }
@@ -329,12 +333,14 @@ final class AppModel: ObservableObject {
     func show(_ place: SavedPlace) {
         guard !isDriving else { return }
         if stage == .roaming { stopDriving() }
+        errand = nil
         cancelSearch()
         following = false
         stage = .place(place)
         focus = place.coord
     }
     func back() {
+        errand = nil
         cancelSearch()
         waitingSince = nil
         if case .choosing(let trip) = stage { stage = .place(trip.destination) } else { stage = .browse }
@@ -398,6 +404,7 @@ final class AppModel: ObservableObject {
                     loading = false
                     startWith = nil
                     stage = .place(trip.destination)
+                    giveUp(error.localizedDescription)
                     return
                 }
                 search = all
@@ -507,9 +514,7 @@ final class AppModel: ObservableObject {
         roadChanged()
         savedAt = .distantPast
         rideStarted()
-        var first = activityState(nil)
-        first.instruction = route.maneuvers[0].text
-        activity.start(trip.destination.name, first)
+        startActivity(route.maneuvers[0].text)
         band.startRide(to: trip.destination.name, route)
         say(route.maneuvers[0].text, urgent: false)
     }
@@ -549,11 +554,19 @@ final class AppModel: ObservableObject {
         speedWatch = SpeedWatch()
         rideStarted()
         Journal.add(.route, "Bắt đầu đi không có tuyến")
-        activity.start("Đi không có tuyến", roadState)
+        startActivity()
         band.startRide(to: "Đi không có tuyến", nil)
         if let fix { roam(fix) }
     }
+    /// The card on the lock screen. `first`: what it says before anything is known of the way.
+    private func startActivity(_ first: String? = nil) {
+        guard case .driving(let trip) = stage else { return activity.start("Đi không có tuyến", roadState, mayOpen: isOnScreen) }
+        var state = activityState(progress)
+        if let first { state.instruction = first }
+        activity.start(trip.destination.name, state, mayOpen: isOnScreen)
+    }
     private func rideStarted() {
+        errand = nil
         location.set(.ride)
         location.askPrecise()
         UIApplication.shared.isIdleTimerDisabled = true
@@ -671,7 +684,7 @@ final class AppModel: ObservableObject {
             }
         }
         guard !isRiding else { return }
-        location.set(isAwake && state != .resting ? .ride : isAwake || shakeTimer != nil ? .rest : .idle)
+        location.set(errand != nil || isAwake && state != .resting ? .ride : isAwake || shakeTimer != nil ? .rest : .idle)
         if state == .on, !hudRuns {
             hudRuns = true
             leaveRoad()
@@ -696,15 +709,19 @@ final class AppModel: ObservableObject {
         followHud()
     }
 
-    // MARK: Two shakes of the Band switch the HUD on
+    // MARK: Two shakes of the Band
 
     /// So long after the last ride or the last look at the app the Band is let go, and the phone may sleep.
     private static let shakeLasts = 7200.0
-    /// The phone has to be ready beforehand: iOS lets nobody begin with the GPS in the background, so it goes on with rough places,
-    /// and the link to the Band is held. To be switched on while the app is on screen.
-    private func awaitShake(_ on: Bool) {
+    /// While no ride is on, the phone has to be ready beforehand: iOS lets nobody begin with the GPS in the background, so it goes on
+    /// with rough places, and the link to the Band is held. To be switched on while the app is on screen.
+    private func awaitShake(_ plan: ShakePlan, _ isSetUp: Bool) {
         usedAt = Date()
-        band.awaitShake(on)
+        let deed = plan.waiting
+        let call = !isSetUp || !plan.isOn ? nil : isTryingShake ? BandManager.ShakeCall(jolt: plan.force.jolt, hint: "Lắc thử hai cái", busy: "Đã nhận cú lắc")
+            : deed == .nothing ? nil : BandManager.ShakeCall(jolt: plan.force.jolt, hint: deed.hint, busy: deed.busy)
+        band.awaitShake(call)
+        let on = call != nil
         guard on != (shakeTimer != nil) else { return }
         shakeTimer?.invalidate()
         shakeTimer = nil
@@ -718,20 +735,102 @@ final class AppModel: ObservableObject {
     private func tickShake() {
         if isOnScreen || isRiding || hudRuns { usedAt = Date() } else if -usedAt.timeIntervalSinceNow > Self.shakeLasts {
             Journal.add(.band, "Thôi chờ lắc vòng, mở app để chờ tiếp")
-            awaitShake(false)
+            awaitShake(settings.shake, false)
         }
     }
+    /// The page about shaking is open: a shake is only counted there.
+    func tryShake(_ on: Bool) {
+        guard on != isTryingShake else { return }
+        isTryingShake = on
+        if on { band.forgetFelt() }
+        awaitShake(settings.shake, band.isSetUp)
+    }
+    private var shakeMoment: ShakePlan.Moment { isRiding ? .ride : hudRuns ? .hud : .waiting }
+    /// Tells the page whether to feel for a shake now. `speed`: metres per second.
+    private func listen(_ speed: Double?) {
+        shakeGate.update(speed)
+        let plan = settings.shake, isOfUse = plan[shakeMoment] != .nothing || isTryingShake && !isRiding
+        band.feels = plan.isOn && isOfUse && shakeGate.isOpen ? plan.force.jolt : 0
+    }
     private func shaken() {
-        guard settings.hudShake, !isRiding else { return }
-        Journal.add(.band, "Lắc vòng: bật HUD")
-        guard !locationDenied else { return band.tell("Chưa bật được HUD", "Cho GNavi dùng vị trí trên iPhone") }
-        if settings.hud { showHud() } else { settings.hud = true }
+        let moment = shakeMoment, deed = settings.shake[moment]
+        // What was shaken while standing may arrive when the rider is off again.
+        guard settings.shake.isOn, moment == .waiting || shakeGate.isOpen, !(isTryingShake && !isRiding) else { return }
+        guard deed != .nothing else { return }
+        Journal.add(.band, "\(moment.title), lắc: \(deed.title(at: moment))")
+        let isStart = [.hud, .roam, .home, .work].contains(deed)
+        guard !isStart || !locationDenied else { return band.tell("Chưa dùng được", "Cho GNavi dùng vị trí trên iPhone") }
+        switch deed {
+        case .nothing: break
+        case .hud: if settings.hud { showHud() } else { settings.hud = true }
+        case .roam:
+            cancelSearch()
+            waitingSince = nil
+            stage = .browse
+            startRoaming()
+        case .home: head(for: .home)
+        case .work: head(for: .work)
+        case .hudOff: settings.hud = false
+        case .recap: voice.say(recap, urgent: true)
+        case .voice:
+            isSpoken.toggle()
+            if isSpoken { say("Đã bật giọng đọc", urgent: true) } else { voice.stop() }
+            band.tell("Giọng đọc", isSpoken ? "Đã bật" : "Đã tắt")
+        case .face:
+            settings.band.map.toggle()
+            // Its pictures take some seconds to get there.
+            if settings.band.map { band.tell("Bản đồ", "Đang mở…") }
+        }
+    }
+    private var recap: String {
+        guard isDriving else { return Recap.words(street: street, limit: limit?.limit, ahead: ahead) }
+        return progress.map { Recap.words($0) } ?? (note ?? .gps(nil)).title
+    }
+
+    /// On the way to home or work without anybody touching the phone. The places it had while waiting were rough, so it first
+    /// waits for an exact one: a route from the next street would begin with a detour.
+    private struct Errand { let spot: Library.Spot, since = Date(); var isAsked = false }
+    private var errand: Errand?
+    /// Metres of doubt that are good enough, the seconds after which any place will do, and those after which it gives up.
+    private static let exact = 30.0, impatient = 12.0, hopeless = 40.0
+    private func head(for spot: Library.Spot) {
+        guard errand == nil else { return }
+        guard let place = library.place(spot) else { return band.tell("Chưa đặt \(spot.title)", "Mở GNavi trên iPhone, vào Cài đặt") }
+        if let fix, fix.accuracy <= 100, Geo.distance(fix.coord, place.coord) < 100 { return band.tell("Đang ở \(spot.title)", "Không cần chỉ đường") }
+        guard !isRough else { return band.tell("Cần vị trí chính xác", "Mở GNavi trên iPhone để bật") }
+        let mine = Errand(spot: spot)
+        errand = mine
+        band.tell("Đang tìm đường", spot.title)
+        followHud()
+        Task {
+            try? await Task.sleep(for: .seconds(Self.hopeless))
+            if let errand, errand.since == mine.since, !errand.isAsked { giveUp("Chưa có GPS, ra chỗ thoáng rồi lắc lại") }
+        }
+    }
+    private func runErrand(_ fix: Fix) {
+        guard let mine = errand, !mine.isAsked, let place = library.place(mine.spot) else { return }
+        // The first exact places after a rest are often off.
+        let waited = fix.time.timeIntervalSince(mine.since)
+        guard waited >= 2 && fix.accuracy <= Self.exact || waited >= Self.impatient && fix.accuracy <= 150 else { return }
+        errand?.isAsked = true
+        cancelSearch()
+        waitingSince = nil
+        startWith = settings.routeOptions
+        findRoutes(Trip(to: place))
+    }
+    /// `why`: for the Band; the phone may be deep in a pocket.
+    private func giveUp(_ why: String) {
+        guard errand != nil else { return }
+        errand = nil
+        Journal.add(.route, "Lắc để đi: \(why)")
+        band.tell("Chưa tìm được đường", why)
+        followHud()
     }
     /// Mi Fitness is to have the Band, until the app is opened again.
     func letGoOfBand() {
         // Otherwise it would have the Band back at once.
         settings.hud = false
-        awaitShake(false)
+        awaitShake(settings.shake, false)
         band.letGo()
     }
 
@@ -838,11 +937,13 @@ final class AppModel: ObservableObject {
         defer { RideMeter.current?.thought(CACurrentMediaTime() - from) }
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
+        listen(fix.speed)
         switch stage {
         case .driving(let trip): drive(fix, trip)
         case .roaming: roam(fix)
         default:
             if case .choosing(let trip) = stage, loading, work == nil { findRoutes(trip) }
+            runErrand(fix)
             hudClock.update(fix)
             followHud()
             if shakeTimer != nil, trail.isCarried(to: fix) || fix.accuracy <= 50 && (fix.speed ?? 0) >= 3 {

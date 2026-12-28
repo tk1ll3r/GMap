@@ -144,8 +144,9 @@ test('the light goes back to what it was', () => {
   assert.doesNotThrow(() => new Light(null).set(50, true))
 })
 test('without a ride the page waits', () => {
-  assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1, shake: 0 })
-  assert.deepEqual(say('HELLO_ACK', { idle: 1, shake: 1 }).set, { phase: 'wait', idle: 1, shake: 1 })
+  assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1, shake: 0, hint: '', busy: '' })
+  const wanted = { idle: 1, shake: 13, hint: 'Lắc hai cái để về nhà', busy: 'Đang tìm đường…' }
+  assert.deepEqual(say('HELLO_ACK', wanted).set, { phase: 'wait', ...wanted })
   assert.deepEqual(say('HELLO_ACK', { idle: 0 }).set, { idle: 0 })
 })
 test('answers a ping', () => assert.equal(say('PING').answer, 'PONG'))

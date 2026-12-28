@@ -41,14 +41,14 @@ final class BandManager: ObservableObject {
         }
         fileprivate var passes: Bool { [.noAnswer, .radio(.notFound), .radio(.busy), .radio(.lost)].contains(self) }
     }
-    /// shake: nothing goes on, but the rider may shake the Band to have the HUD. quiet: the Band has its do-not-disturb to get back.
+    /// shake: nothing goes on, but the rider may shake the Band. quiet: the Band has its do-not-disturb to get back.
     enum Need: Hashable { case ride, screen, install, shake, quiet }
     /// What the rider should know while on the way. crowded: another app takes the Band again and again.
     enum RideTrouble { case away, crowded }
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 10
+    static let watchVersion = 11
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -91,8 +91,19 @@ final class BandManager: ObservableObject {
 
     /// The rider pressed stop on the Band.
     var onStop: () -> Void = {}
-    /// The rider has shaken the Band while our page was waiting there.
+    /// The rider has shaken the Band while our page was listening.
     var onShake: () -> Void = {}
+    /// What the page says while it waits for a shake, and once it has felt one. `jolt`: how strong it has to be, in tenths of a g.
+    struct ShakeCall: Equatable { var jolt: Int, hint: String, busy: String }
+    private var call: ShakeCall?
+    /// Words for a page that was not there.
+    private var untold: (words: [String: WireValue], at: Date)?
+    /// On a ride and under the HUD: how strong a jolt has to be, 0 when a shake is of no use now.
+    var feels = 0
+    /// The last shakes since the app was started, and the strongest jolt the page has told of, in g.
+    struct Felt: Equatable { var shakes = 0, last = 0.0, most = 0.0 }
+    @Published private(set) var felt = Felt()
+    func forgetFelt() { felt = Felt() }
 
     private let radio = BandRadio()
     private let mapper = BandMapper()
@@ -305,13 +316,14 @@ final class BandManager: ObservableObject {
         needs.remove(need)
         if needs.isEmpty { idleSince = Date() }
     }
-    /// Whether two shakes of the Band are to switch the HUD on. The page only feels them while it is open and waiting,
+    /// What two shakes of the Band are to do while no ride is on, nil for nothing. The page only feels them while it is open,
     /// and can only say so while this link is held.
-    func awaitShake(_ on: Bool) {
-        let isNew = on != needs.contains(.shake)
-        if on { hold(.shake) } else if isNew { release(.shake) }
+    func awaitShake(_ call: ShakeCall?) {
+        let isNew = call != self.call
+        self.call = call
+        if call != nil { hold(.shake) } else if needs.contains(.shake) { release(.shake) }
         if isNew, page.isOpen, !riding { greet() }
-        if on { standby.renew() }
+        if call != nil { standby.renew() }
     }
     /// The phone is on the way somewhere, though nothing is being shown of it.
     func moved() { movedAt = Date() }
@@ -324,9 +336,26 @@ final class BandManager: ObservableObject {
         Journal.add(.band, "Mở sẵn app trên vòng để chờ lắc")
         session?.open(Self.package)
     }
-    private func greet() { send(.helloAck, ["idle": .int(riding ? 0 : 1), "shake": .int(needs.contains(.shake) ? 1 : 0)]) }
-    /// A few words over whatever the page shows.
-    func tell(_ title: String, _ text: String) { if page.isOpen { send(.alert, ["title": .text(title), "text": .text(text), "calm": 1]) } }
+    private func greet() {
+        send(.helloAck, ["idle": .int(riding ? 0 : 1), "shake": .int(call?.jolt ?? 0), "hint": .text(call?.hint ?? ""), "busy": .text(call?.busy ?? "")])
+        if let untold, !riding, -untold.at.timeIntervalSinceNow < 10 { send(.alert, untold.words) }
+        untold = nil
+    }
+    private func shaken(_ jolt: Int) {
+        felt.shakes += 1
+        felt.last = Double(jolt) / 10
+        felt.most = max(felt.most, felt.last)
+        Journal.add(.band, "Lắc vòng" + (jolt > 0 ? ", \(felt.last) g" : ""))
+        onShake()
+    }
+    /// A few words over whatever the page shows. When it is hidden behind the dark glass it has to come up first.
+    func tell(_ title: String, _ text: String) {
+        let words: [String: WireValue] = ["title": .text(title), "text": .text(text), "calm": 1]
+        if page.isOpen { return send(.alert, words) }
+        guard !riding, state == .ready, isListed, installedVersion != nil, session?.isHeld == false else { return }
+        untold = (words, Date())
+        session?.open(Self.package)
+    }
 
     /// The user wants Mi Fitness to have the Band.
     func letGo() {
@@ -773,14 +802,14 @@ final class BandManager: ObservableObject {
             return keepQuiet(Date())
         }
         // Shaken behind another app or the dark glass: it is not open, and has to be.
-        if case .command("call") = word { return onShake() }
+        if case .shaken(let jolt, true) = word { return shaken(jolt) }
         // What it said just before it closed.
         guard !page.isClosing else { return }
         if page.isLeaving(Date()) {
             switch word {
             case .receipt(let late): return pageMap = late
             case .pong, .settled: return
-            case .hello, .command, .bye: break
+            case .hello, .command, .shaken, .bye: break
             }
         }
         page.heard(Date())
@@ -793,6 +822,7 @@ final class BandManager: ObservableObject {
             // What a shake is and what is not has been set at a desk: real wrists may tell otherwise.
             if map.hidden.count == 2, map.hidden[0] >= 5 { Journal.add(.band, "App trên vòng bị khuất \(map.hidden[0]) s, trong đó nghe được cú lắc \(map.hidden[1]) s") }
             if map.jolt >= 5 { Journal.add(.band, "Tay lắc mạnh nhất \(Double(map.jolt) / 10) g") }
+            if Double(map.jolt) / 10 > felt.most { felt.most = Double(map.jolt) / 10 }
             greetedAt = Date()
             pageMap = map
             pageVersion = version
@@ -803,7 +833,7 @@ final class BandManager: ObservableObject {
         case .command("stop"):
             Journal.add(.band, "Bấm dừng trên vòng")
             onStop()
-        case .command("hud"): onShake()
+        case .shaken(let jolt, _): shaken(jolt)
         // Something it should have got has never come.
         case .command("again"):
             Journal.add(.band, "App trên vòng thiếu một tin, gửi lại đủ")
@@ -905,6 +935,7 @@ final class BandManager: ObservableObject {
         // Pages before version 6 have no pictures of signs, and get words.
         var fields = face.fields(look, on: side, pictures: (pageVersion > 0 ? pageVersion : installedVersion ?? 0) >= 6, now: now)
         fields["dark"] = .int(isDark ? 1 : 0)
+        if pageVersion >= 11 { fields["shake"] = .int(feels) }
         wire.face(fields, atOnce: atOnce)
     }
     private var side: BandLook.Face { isHud ? .hud : mapper.isShowing ? .map : .text }

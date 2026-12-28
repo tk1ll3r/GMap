@@ -32,8 +32,8 @@ final class Settings: ObservableObject {
     /// Limit, speed and signs on the Band while no ride is on, and whether they are read out.
     @Published var hud: Bool { didSet { store.set(hud, forKey: "hud") } }
     @Published var hudVoice: Bool { didSet { store.set(hudVoice, forKey: "hudVoice") } }
-    /// Two shakes of the Band, while GNavi is open on it, switch the HUD on.
-    @Published var hudShake: Bool { didSet { store.set(hudShake, forKey: "hudShake") } }
+    /// What two shakes of the Band do.
+    @Published var shake: ShakePlan { didSet { if shake != oldValue, let data = try? JSONEncoder().encode(shake) { store.set(data, forKey: "shakePlan") } } }
     /// While GNavi is on the glass of the Band, notifications of other apps stay off it.
     @Published var bandQuiet: Bool { didSet { store.set(bandQuiet, forKey: "bandQuiet") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
@@ -61,7 +61,8 @@ final class Settings: ObservableObject {
         ownRoads = store.bool(forKey: "ownRoads")
         hud = store.bool(forKey: "hud")
         hudVoice = store.bool(forKey: "hudVoice")
-        hudShake = store.bool(forKey: "hudShake")
+        // Until 1.8 there was only a switch, for the HUD.
+        shake = store.data(forKey: "shakePlan").flatMap { try? JSONDecoder().decode(ShakePlan.self, from: $0) } ?? ShakePlan(isOn: store.bool(forKey: "hudShake"))
         bandQuiet = store.bool(forKey: "bandQuiet")
         band = store.data(forKey: "bandLook").flatMap { try? JSONDecoder().decode(BandLook.self, from: $0) } ?? BandLook()
     }
