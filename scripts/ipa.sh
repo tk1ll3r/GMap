@@ -9,11 +9,16 @@ branch="${1:-main}"
 run=$(gh run list --workflow ios.yml --branch "$branch" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
 [ -n "$run" ] || { echo "Chưa có bản build nào thành công trên nhánh $branch"; exit 1; }
 new=$(mktemp -d)
-# The download sometimes stands still for good: start it again.
-for try in 1 2 3 4; do
-  timeout 60 gh run download "$run" --name DuongDi-unsigned --dir "$new" && break
-  [ $try -lt 4 ] || { echo "Không tải được gói từ GitHub"; exit 1; }
+package=$(gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "DuongDi-unsigned") | .archive_download_url')
+[ -n "$package" ] || { echo "GitHub không còn giữ gói của bản build $run"; exit 1; }
+# The download sometimes stands still for good: go on from there with a new link. The token goes only to GitHub, and not by way of the command line.
+for try in 1 2 3 4 5 6; do
+  link=$(printf 'header = "Authorization: Bearer %s"\n' "$(gh auth token)" | curl -sS -K - -o /dev/null -w '%{redirect_url}' "$package") &&
+    curl -fsS -C - --speed-limit 2000 --speed-time 15 -o "$new/package.zip" "$link" && break
+  [ $try -lt 6 ] || { echo "Không tải được gói từ GitHub"; exit 1; }
 done
+unzip -q "$new/package.zip" -d "$new"
+rm "$new/package.zip"
 # Another worktree finds the numbers in the main one.
 numbers=App/Resources/numbers.bin
 [ -f "$numbers" ] || numbers="$(git rev-parse --path-format=absolute --git-common-dir)/../$numbers"
