@@ -197,12 +197,14 @@ private struct CameraCardAhead: View {
             }
         }
         .foregroundStyle(isFast ? .white : .black)
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottomLeading) {
-            GeometryReader { card in
-                Rectangle().fill(isFast ? Color.white : .black).frame(width: card.size.width * min(max(alert.meters / CameraWatch.sight, 0), 1))
+            // Inside the round corners, or they would cut it.
+            GeometryReader { bar in
+                Capsule().fill(isFast ? Color.white : .black).frame(width: max(bar.size.width * min(max(alert.meters / CameraWatch.sight, 0), 1), bar.size.height))
             }
-            .frame(height: 6)
+            .frame(height: 5).background((isFast ? Color.white : .black).opacity(0.18), in: Capsule())
+            .padding(.horizontal, 18).padding(.bottom, 9)
         }
         .background(isFast ? Color(red: 0.8, green: 0.13, blue: 0.1) : Color(red: 1, green: 0.83, blue: 0.24))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
