@@ -194,7 +194,10 @@ struct MapView: UIViewRepresentable {
         }
         private func build(_ style: MLNStyle) {
             roof = style.layers.last { !($0 is MLNSymbolStyleLayer) && !$0.identifier.hasPrefix("vietnam-") }
-            line("others", source("others", style), .systemGray, 6, style)
+            // Streets are grey on the dark maps: a grey line is lost among them.
+            let others = source("others", style)
+            line("others-edge", others, UIColor(red: 0.16, green: 0.24, blue: 0.4, alpha: 1), 9, style)
+            line("others", others, UIColor(red: 0.62, green: 0.74, blue: 0.93, alpha: 1), 6, style)
             let chosen = source("chosen", style)
             line("chosen-edge", chosen, Self.blue, 10, style)
             line("chosen", chosen, UIColor(red: 0.18, green: 0.52, blue: 1, alpha: 1), 7, style)

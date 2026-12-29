@@ -152,6 +152,10 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(Say.short(990), "950 m")
         XCTAssertEqual(Say.distance(2000), "2 ki lô mét")
         XCTAssertEqual(Say.duration(3900), "1 giờ 5 phút")
+        // 22,4 and 20,6 minutes stand there as 22 and 21: the words between them have to fit.
+        XCTAssertEqual(Say.duration(1344), "22 phút")
+        XCTAssertEqual(Say.duration(1236), "21 phút")
+        XCTAssertEqual(Say.gap(Say.minutes(1344) - Say.minutes(1236)), "+1 phút")
     }
 
     func testAPinPutRight() {

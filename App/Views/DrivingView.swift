@@ -248,7 +248,7 @@ struct OfferList: View {
                 ForEach(offers.list, id: \.choice.route.shape) { offer in
                     let next = offer.choice.route, gap = next.seconds - route.secondsLeft(from: offers.fork)
                     Button { model.take(offer) } label: {
-                        row(p.secondsLeft + gap, p.left + next.length - (route.length - offers.fork), words(offer.choice), gap, isOn: false)
+                        row(Say.minutes(p.secondsLeft) + Say.minutes(gap), p.left + next.length - (route.length - offers.fork), words(offer.choice), gap, isOn: false)
                     }
                     .buttonStyle(Pressable())
                 }
@@ -260,18 +260,17 @@ struct OfferList: View {
          c.via.isEmpty ? nil : "qua \(c.via)"].compactMap { $0 }.joined(separator: ", ")
     }
     private func row(_ seconds: Double, _ metres: Double, _ words: String, _ gap: Double?, isOn: Bool) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Say.duration(seconds)).font(.title3.bold()).foregroundStyle(Color.primary)
-                    if let gap { Text(Say.gap(gap)).font(.subheadline.weight(.semibold)).foregroundStyle(gap <= -30 ? Color.green : .secondary) }
-                }
-                Text(words).font(.subheadline).foregroundStyle(Color.secondary)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Say.duration(seconds)).font(.title3.bold()).foregroundStyle(Color.primary)
+                if let gap { Text(Say.gap(gap)).font(.subheadline.weight(.semibold)).foregroundStyle(gap <= -30 ? Color.green : .secondary) }
+                Spacer(minLength: 0)
+                Text(Say.short(metres)).font(.headline).foregroundStyle(Color.primary).monospacedDigit().fixedSize()
             }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            Text(Say.short(metres)).font(.headline).foregroundStyle(Color.primary).monospacedDigit().fixedSize()
+            // The street that tells one way from the other stands last.
+            Text(words).font(.subheadline).foregroundStyle(Color.secondary).minimumScaleFactor(0.8)
         }
+        .lineLimit(1)
         .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 56)
         .background(isOn ? Color.blue.opacity(0.22) : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())

@@ -126,7 +126,7 @@ enum Services {
             let open = found.routes.filter { Expressways.bundled.allows($0) }
             if open.count < found.routes.count { Journal.add(.route, "Bỏ \(found.routes.count - open.count) tuyến đi vào cao tốc cấm xe máy") }
             guard open.isEmpty else { return Found(routes: open, own: found.own) }
-            // Once more without these expressways. One time was always enough on 150 trips; behind the first there may be another.
+            // Once more without these expressways. One time was always enough on 300 trips; behind the first there may be another.
             let more = Expressways.bundled.ways(round: found.routes)
             guard attempt < 2, !more.isEmpty, shut.count + more.count <= Route.mostClosed else { break }
             shut += more

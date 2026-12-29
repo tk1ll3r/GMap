@@ -237,6 +237,8 @@ public enum Say {
         if minutes < 1 { return "1 phút" }
         return minutes < 60 ? "\(minutes) phút" : "\(minutes / 60) giờ \(minutes % 60) phút"
     }
+    /// The whole minutes that `duration` shows, in seconds: 22 beside 21 minutes has to be "+1 phút", whatever the seconds say.
+    public static func minutes(_ s: Double) -> Double { (s / 60).rounded() * 60 }
     /// How much longer or shorter one way takes than another: "+5 phút", "−1 giờ 10 phút".
     public static func gap(_ s: Double) -> String {
         abs(s) < 30 ? "như nhau" : (s > 0 ? "+" : "−") + duration(abs(s))

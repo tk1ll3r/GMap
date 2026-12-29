@@ -413,9 +413,9 @@ struct RouteCard: View {
                 }
                 Text("\(Say.short(route.length)) · \(route.turns) chỗ rẽ").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                 Text(choice.via.isEmpty ? " " : "qua \(choice.via)").font(.footnote).foregroundStyle(Color.secondary)
-                Text(notes(choice)).font(.footnote).foregroundStyle(route.hasFerry ? Color.warning : .secondary)
+                Text(notes(choice)).font(.footnote).foregroundStyle(route.hasFerry ? Color.warning : .secondary).minimumScaleFactor(0.8)
             }
-            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 10).frame(minWidth: 150, maxWidth: 270, alignment: .leading)
+            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 10).frame(minWidth: 150, maxWidth: 290, alignment: .leading)
             .background(on ? Color.blue.opacity(0.22) : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.blue : .clear, lineWidth: 2))
         }
@@ -429,8 +429,8 @@ struct RouteCard: View {
     /// Beside the quickest road. A ferry may be quicker still.
     private func gap(_ r: Route) -> String {
         let all = model.choices.map(\.route), roads = all.filter { !$0.hasFerry }
-        let gap = r.seconds - ((roads.isEmpty ? all : roads).map(\.seconds).min() ?? r.seconds)
-        return abs(gap) < 30 ? "nhanh nhất" : Say.gap(gap)
+        let gap = Say.minutes(r.seconds) - Say.minutes((roads.isEmpty ? all : roads).map(\.seconds).min() ?? r.seconds)
+        return gap == 0 ? "nhanh nhất" : Say.gap(gap)
     }
     private func notes(_ c: RouteChoice) -> String {
         let r = c.route
