@@ -22,18 +22,20 @@ Chỉ đường trên iPhone, xem chỗ rẽ, bản đồ và camera ngay trên 
 |:---:|:---:|
 | <img src="docs/images/ride.webp" height="480" alt="iPhone báo camera phía trước rồi chỉ rẽ phải"> | <img src="docs/images/shake.webp" height="480" alt="Vòng đang chờ, lắc hai cái thì hiện tốc độ, biển giới hạn và camera"> |
 
-Quay trong iPhone giả lập và vòng Xiaomi ảo.
+Quay trong iPhone giả lập và vòng Xiaomi ảo. Đoạn sau khi camera hiện ra được tua nhanh gấp đôi.
 
 ## Tính năng
 
 - **Trên vòng:** mũi tên, bản đồ trượt theo xe, rung trước chỗ rẽ.
-- **Báo camera:** iPhone hiện thẻ vàng từ 500 m, vòng rung. Còn chạy quá tốc độ thì thẻ chuyển đỏ.
+- **Báo camera:** từ 500 m, hình camera nhấp nháy mờ rồi đứng yên trên iPhone và vòng, kèm số mét còn lại. Chạy quá tốc độ thì thẻ trên iPhone chuyển đỏ.
 - **HUD không cần nơi đến:** tốc độ, giới hạn, camera và biển cấm phía trước.
 - **Lắc cổ tay:** bật HUD, dẫn đường về nhà hoặc đọc lại chỉ dẫn, iPhone cứ để trong túi.
 - **Xe máy, ô tô, xe 50 cc:** tối đa năm tuyến, đổi được khi đang chạy.
 - **Mất mạng vẫn chạy** nếu đã tải bản đồ và dữ liệu đường.
 
 ## Cài đặt
+
+Tệp IPA nằm ở trang [Releases](https://github.com/tk1ll3r/GMap/releases/latest). Tệp này chưa ký, nên phải ký bằng Apple ID của bạn rồi mới cài được. Chưa có bản Android.
 
 Cần máy Ubuntu có [`gh`](https://cli.github.com) đã đăng nhập, cáp USB và một Apple ID miễn phí. Lần đầu xem [docs/install.md](docs/install.md).
 

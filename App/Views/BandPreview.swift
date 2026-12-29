@@ -108,7 +108,7 @@ struct BandPreview: View {
             }
             piece(.ring, layout) { sign($0) }
             piece(.disc, layout) { _ in Circle().fill(Color(red: 0.13, green: 0.42, blue: 0.9)) }
-            piece(.pill, layout) { box in Capsule().fill(Self.panel).overlay(Capsule().strokeBorder(Self.yellow, lineWidth: box.border)) }
+            piece(.pill, layout) { _ in Capsule().fill(Self.panel) }
             piece(.track, layout) { box in RoundedRectangle(cornerRadius: box.radius).fill(Color(red: 0.23, green: 0.25, blue: 0.27)) }
             piece(.sign, layout) { sign($0) }
         }

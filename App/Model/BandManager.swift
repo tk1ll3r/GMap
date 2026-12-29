@@ -48,7 +48,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 14
+    static let watchVersion = 15
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -1062,7 +1062,7 @@ final class BandManager: ObservableObject {
     func alert(_ alert: BandAlert, title: String? = nil) {
         guard riding else { return }
         light.alerted(Date())
-        if page.isOpen { return send(.alert, alert.fields(look, on: side)) }
+        if page.isOpen { return send(.alert, alert.fields(look, on: side, pops: pageVersion >= 15)) }
         // Without our page, turns and warnings arrive as ordinary notifications: at once, or not any more.
         notify(title ?? alert.title, alert.text, within: 5)
         perform(page.needed(Date()))

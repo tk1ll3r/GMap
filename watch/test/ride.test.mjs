@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { DIM, Light } from '../src/common/light.js'
-import { Slips, accept, apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
+import { Slips, accept, apply, blank, choices, open, place, places, pulses, faint } from '../src/common/ride.js'
 
 const say = (t, p) => apply(open(JSON.stringify(p ? { t, n: 1, p } : { t, n: 1 })))
 
@@ -150,6 +150,19 @@ test('without a ride the page waits', () => {
   assert.deepEqual(say('HELLO_ACK', { idle: 0 }).set, { idle: 0 })
 })
 test('answers a ping', () => assert.equal(say('PING').answer, 'PONG'))
+test('a camera is faint three times and all there at the end', () => {
+  const steps = Array.from({ length: 36 }, (_, i) => faint(i * 75))
+  assert.equal(steps.filter((s) => s === ' f6').length, 3)
+  assert.equal(steps[0], ' f0')
+  for (let i = 1; i < 36; i++) assert.equal(Math.abs(steps[i][2] - steps[i - 1][2]), 1)
+  assert.equal(faint(2700), null)
+})
+test('a camera fades out and in, without a card', () => {
+  const camera = say('ALERT', { buzz: 'short', times: 2, pop: 1 })
+  assert.equal(camera.pop, 1)
+  assert.equal(camera.flash, undefined)
+  assert.equal(say('ALERT', { buzz: 'long', times: 2 }).pop, 0)
+})
 test('alerts buzz, and show text only when there is some', () => {
   const turn = say('ALERT', { buzz: 'long', times: 2 })
   assert.deepEqual(turn.buzz, { long: true, times: 2 })

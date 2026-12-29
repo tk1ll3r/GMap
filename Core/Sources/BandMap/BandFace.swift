@@ -163,10 +163,13 @@ public enum BandAlert: Equatable, Sendable {
         }
     }
     /// Turn alerts need no text on the Band's own page: it shows the turn already. Nor do the signs on the face that has them.
-    /// A camera says so on every face.
-    public func fields(_ look: BandLook = BandLook(), on face: BandLook.Face) -> [String: WireValue] {
+    /// A camera fades in and out a few times where it stands. `pops`: the page can do that; older ones, and faces without cameras, get words.
+    public func fields(_ look: BandLook = BandLook(), on face: BandLook.Face, pops: Bool = true) -> [String: WireValue] {
         var f = fields(look)
         switch self {
+        case .camera where pops && look.shows(.camera, on: face):
+            ["title", "text", "calm"].forEach { f[$0] = nil }
+            f["pop"] = 1
         case .camera, .slowDown: break
         default: if face == .hud { ["title", "text", "calm"].forEach { f[$0] = nil } }
         }

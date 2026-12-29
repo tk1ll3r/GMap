@@ -1,7 +1,7 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 13
+export const VERSION = 15
 
 export function blank() {
   return {
@@ -145,6 +145,8 @@ export function apply(message, ride) {
     case 'ALERT':
       return {
         buzz: p.times ? { long: p.buzz === 'long', times: Math.min(p.times, 6) } : undefined,
+        // The camera on the glass fades out and in a few times.
+        pop: p.pop ? 1 : 0,
         flash: p.title ? { title: p.title, text: p.text || '', calm: p.calm || 0 } : undefined
       }
     case 'ARRIVED':
@@ -157,6 +159,14 @@ export function apply(message, ride) {
     default:
       return {}
   }
+}
+
+// How a camera draws the eye: it fades out and in three times, as long as on the iPhone. The style for so many ms after the beginning, from ' f0',
+// all there, to ' f6', faint; null when it is over. By the clock: a slow Band leaves steps out instead of taking longer.
+export function faint(ms) {
+  if (ms >= 2700) return null
+  const step = Math.floor(ms / 75) % 12
+  return ' f' + (step > 6 ? 12 - step : step)
 }
 
 // The Band can only do one short or one long buzz at a time: a list of [delay in ms, mode].

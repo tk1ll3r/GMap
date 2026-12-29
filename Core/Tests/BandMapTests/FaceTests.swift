@@ -355,10 +355,15 @@ final class FaceTests: XCTestCase {
         // Every picture that may be named.
         XCTAssertEqual(Ahead.What.pictures.count, 32)
         XCTAssertNil(Ahead.What.limit(37).picture)
-        // For a sign a buzz is enough: it is on the glass already. A camera says so on every face, and feels like nothing else.
+        // For a sign a buzz is enough: it is on the glass already. A camera fades in and out where it stands, and feels like nothing else.
         XCTAssertEqual(BandAlert.sign("Cấm rẽ trái", "200 m").fields(look, on: .hud), ["buzz": "short", "times": 1])
         for face in BandLook.Face.allCases {
-            XCTAssertEqual(BandAlert.camera(.red, "200 m").fields(look, on: face), ["title": "Camera đèn đỏ", "text": "Còn 200 m", "buzz": "short", "times": 2, "calm": 1])
+            let words: [String: WireValue] = ["title": "Camera đèn đỏ", "text": "Còn 200 m", "buzz": "short", "times": 2, "calm": 1], camera = BandAlert.camera(.red, "200 m")
+            XCTAssertEqual(camera.fields(BandLook(), on: face), ["buzz": "short", "times": 2, "pop": 1])
+            XCTAssertEqual(camera.fields(BandLook(), on: face, pops: false), words, "older pages")
+            var without = BandLook()
+            without.show(.camera, on: face, false)
+            XCTAssertEqual(camera.fields(without, on: face), words, "where there is no picture")
         }
         // Both ways to lay it out keep their own places.
         look.tune(.ahead, on: .hud, to: .init(x: 5))
