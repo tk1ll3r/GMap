@@ -9,6 +9,10 @@ struct RideWidgets: WidgetBundle {
 
 /// The blue of the route on the map, light enough for a black ground.
 private let accent = Color(red: 0.30, green: 0.66, blue: 1)
+/// Cameras, here as on the app's own screen.
+private let warning = Color(red: 1, green: 0.83, blue: 0.24)
+/// Without a route a camera ahead takes the place of the turn.
+private func tint(_ s: RideAttributes.ContentState) -> Color { s.symbol == "camera.fill" ? warning : accent }
 
 struct RideWidget: Widget {
     var body: some WidgetConfiguration {
@@ -20,7 +24,7 @@ struct RideWidget: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(accent).padding(.leading, 6)
+                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(tint(s)).padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -39,12 +43,12 @@ struct RideWidget: Widget {
                     .padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Image(systemName: s.symbol).foregroundStyle(accent).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(tint(s)).fontWeight(.bold)
             } compactTrailing: {
                 // Without a route or a camera ahead there is still the limit.
                 Text(s.distance.isEmpty ? s.limit.map(String.init) ?? "" : s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
             } minimal: {
-                Image(systemName: s.symbol).foregroundStyle(accent).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(tint(s)).fontWeight(.bold)
             }
             .keylineTint(accent)
         }
@@ -57,13 +61,13 @@ private func line(_ s: RideAttributes.ContentState, stale: Bool) -> String {
     return s.problem.map { "\($0) · \(s.instruction)" } ?? s.instruction
 }
 
-/// The next camera, as on the app's own screen: black on yellow.
+/// The next camera on the way to a destination: black on yellow.
 private struct CameraLine: View {
     let words: String
     var body: some View {
         Label(words, systemImage: "camera.fill").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.black)
             .padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(red: 1, green: 0.83, blue: 0.24), in: Capsule())
+            .background(warning, in: Capsule())
     }
 }
 
@@ -75,7 +79,7 @@ private struct LockScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(accent).frame(width: 52)
+                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(tint(state)).frame(width: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     if !state.distance.isEmpty { Text(state.distance).font(.system(size: 30, weight: .heavy)).monospacedDigit() }
                     Text(state.instruction).font(.headline).lineLimit(2)

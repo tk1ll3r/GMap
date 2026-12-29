@@ -8,6 +8,21 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 Đoạn đường phía trước đoán từ ô bản đồ: app đi thẳng theo con đường đang chạy, tối đa 1,2 km. Rẽ sang đường khác thì đoán lại.
 
+## Camera phía trước
+
+| Lúc nào | iPhone | Vòng |
+|---|---|---|
+| Đang đi theo tuyến | thẻ vàng từ 500 m, dòng camera trên màn hình khoá | hình camera và số mét, rung hai nhịp ngắn |
+| Chạy không có tuyến | thẻ vàng từ 500 m, màn hình khoá hiện camera ở dòng lớn | như trên |
+| HUD | như trên | camera nằm trong ba dòng phía trước, thêm thẻ báo và hai nhịp rung |
+| Chỉ mở app | thẻ vàng từ 500 m | thông báo, hoặc thẻ trên trang chờ lắc |
+
+Khoảng cách báo trên vòng chọn được trong trang Giao diện.
+
+Chạy nhanh hơn giới hạn thì thẻ trên iPhone chuyển đỏ. Khi còn 200 m mà vẫn quá tốc độ, vòng rung ba nhịp và hiện “Giảm tốc”. Mức so sánh là giới hạn ghi ở camera, không có thì lấy giới hạn của đường.
+
+Không đi, không bật HUD và cũng không mở app thì không có cảnh báo.
+
 ## Lắc cổ tay
 
 Bật “Lắc cổ tay để điều khiển” trong tab Đồng hồ, bấm vào thẻ để chọn việc. Cùng một cú lắc hai cái làm việc khác nhau tuỳ lúc:

@@ -648,7 +648,9 @@ final class AppModel: ObservableObject {
         activity.update(roadState)
     }
     private var roadState: RideAttributes.ContentState {
-        let next = ahead.first { $0.meters <= 500 }
+        let near = ahead.filter { $0.meters <= CameraWatch.sight }
+        // A sign may stand before the camera, but the camera is the one to see.
+        let next = near.first { $0.what.topic == .camera } ?? near.first
         return RideAttributes.ContentState(
             symbol: next?.what.symbol ?? "location.north.fill", distance: next.map { Say.short($0.meters) } ?? "",
             instruction: next?.what.title ?? street?.nonEmpty ?? "Đang đi", left: "", arrival: nil, limit: limit?.limit, done: 0, problem: problem)
