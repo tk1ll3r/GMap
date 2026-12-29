@@ -65,6 +65,7 @@ struct MapView: UIViewRepresentable {
         let margins = CGPoint(x: 12, y: compass)
         if map.compassViewMargins != margins { map.compassViewMargins = margins }
         context.coordinator.isTilted = model.isRiding ? settings.tiltedRide : settings.tiltedMap
+        context.coordinator.signsFor = settings.mapSigns ? settings.vehicle : nil
         context.coordinator.update(map)
     }
 
@@ -78,11 +79,16 @@ struct MapView: UIViewRepresentable {
         /// The lines on the map: the one in blue, and the others with what stands on them.
         private struct Lines: Equatable { var chosen: Route?, others: [RouteChoice] = [], times: [String] = [], chosenTime: String? }
         private var drawnLines: Lines?
+        /// nil: the rider wants no signs on the map.
+        var signsFor: Vehicle?
         private var drawnLayers: Set<PlaceKind>?
         private var drawnCameras = -1
+        private struct SignChoice: Equatable { let vehicle: Vehicle?; let count: Int; let files: [SignFiles.File] }
+        private var drawnSigns: SignChoice?
+        /// What stands behind the signs on the map; each knows its number here.
+        private var standing: [AppModel.SignsShown] = []
+        private var drawnRide: Bool?
         private var drawnTrip: Trip??
-        private var drawnSigns: Bool?
-        private var drawnSignCount = -1
         /// What the map shows as a whole: all the ways of one search, or the other ways to go on.
         private enum Whole: Equatable { case search(Int), offers(Double) }
         private var shown: Whole?
@@ -114,9 +120,9 @@ struct MapView: UIViewRepresentable {
         func styleChanging() {
             drawnLines = nil
             drawnLayers = nil
-            drawnTrip = nil
             drawnSigns = nil
-            drawnSignCount = -1
+            drawnRide = nil
+            drawnTrip = nil
         }
 
         nonisolated func mapView(_ map: MLNMapView, didFinishLoading style: MLNStyle) {
@@ -192,6 +198,26 @@ struct MapView: UIViewRepresentable {
             l.minimumZoomLevel = minimumZoom
             style.addLayer(l)
         }
+        /// Signs side by side, with a small clock when they only count at some hours.
+        private func picture(_ signs: [UIImage], side: CGFloat, isTimed: Bool = false) -> UIImage {
+            let step = side + 2, size = CGSize(width: CGFloat(signs.count) * step - 2, height: side)
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                for (i, sign) in signs.enumerated() { sign.draw(in: CGRect(x: CGFloat(i) * step, y: 0, width: side, height: side)) }
+                guard isTimed else { return }
+                let clock = CGRect(x: size.width - 13, y: side - 13, width: 13, height: 13)
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: clock).fill()
+                UIImage(systemName: "clock.fill")?.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: clock.insetBy(dx: 1, dy: 1))
+            }
+        }
+        private func signLayer(_ id: String, from zoom: Float, below names: MLNStyleLayer? = nil, _ style: MLNStyle) {
+            let l = MLNSymbolStyleLayer(identifier: id, source: source(id, style))
+            l.iconImageName = NSExpression(forKeyPath: "image")
+            // Smaller from afar, where junctions are close together.
+            l.iconScale = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 15, 0.6, 17, 1] as [Any])
+            l.minimumZoomLevel = zoom
+            if let names { style.insertLayer(l, below: names) } else { style.addLayer(l) }
+        }
         private func build(_ style: MLNStyle) {
             roof = style.layers.last { !($0 is MLNSymbolStyleLayer) && !$0.identifier.hasPrefix("vietnam-") }
             // Streets are grey on the dark maps: a grey line is lost among them.
@@ -201,19 +227,18 @@ struct MapView: UIViewRepresentable {
             let chosen = source("chosen", style)
             line("chosen-edge", chosen, Self.blue, 10, style)
             line("chosen", chosen, UIColor(red: 0.18, green: 0.52, blue: 1, alpha: 1), 7, style)
+            // Where there is no room for all, the upper layer wins. A file may hold thousands of signs: names of shops make way for them, those of
+            // streets do not.
+            let names = style.layers.first { ($0 as? MLNSymbolStyleLayer)?.sourceLayerIdentifier == "transportation_name" }
+            signLayer("own-still", from: 17, below: names, style)
+            signLayer("own-near", from: 16, below: names, style)
+            signLayer("own-far", from: 15, below: names, style)
+            signLayer("signs", from: 15, style)
+            // Cameras of anybody, from the rider's own file. Below those that fine people.
+            signLayer("own-camera", from: 14, style)
             symbols("fuel", icon("fuelpump.fill", .systemOrange), style, minimumZoom: 11)
             symbols("charging", icon("bolt.fill", .systemGreen), style, minimumZoom: 9)
             symbols("camera", icon("camera.fill", .systemRed), style, minimumZoom: 9)
-            for category in TrafficSign.Category.allCases {
-                style.setImage(signIcon(category), forName: "sign-\(category.rawValue)")
-            }
-            for limit in Set(model.signs.signs.compactMap(\.limit)) {
-                style.setImage(limitIcon(limit), forName: "sign-limit-\(limit)")
-            }
-            let signs = MLNSymbolStyleLayer(identifier: "signs", source: source("signs", style))
-            signs.iconImageName = NSExpression(forKeyPath: "image")
-            signs.minimumZoomLevel = 15
-            style.addLayer(signs)
             for i in 0..<Trip.maxStops { style.setImage(icon("\(i + 1).circle.fill", .systemOrange, size: 30), forName: "stop\(i + 1)") }
             let stops = MLNSymbolStyleLayer(identifier: "stops", source: source("stops", style))
             stops.iconImageName = NSExpression(forKeyPath: "image")
@@ -236,33 +261,6 @@ struct MapView: UIViewRepresentable {
             }
             (style.layer(withIdentifier: "destination") as? MLNSymbolStyleLayer)?.iconAllowsOverlap = NSExpression(forConstantValue: true)
         }
-        private func signIcon(_ category: TrafficSign.Category) -> UIImage {
-            switch category {
-            case .regulatory: return icon("nosign", .systemRed)
-            case .warning: return icon("exclamationmark.triangle.fill", .systemOrange)
-            case .information: return icon("info", .systemBlue)
-            case .complementary: return icon("rectangle.fill", .systemGray)
-            case .other: return icon("questionmark", .systemGray2)
-            }
-        }
-        private func limitIcon(_ limit: Int) -> UIImage {
-            let size: CGFloat = 30
-            return UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
-                let box = CGRect(x: 1, y: 1, width: size - 2, height: size - 2)
-                UIColor.white.setFill()
-                UIBezierPath(ovalIn: box).fill()
-                UIColor(red: 0.86, green: 0.12, blue: 0.12, alpha: 1).setStroke()
-                let ring = UIBezierPath(ovalIn: box)
-                ring.lineWidth = 3
-                ring.stroke()
-                let font = UIFont.systemFont(ofSize: limit > 99 ? 10 : 13, weight: .bold)
-                let text = "\(limit)" as NSString
-                let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.black]
-                let measured = text.size(withAttributes: attributes)
-                text.draw(at: CGPoint(x: (size - measured.width) / 2, y: (size - measured.height) / 2), withAttributes: attributes)
-            }
-        }
-
         /// How long a way takes, to stand on its line.
         private func timeIcon(_ text: String, isChosen: Bool) -> UIImage {
             let font = UIFont.systemFont(ofSize: 15, weight: .bold), words = text as NSString
@@ -341,12 +339,16 @@ struct MapView: UIViewRepresentable {
                     let all = kind == .camera ? model.cameras.all : model.places.all.filter { $0.kind == kind }
                     set(kind.rawValue, points(model.layers.contains(kind) ? all : []), style)
                 }
+                style.layer(withIdentifier: "own-camera")?.isVisible = model.layers.contains(.camera)
             }
-            if drawnSigns != model.showsSigns || drawnSignCount != model.signs.signs.count {
-                drawnSigns = model.showsSigns
-                drawnSignCount = model.signs.signs.count
-                let shown = model.showsSigns ? model.signs.signs : []
-                set("signs", MLNShapeCollectionFeature(shapes: shown.map { point($0.coord, ["image": $0.icon]) }), style)
+            let signs = SignChoice(vehicle: signsFor, count: model.roadSigns.all.count, files: model.signFiles.files)
+            if drawnSigns != signs {
+                drawnSigns = signs
+                draw(signs, style)
+            }
+            if drawnRide != model.isRiding {
+                drawnRide = model.isRiding
+                style.layer(withIdentifier: "own-still")?.isVisible = !model.isRiding
             }
             let trip: Trip?
             switch model.stage {
@@ -371,6 +373,38 @@ struct MapView: UIViewRepresentable {
             let place = ride.hasArrow ? nil : model.moment.place
             ride.drawnRider = place
             set("rider", place.map { point($0, ["heading": model.heading]) }, style)
+        }
+
+        private func draw(_ signs: SignChoice, _ style: MLNStyle) {
+            var shapes: [String: [MLNPointFeature]] = ["signs": [], "own-far": [], "own-near": [], "own-still": [], "own-camera": []], names: Set<String> = []
+            standing = []
+            func add(_ what: AppModel.SignsShown, to layer: String, _ name: String, _ picture: () -> UIImage) {
+                if names.insert(name).inserted { style.setImage(picture(), forName: name) }
+                shapes[layer]?.append(point(what.coord, ["image": name, "sign": standing.count]))
+                standing.append(what)
+            }
+            if let vehicle = signs.vehicle {
+                for post in model.roadSigns.posts(for: vehicle) {
+                    add(.map(post), to: "signs", "sign " + post.kinds.map(\.rawValue).joined(separator: " ") + (post.isTimed ? " timed" : "")) {
+                        picture(post.kinds.compactMap(\.image), side: 28, isTimed: post.isTimed)
+                    }
+                }
+            }
+            for (i, file) in signs.files.enumerated() {
+                guard let own = file.signs else { continue }
+                // One without a picture could not be drawn; it still stands on the card.
+                let images = own.kinds.map { UIImage(data: $0.picture, scale: 3) ?? UIImage() }
+                // Cameras have a switch of their own.
+                for show in signs.vehicle == nil ? [.camera] : SignData.Show.allCases {
+                    for post in own.posts(for: signs.vehicle, show) {
+                        // A little smaller than those that say for whom and when they count.
+                        add(.own(post, own), to: "own-\(show.rawValue)", "own \(i) " + post.signs.map { String($0.kind) }.joined(separator: " ")) {
+                            picture(post.signs.map { images[$0.kind] }, side: 24)
+                        }
+                    }
+                }
+            }
+            for (layer, points) in shapes { set(layer, MLNShapeCollectionFeature(shapes: points), style) }
         }
 
         private func moveCamera(_ map: MLNMapView, _ position: Coord?, _ heading: Double) {
@@ -467,7 +501,12 @@ struct MapView: UIViewRepresentable {
                 return model.choose(i)
             }
             guard !model.isDriving else { return }
-            guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: ["fuel", "charging", "camera"]).first else { return }
+            let layers: Set<String> = ["signs", "own-far", "own-near", "own-still", "own-camera", "fuel", "charging", "camera"]
+            guard let hit = map.visibleFeatures(in: area, styleLayerIdentifiers: layers).first else { return }
+            if let sign = (hit.attribute(forKey: "sign") as? NSNumber)?.intValue {
+                if standing.indices.contains(sign) { model.signsShown = standing[sign] }
+                return
+            }
             let c = Coord(hit.coordinate.latitude, hit.coordinate.longitude)
             let near = model.places.near(c, meters: 60, kinds: [.fuel, .charging]) + model.cameras.near(c, meters: 60, kinds: [.camera])
             guard let place = near.min(by: { $0.meters < $1.meters })?.place else { return }

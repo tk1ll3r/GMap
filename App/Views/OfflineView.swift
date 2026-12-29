@@ -7,8 +7,9 @@ private let vietnamese = Locale(identifier: "vi_VN")
 private func count(_ n: Int) -> String { n.formatted(.number.locale(vietnamese)) }
 private func size(_ bytes: Int) -> String { bytes < 1_000_000 ? "dưới 1 MB" : count(bytes / 1_000_000) + " MB" }
 
-/// What the app needs to work without a network.
+/// What the app needs to work without a network, and signs of the rider's own.
 struct OfflineView: View {
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var offline: OfflineMaps
     @EnvironmentObject var roads: RoadFiles
     @EnvironmentObject var settings: Settings
@@ -43,15 +44,35 @@ struct OfflineView: View {
                 Text("Khi mất mạng hoặc máy chủ không trả lời, GNavi tìm đường bằng các tệp này, tên dạng GNavi-mien-nam-….tar. "
                      + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục GNavi, hoặc chọn tệp đã có trong ứng dụng Tệp.")
             }
+            Section {
+                ForEach(signs.files) { file in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.signs?.source ?? file.url.lastPathComponent)
+                        Text(file.signs.map { "\(count($0.count)) biển" } ?? SignFiles.notSigns).font(.footnote)
+                            .foregroundStyle(file.signs == nil ? Color.red : .secondary)
+                    }
+                    .swipeActions { if file.url != SignFiles.builtIn { Button("Xoá", role: .destructive) { signs.delete(file) } } }
+                }
+                Button { picking = true } label: { Label("Chọn tệp biển báo", systemImage: "folder") }
+                if let problem = signs.problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+            } header: { Text("Biển báo của bạn") } footer: {
+                Text("GNavi vẽ thêm các biển trong tệp này khi bạn bật Biển báo trên bản đồ. Tệp có đuôi .json, cách làm có trong trang GitHub của GNavi.")
+            }
         }
         .navigationTitle("Bản đồ offline").navigationBarTitleDisplayMode(.inline)
         .task {
             await roads.scan()
+            await signs.scan()
             await offline.measure()
         }
         .sheet(isPresented: $choosing) { AreaPicker() }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [RoadFiles.type]) { if case .success(let url) = $0 { roads.copy(url) } }
+        // One for both kinds: a second one on the same screen would not open.
+        .fileImporter(isPresented: $picking, allowedContentTypes: [RoadFiles.type, SignFiles.type]) {
+            guard case .success(let url) = $0 else { return }
+            if url.pathExtension.lowercased() == "json" { signs.copy(url) } else { roads.copy(url) }
+        }
     }
+    private var signs: SignFiles { model.signFiles }
 }
 
 private struct AreaRow: View {

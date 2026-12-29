@@ -31,6 +31,7 @@ struct NavigateView: View {
         .sheet(isPresented: $searching) { SearchView() }
         .sheet(isPresented: $styling) { MapOptionsView() }
         .sheet(item: $model.cameraShown) { CameraCard(camera: $0) }
+        .sheet(item: $model.signsShown) { SignCard(shown: $0) }
         .sheet(isPresented: $editing) { if case .choosing(let trip) = model.stage { TripEditor(trip: trip) } }
         .onChange(of: settings.vehicle) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
         .onChange(of: settings.avoidFerries) { _ in if case .choosing(let trip) = model.stage { model.findRoutes(trip) } }
@@ -173,6 +174,7 @@ struct Capped<Content: View>: View {
 private struct BrowsePanel: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var moment: RideMoment
+    @EnvironmentObject var settings: Settings
     @Binding var isOpen: Bool
     /// The most height for the list.
     let room: CGFloat
@@ -211,7 +213,7 @@ private struct BrowsePanel: View {
                 Chip(title: "Trạm xăng", symbol: "fuelpump.fill", colour: .orange, isOn: nearby == .fuel) { list(.fuel) }
                 Chip(title: "Trạm sạc", symbol: "bolt.car.fill", colour: .green, isOn: nearby == .charging) { list(.charging) }
                 Chip(title: "Camera", symbol: "camera.fill", isOn: model.layers.contains(.camera)) { flip(.camera) }
-                Chip(title: "Biển báo", symbol: "octagon.fill", colour: .red, isOn: model.showsSigns) { model.showsSigns.toggle() }
+                Chip(title: "Biển báo", symbol: "octagon.fill", colour: .red, isOn: settings.mapSigns) { settings.mapSigns.toggle() }
                 Chip(title: "Chạy không có tuyến", symbol: "speedometer") { model.startRoaming() }
             }
             if isOpen { Capped(height: room) { VStack(alignment: .leading, spacing: 4) { if let nearby { stations(nearby) } else { places } } } }

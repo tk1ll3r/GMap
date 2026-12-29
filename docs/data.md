@@ -37,15 +37,34 @@ Thêm `--test` thì script để riêng 1.600 địa chỉ và dựng một tệ
 
 `python3 scripts/data/update_places.py` tạo lại `App/Resources/places.json`. Trạm xăng, trạm sạc và camera tốc độ lấy từ OpenStreetMap. Camera do công an công bố nằm trong `scripts/data/cameras.csv`: mỗi dòng một vị trí, dòng chưa có toạ độ thì không vào app và cột `note` ghi lý do. Thêm nguồn mới thì khai báo tên, ngày và link ở `SOURCES` trong script.
 
-Không đưa vào đây dữ liệu lấy từ VietMap, Waze hay Mapillary: điều khoản của họ không cho dùng trong app dẫn đường khác.
+Repo này không nhận dữ liệu lấy từ VietMap, Waze hay Mapillary: điều khoản của họ không cho dùng trong app dẫn đường khác. CI báo lỗi nếu có tệp như vậy.
 
 ## Biển báo và đường cao tốc
 
-`python3 scripts/data/update_signs.py` tạo lại `App/Resources/signs.json`: biển cấm rẽ, đường ngang đường sắt và gờ giảm tốc cho HUD.
+`python3 scripts/data/update_signs.py` tạo lại `App/Resources/signs.json`: biển cấm rẽ, đường ngang đường sắt và gờ giảm tốc cho HUD và cho lớp Biển báo trên bản đồ. Thiếu biển nào thì thêm vào OpenStreetMap rồi chạy lại lệnh này.
 
 `python3 scripts/data/update_expressways.py` tạo lại `Core/Sources/NavCore/Resources/expressways.json`: những đoạn cao tốc cho xe máy vào. Tuyến xe máy nào đi qua cao tốc ngoài danh sách này thì bị bỏ.
 
 Cả hai lấy từ OpenStreetMap, và giữ tệp cũ nếu máy chủ trả lời thiếu.
+
+## Tệp biển báo của riêng bạn
+
+App vẽ thêm được biển từ một tệp `.json` của bạn. Có hai cách đưa vào: để tệp ở `App/Resources/own-signs.json` rồi chạy `scripts/ipa.sh`, hoặc bấm “Chọn tệp biển báo” trong app. Tệp này nằm trong `.gitignore`, và gói cài đã ghép tệp chỉ nên cài lên máy của bạn.
+
+```json
+{"source": "Tên nguồn", "about": "Lấy khi nào, ra sao", "link": "https://example.org",
+ "kinds": [{"title": "Cấm đỗ xe", "note": "Có thể chỉ cấm theo giờ.", "show": "still", "vehicles": ["car"], "picture": "PNG mã hoá base64"}],
+ "posts": [[10.7767, 106.7032, [0, 202303, 202609]]]}
+```
+
+Mỗi dòng trong `posts` là một cột: vĩ độ, kinh độ, rồi từng biển với số thứ tự trong `kinds`, tháng thấy lần đầu và lần cuối. `show` là một trong bốn giá trị:
+
+- `far`: hiện từ mức thu phóng 15.
+- `near`: từ mức 16.
+- `still`: từ mức 17, ẩn khi đang chạy.
+- `camera`: từ mức 14, bật tắt theo nút Camera.
+
+Tệp không ghi biển quay về hướng nào, nên app chỉ vẽ lên bản đồ. HUD, giọng đọc và vòng không báo các biển này.
 
 ## Giấy phép dữ liệu
 

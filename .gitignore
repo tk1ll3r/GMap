@@ -17,8 +17,11 @@ watch/build/
 watch/dist/
 watch/sign/
 *.xcodeproj
-# Mapillary data: their terms do not allow it in this repo.
+# Signs of the rider's own. Those from Mapillary must never get into this repo: their terms do not allow it.
+App/Resources/own-signs.json
 App/Resources/traffic-signs.json
+*mapillary*.json
+*mapillary*.geojson
 # Local deterministic latency reports.
 latency-results*.json
 latency-results*.csv

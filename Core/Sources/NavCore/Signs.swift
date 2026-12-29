@@ -32,6 +32,22 @@ public struct RoadSign: Equatable, Sendable {
             func on(_ day: Int) -> Bool { days >> ((day + 7) % 7) & 1 == 1 }
             return from <= to ? on(day) && from <= minute && minute < to : on(day) && minute >= from || on(day - 1) && minute < to
         }
+        /// "06:00–22:00", "22:00–05:00 hôm sau".
+        var span: String {
+            func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60, minute % 60) }
+            return from == 0 && to == 1440 ? "cả ngày" : "\(clock(from))–\(clock(to))" + (to < from ? " hôm sau" : "")
+        }
+        private static let names = ["thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"]
+        /// "Mỗi ngày", "Thứ Hai đến thứ Sáu", "Thứ Bảy và Chủ nhật".
+        static func name(_ days: Int) -> String {
+            var runs: [ClosedRange<Int>] = []
+            for day in names.indices where days >> day & 1 == 1 {
+                if let last = runs.last, last.upperBound == day - 1 { runs[runs.count - 1] = last.lowerBound...day } else { runs.append(day...day) }
+            }
+            guard runs != [0...6] else { return "Mỗi ngày" }
+            let words = Say.list(runs.flatMap { $0.count > 2 ? ["\(names[$0.lowerBound]) đến \(names[$0.upperBound])"] : $0.map { names[$0] } })
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
     }
     public let kind: Kind
     public let coord: Coord
@@ -56,6 +72,40 @@ public struct RoadSign: Equatable, Sendable {
         let day = ((t.weekday ?? 2) + 5) % 7, minute = (t.hour ?? 0) * 60 + (t.minute ?? 0)
         return hours.contains { $0.counts(day: day, minute: minute) }
     }
+    /// Who has to obey it: "Mọi loại xe", "Ô tô", "Xe máy, ô tô".
+    public var who: String {
+        guard vehicles.count < Vehicle.allCases.count else { return "Mọi loại xe" }
+        let names = Vehicle.allCases.filter(vehicles.contains).map { Say.lower($0.title) }.joined(separator: ", ")
+        return names.prefix(1).uppercased() + names.dropFirst()
+    }
+    /// When it counts, a line for each set of days: "Mỗi ngày 06:00–09:00 và 16:00–19:00". Empty: always.
+    public var when: [String] {
+        var days: [Int] = []
+        for h in hours where !days.contains(h.days) { days.append(h.days) }
+        return days.map { day in "\(Hours.name(day)) " + Say.list(hours.filter { $0.days == day }.map(\.span)) }
+    }
+}
+
+/// Signs that stand together and are drawn as one picture: those for one road into one junction, or a single one by the road.
+public struct SignPost: Equatable, Identifiable, Sendable {
+    /// Its number among those of the same question.
+    public let id: Int
+    public let signs: [RoadSign]
+    /// Where a map shows them. Turn bans lie on the junction itself, those of all its roads on one spot: so each goes back along its road, to the
+    /// right-hand side, as it stands in the street.
+    public let coord: Coord
+    private static let before = 16.0, beside = 6.0
+
+    init(id: Int, signs: [RoadSign]) {
+        self.id = id
+        self.signs = signs
+        guard let heading = signs[0].heading, signs[0].kind.isTurn else { coord = signs[0].coord; return }
+        coord = Geo.move(Geo.move(signs[0].coord, bearing: heading + 180, meters: Self.before), bearing: heading + 90, meters: Self.beside)
+    }
+    /// Every kind once.
+    public var kinds: [RoadSign.Kind] { RoadSign.Kind.allCases.filter { kind in signs.contains { $0.kind == kind } } }
+    /// None of them counts at all times.
+    public var isTimed: Bool { signs.allSatisfy { !$0.hours.isEmpty } }
 }
 
 /// The signs of `signs.json`, which scripts/data/update_signs.py makes from OpenStreetMap.
@@ -94,4 +144,17 @@ public struct RoadSignStore: Sendable {
         }, date: file.date)
     }
     func near(_ c: Coord, meters: Double) -> [Int] { grid.near(c, meters: meters).map(\.index) }
+
+    /// What a map shows to somebody in this vehicle. Signs with hours are there at all hours, as in the street.
+    public func posts(for vehicle: Vehicle) -> [SignPost] {
+        struct Spot: Hashable { let coord: Coord, heading: Double? }
+        var groups: [[RoadSign]] = [], known: [Spot: Int] = [:]
+        for sign in all where sign.vehicles.contains(vehicle) {
+            let spot = Spot(coord: sign.coord, heading: sign.heading)
+            if sign.kind.isTurn, let i = known[spot] { groups[i].append(sign); continue }
+            if sign.kind.isTurn { known[spot] = groups.count }
+            groups.append([sign])
+        }
+        return groups.enumerated().map { SignPost(id: $0.offset, signs: $0.element) }
+    }
 }

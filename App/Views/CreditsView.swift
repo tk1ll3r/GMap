@@ -8,13 +8,20 @@ struct CreditsView: View {
             Section("Bản đồ") {
                 source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, giới hạn tốc độ, biển cấm rẽ, chỗ cắt đường sắt, gờ giảm tốc, địa điểm, trạm xăng, trạm sạc.", "https://www.openstreetmap.org/copyright")
                 source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
-                source("Mapillary", "© Mapillary. Biển báo giao thông nhận dạng từ ảnh đường phố; bật lớp “Biển báo” ở tab Dẫn đường.", "https://www.mapillary.com")
                 source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GNavi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối. Kiểu Xám tối đổi màu từ kiểu Liberty.", "https://openfreemap.org")
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
             }
             Section("Camera phạt nguội") {
                 source("OpenStreetMap", "Camera tốc độ do người đóng góp ghi lại.", "https://www.openstreetmap.org/copyright")
                 ForEach(model.places.sources, id: \.name) { source($0.name, "Danh sách đăng ngày \($0.day). Toạ độ do GNavi tính từ tên đường.", $0.link) }
+            }
+            let own = model.signFiles.files.compactMap(\.signs)
+            if !own.isEmpty {
+                Section("Biển báo của bạn") {
+                    ForEach(own.indices, id: \.self) { i in
+                        if let link = own[i].link { source(own[i].source, own[i].about, link.absoluteString) } else { Text(own[i].source) }
+                    }
+                }
             }
             Section("Tìm đường, tìm địa điểm") {
                 source("Valhalla", "Máy chủ công cộng do FOSSGIS vận hành. Trên máy: valhalla-mobile của Rallista.", "https://valhalla.openstreetmap.de")

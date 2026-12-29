@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Draw the turn arrows, the traffic signs and the rider's marks for the Band: scripts/art/make_band_icons.py. Needs Pillow."""
+"""Draw the turn arrows, the traffic signs and the rider's marks for the Band: scripts/art/make_band_icons.py. Needs Pillow.
+
+The signs that the map on the phone shows are drawn a second time, larger, into App/Resources."""
 import math
 import os
 import shutil
@@ -147,6 +149,8 @@ def dot_mark(pen):
 # MARK: Traffic signs, on a square of 60 x 60: BandLayout.sign
 
 SIGN = 60
+# On the phone: 44 points on the card of a sign, at three pixels each. The map shows them smaller.
+PHONE, PHONE_SIZE = os.path.join(HERE, "..", "..", "App", "Resources"), 132
 RED, INK, SIGN_BLUE, YELLOW = (226, 38, 29, 255), (17, 17, 17, 255), (30, 100, 214, 255), (255, 213, 46, 255)
 TURNS = {"Left": [(38, 47), (38, 26), (20, 26)], "Right": [(22, 47), (22, 26), (40, 26)], "Straight": [(30, 48), (30, 19)],
          "UTurn": [(38.5, 47), (38.5, 17.5), (22.5, 17.5), (22.5, 37)]}
@@ -200,20 +204,28 @@ class Sign(Pen):
         small = self.image.resize((SIGN, SIGN), Image.LANCZOS)
         # Two dozen colours look the same and take a third of the room.
         small.quantize(28, method=Image.Quantize.FASTOCTREE).convert("RGBA").save(os.path.join(OUT, "sign", name + ".png"), optimize=True)
+        if not name.startswith(("limit", "camera")):
+            self.save_for_phone(name)
+
+    def save_for_phone(self, name):
+        self.image.resize((PHONE_SIZE, PHONE_SIZE), Image.LANCZOS).save(os.path.join(PHONE, f"sign-{name}@3x.png"), optimize=True)
+
+
+def ban(path, from_left=True):
+    """The stripe lies over the arrow, from corner to corner."""
+    sign = Sign()
+    sign.ring()
+    sign.path(path, 6.6, INK)
+    x, n = (13.2, -1.8) if from_left else (46.8, 1.8)
+    sign.shape([(x + 1.8, 13.2 + n), (60 - x + 1.8, 46.8 + n), (60 - x - 1.8, 46.8 - n), (x - 1.8, 13.2 - n)], RED)
+    return sign
 
 
 def signs():
     shutil.rmtree(os.path.join(OUT, "sign"), ignore_errors=True)
     os.makedirs(os.path.join(OUT, "sign"))
     for turn, path in TURNS.items():
-        ban = Sign()
-        ban.ring()
-        ban.path(path, 6.6, INK)
-        # Over the arrow, from corner to corner.
-        x = 13.2 if turn != "Right" else 46.8
-        nx, ny = (1.8, -1.8) if turn != "Right" else (1.8, 1.8)
-        ban.shape([(x + nx, 13.2 + ny), (60 - x + nx, 46.8 + ny), (60 - x - nx, 46.8 - ny), (x - nx, 13.2 - ny)], RED)
-        ban.save("no" + turn)
+        ban(path, from_left=turn != "Right").save("no" + turn)
         if turn == "UTurn":
             continue
         order = Sign()
@@ -221,6 +233,8 @@ def signs():
         order.round(30, 30, 27.5, SIGN_BLUE)
         order.path(path, 7, WHITE)
         order.save("only" + turn)
+    # On the road this stripe starts on the left as well. The Band's picture is wrong until its app gets a new version anyway.
+    ban(TURNS["Right"]).save_for_phone("noRight")
     for name in ("camera", "cameraRed", "cameraAI"):
         eye = Sign()
         eye.ring()

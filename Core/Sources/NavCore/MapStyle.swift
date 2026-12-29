@@ -33,6 +33,11 @@ public enum MapStyle: String, CaseIterable, Codable, Sendable {
         if self == .grey { layers.removeAll { $0["type"] as? String == "raster" } }
 
         layers.removeAll { $0["type"] as? String == "fill-extrusion" }
+        // Two of the styles draw borders over the names of the streets. Houses, the route and signs come above the last line: they would hide those names.
+        if let names = layers.firstIndex(where: { $0["source-layer"] as? String == "transportation_name" }) {
+            let isLabel = { (layer: [String: Any]) in layer["type"] as? String == "symbol" }
+            layers[names...] = ArraySlice(layers[names...].filter { !isLabel($0) } + layers[names...].filter(isLabel))
+        }
         if buildings {
             layers.insert([
                 "id": "buildings-3d", "type": "fill-extrusion", "source": map, "source-layer": "building", "minzoom": 14.5,

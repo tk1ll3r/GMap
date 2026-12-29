@@ -53,8 +53,14 @@ final class AppModel: ObservableObject {
         var until: Date
     }
     @Published var message: String?
-    /// A camera on the map that was tapped.
+    /// A camera or signs on the map that were tapped.
     @Published var cameraShown: Place?
+    @Published var signsShown: SignsShown?
+    enum SignsShown: Identifiable {
+        case map(SignPost), own(SignData.Post, SignData)
+        var coord: Coord { switch self { case .map(let post): return post.coord; case .own(let post, _): return post.coord } }
+        var id: Coord { coord }
+    }
     @Published private(set) var locationDenied = false
     /// The iPhone gives this app only a rough place, which is of no use on a road.
     @Published private(set) var isRough = false
@@ -71,7 +77,6 @@ final class AppModel: ObservableObject {
     @Published var resumable: RideResume?
     @Published var following = true
     @Published var layers: Set<PlaceKind> = [.camera]
-    @Published var showsSigns = true
     /// Set to move the map once; the map clears it.
     @Published var focus: Coord?
     /// Words from a shared link that only has a name; the search screen opens with them.
@@ -85,8 +90,8 @@ final class AppModel: ObservableObject {
     let band = BandManager()
     let offline = OfflineMaps()
     let roads = RoadFiles()
+    let signFiles = SignFiles()
     let places: PlaceStore
-    let signs: SignStore
     /// House numbers and alleys of TP.HCM. Read when somebody looks for an address for the first time.
     private var houses: HouseNumbers?
     private var housesRead: Task<HouseNumbers?, Never>?
@@ -100,7 +105,8 @@ final class AppModel: ObservableObject {
     private let voice = Voice()
     private let activity = RideActivity()
     private let road = RoadReader()
-    private var roadSigns = RoadSignStore([])
+    @Published private(set) var roadSigns = RoadSignStore([])
+    private var readsSigns = false
     private var hudClock = HudClock()
     private var hudTimer: Timer?
     /// Runs as long as a shake of the Band may switch the HUD on.
@@ -181,8 +187,6 @@ final class AppModel: ObservableObject {
     init() {
         let file = Bundle.main.url(forResource: "places", withExtension: "json")
         places = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? PlaceStore(json: $0) } ?? PlaceStore([])
-        let signFile = Bundle.main.url(forResource: "traffic-signs", withExtension: "json")
-        signs = signFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? SignStore(json: $0) } ?? SignStore([])
         location.onFix = { [weak self] in
             guard let self else { return }
             self.locationDenied = false
@@ -208,13 +212,18 @@ final class AppModel: ObservableObject {
         }.store(in: &links)
         settings.$vehicle.dropFirst().sink { [weak self] in self?.knowRoad($0) }.store(in: &links)
         settings.$hud.dropFirst().removeDuplicates().sink { [weak self] in self?.switchHud($0) }.store(in: &links)
+        settings.$mapSigns.sink { [weak self] in
+            guard let self, $0 else { return }
+            self.loadSigns()
+        }.store(in: &links)
         // Views observe this model; pass on changes of the lists it owns.
-        library.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &links)
+        for list in [library.objectWillChange, signFiles.objectWillChange] { list.sink { [weak self] in self?.objectWillChange.send() }.store(in: &links) }
         Journal.add(.app, "Mở app")
         tellHowItEnded()
         activity.clear()
         resumable = ResumeStore.load()
         location.start()
+        Task { await signFiles.scan() }
         wakeHud()
         band.giveBackQuiet()
         band.onStop = { [weak self] in
@@ -249,8 +258,11 @@ final class AppModel: ObservableObject {
         // Set off by a shake, with the phone in the pocket.
         if isRiding, activity.isDue { startActivity() }
         band.giveBackQuiet()
-        // The rider may have copied roads by cable in the meantime.
-        Task { await roads.scan() }
+        // The rider may have copied files by cable in the meantime.
+        Task {
+            await roads.scan()
+            await signFiles.scan()
+        }
     }
     func left() {
         isOnScreen = false
@@ -683,10 +695,12 @@ final class AppModel: ObservableObject {
         limit = nil
     }
     private func knowRoad(_ vehicle: Vehicle) { road.use(cameras: cameras, signs: roadSigns, vehicle: vehicle) }
-    /// Only needed without a route, and reading them takes a moment.
+    /// For the map, and for riding without a route. Reading them takes a moment.
     private func loadSigns() {
-        guard roadSigns.all.isEmpty else { return }
+        guard roadSigns.all.isEmpty, !readsSigns else { return }
+        readsSigns = true
         Task {
+            defer { readsSigns = false }
             let found = await Task.detached(priority: .userInitiated) {
                 Bundle.main.url(forResource: "signs", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? RoadSignStore(json: $0) }
             }.value

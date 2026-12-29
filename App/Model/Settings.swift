@@ -22,6 +22,8 @@ final class Settings: ObservableObject {
     @Published var mapStyle: MapStyle? { didSet { store.set(mapStyle?.rawValue, forKey: "mapStyle") } }
     @Published var buildings: Bool { didSet { store.set(buildings, forKey: "buildings") } }
     @Published var terrain: Bool { didSet { store.set(terrain, forKey: "terrain") } }
+    /// Traffic signs on the map.
+    @Published var mapSigns: Bool { didSet { store.set(mapSigns, forKey: "mapSigns") } }
     /// The map seen at a slant: while riding, and at other times.
     @Published var tiltedRide: Bool { didSet { store.set(tiltedRide, forKey: "tiltedRide") } }
     @Published var tiltedMap: Bool { didSet { store.set(tiltedMap, forKey: "tiltedMap") } }
@@ -39,7 +41,7 @@ final class Settings: ObservableObject {
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 
     init() {
-        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "avoidFerries": true, "buildings": true, "tiltedRide": true, "glides": true,
+        store.register(defaults: ["voice": true, "speedWarning": true, "cameraWarning": true, "avoidFerries": true, "buildings": true, "mapSigns": true, "tiltedRide": true, "glides": true,
                                   "hudVoice": true])
         vehicle = store.string(forKey: "vehicle").flatMap(Vehicle.init) ?? .motorbike
         voice = store.bool(forKey: "voice")
@@ -55,6 +57,7 @@ final class Settings: ObservableObject {
         mapStyle = store.string(forKey: "mapStyle").flatMap(MapStyle.init)
         buildings = store.bool(forKey: "buildings")
         terrain = store.bool(forKey: "terrain")
+        mapSigns = store.bool(forKey: "mapSigns")
         tiltedRide = store.bool(forKey: "tiltedRide")
         tiltedMap = store.bool(forKey: "tiltedMap")
         glides = store.bool(forKey: "glides")

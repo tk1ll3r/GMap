@@ -20,6 +20,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # The terms of Mapillary do not allow their data in here, and neither house numbers nor signs of one's own belong in git.
+      - name: No private data
+        run: |
+          ! git ls-files | grep -iE 'own-signs\.json|traffic-signs\.json|numbers\.bin|mapillary.*\.(json|geojson)$|\.ipa$'
+          ! git grep -lE '"(regulatory|warning|information|complementary)--[a-z0-9-]+--g[0-9]+"|"source": ?"Mapillary"' -- '*.json' '*.geojson' '*.csv'
       - name: Page
         run: node --test watch/test/*.test.mjs
       - name: Package

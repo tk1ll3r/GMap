@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fetches the newest build from GitHub: scripts/ipa.sh [branch, else main]
-# out/GNavi.ipa is the whole app, with the house numbers if this machine has App/Resources/numbers.bin: they are not in git.
+# out/GNavi.ipa is the whole app, with the house numbers and the rider's own signs if this machine has them: they are not in git.
+# So that file is for your own phone only. Never upload it; releases take the build of GitHub.
 # out/GNavi-gon.ipa lacks the lock screen card and the share button,
 # for the case that the installer stumbles over app extensions.
 set -e
@@ -19,16 +20,24 @@ for try in 1 2 3 4 5 6; do
 done
 unzip -q "$new/package.zip" -d "$new"
 rm "$new/package.zip"
-# Another worktree finds the numbers in the main one.
-numbers=App/Resources/numbers.bin
-[ -f "$numbers" ] || numbers="$(git rev-parse --path-format=absolute --git-common-dir)/../$numbers"
-if [ -f "$numbers" ]; then
-  mkdir -p "$new/x/Payload/DuongDi.app"
-  cp "$numbers" "$new/x/Payload/DuongDi.app/"
-  (cd "$new/x" && zip -q ../DuongDi.ipa Payload/DuongDi.app/numbers.bin)
-  rm "$new/x/Payload/DuongDi.app/numbers.bin"
-  rmdir "$new/x/Payload/DuongDi.app" "$new/x/Payload" "$new/x"
-fi
+# What this machine has and GitHub must not have goes into the app here. Another worktree finds it in the main one.
+main="$(git rev-parse --path-format=absolute --git-common-dir)/.."
+put="$new/x/Payload/DuongDi.app"
+mkdir -p "$put"
+add() { # name in the app, what it is, places to look
+  name=$1 what=$2; shift 2
+  for from in "$@"; do
+    [ -f "$from" ] || continue
+    cp "$from" "$put/$name"
+    (cd "$new/x" && zip -q ../DuongDi.ipa "Payload/DuongDi.app/$name")
+    echo "Đã ghép $what: $from"
+    return
+  done
+  echo "CHÚ Ý: không có $what ($name), app cài ra sẽ thiếu phần này"
+}
+add numbers.bin "số nhà TP.HCM" App/Resources/numbers.bin "$main/App/Resources/numbers.bin"
+add own-signs.json "biển báo riêng" App/Resources/own-signs.json "$main/App/Resources/own-signs.json" "$main/../bien-rieng/bien-bao-mapillary.json"
+rm -r "$new/x"
 cp "$new/DuongDi.ipa" "$new/GNavi-gon.ipa"
 zip -qd "$new/GNavi-gon.ipa" 'Payload/DuongDi.app/PlugIns/*'
 mkdir -p out

@@ -146,6 +146,9 @@ final class RuleTests: XCTestCase {
                 if buildings, let house = ids.firstIndex(of: "buildings-3d") {
                     XCTAssertFalse(layers[(house + 1)...].contains { ["fill", "line"].contains($0["type"] as? String) }, style.rawValue)
                 }
+                // The map puts routes and signs right below the first name of a street.
+                let street = try XCTUnwrap(layers.firstIndex { $0["source-layer"] as? String == "transportation_name" }, style.rawValue)
+                XCTAssertEqual(layers[street...].filter { $0["type"] as? String != "symbol" }.map { $0["id"] as? String }, ["vietnam-island-marks"], style.rawValue)
             }
         }
         XCTAssertThrowsError(try MapStyle.dark.adapted(Data("[]".utf8), buildings: true, terrain: true))
