@@ -1,0 +1,50 @@
+# The Band page on Xiaomi's own emulator: it opens, feels two shakes of the wrist and tells the phone.
+name: Band emulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["watch/**", "scripts/watch.sh", "scripts/band-*", ".github/workflows/band.yml"]
+  pull_request:
+    paths: ["watch/**", "scripts/watch.sh", "scripts/band-*", ".github/workflows/band.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: band-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the Band
+        run: scripts/band-emu.sh
+      - name: Shake it
+        run: |
+          LOG=shake.log scripts/band-demo.sh watch/test/demo-shake.js shake.png "2 shake 1"
+          grep -o 'to phone: {"t":"WATCH_COMMAND".*' shake.log | tee said.txt
+          grep -q '"do":"shake"' said.txt
+      - name: Do not shake it
+        run: |
+          LOG=still.log scripts/band-demo.sh watch/test/demo-shake.js still.png "4"
+          ! grep -q '"do":"shake"' still.log
+      # A real Band goes down when a page asks for its sensor a second time; this one does not, so the requests are counted.
+      - name: Shake it for the HUD, there, on the road and at a red light
+        run: |
+          LOG=ride.log scripts/band-demo.sh watch/test/demo-shake-start.js ride.png "2 shake 3 shake 1 shake 4 shake 2"
+          grep -E 'to phone:.*"do":"|sensor_impl::subscribe' ride.log
+          test "$(grep -c 'sensor_impl::subscribe()' ride.log)" = 1
+          test "$(grep -c 'to phone:.*"do":"shake"' ride.log)" = 3
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: band
+          path: |
+            *.png
+            *.log
+          retention-days: 7

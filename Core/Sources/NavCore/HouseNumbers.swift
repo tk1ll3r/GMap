@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the houses of TP.HCM stand: the numbers along every street, and the alleys that leave it. Works without a network.
 ///
-/// The file, made by scripts/build_numbers.py: "GNSN", 1, its day; the names of the areas; then the streets by name. Numbers are LEB128,
+/// The file, made by scripts/data/build_numbers.py: "GNSN", 1, its day; the names of the areas; then the streets by name. Numbers are LEB128,
 /// with a sign zigzag, and places are whole metres, counted from the place before.
 public struct HouseNumbers: Sendable {
     typealias Point = SIMD2<Double>

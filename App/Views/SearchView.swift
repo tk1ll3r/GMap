@@ -13,6 +13,7 @@ struct SearchView: View {
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var height
     @State private var text = ""
     @State private var results: [SavedPlace] = []
     /// What the app knows by itself about a house number: there at once, and without a network.
@@ -20,13 +21,19 @@ struct SearchView: View {
     @State private var searching = false
     @State private var problem: String?
     @FocusState private var focused: Bool
+    /// What came with a shared link, as long as its words stand in the field.
+    @State private var shared: AppModel.SharedWords?
+    @State private var guiding = false
     @State private var setting: Library.Spot?
+    @State private var moving: Library.Spot?
 
     var body: some View {
         NavigationStack {
             List {
                 if SharedLink.read(text) != nil {
                     Button { openLink() } label: { Label("Mở địa điểm này", systemImage: "mappin") }
+                    if searching { HStack { ProgressView(); Text("Đang tìm…") } }
+                    if let problem { Text(problem).foregroundStyle(.secondary) }
                 } else if text.isEmpty {
                     if purpose?.here == true {
                         Button { purpose?.done(nil); dismiss() } label: { PlaceRow(symbol: "location.fill", colour: .blue, name: "Vị trí của tôi", note: "") }
@@ -38,6 +45,7 @@ struct SearchView: View {
                     section("Gần đây", model.library.recents, "clock.fill", .gray)
                     if !model.library.recents.isEmpty { Button("Xoá lịch sử", role: .destructive) { model.library.clearRecents() } }
                 } else {
+                    if shared?.isFromLink == true { Text("Liên kết không cho biết nơi này nằm ở đâu. Chọn trong các kết quả dưới đây.").foregroundStyle(.secondary) }
                     ForEach(doors) { row($0, "signpost.right.fill", .blue) }
                     if searching { HStack { ProgressView(); Text("Đang tìm…") } }
                     if let problem { Text(problem).foregroundStyle(.secondary) }
@@ -56,15 +64,41 @@ struct SearchView: View {
                 .padding(.horizontal, 14).frame(minHeight: 50).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
             }
+            .safeAreaInset(edge: .bottom) { guide }
             .navigationTitle(purpose?.title ?? "Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
             .sheet(item: $setting) { SpotPicker(spot: $0) }
+            .sheet(item: $moving) { SpotSheet(spot: $0) }
+            .sheet(isPresented: $guiding) { GoogleMapsGuide(words: shared?.full ?? text) }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
             .onAppear {
                 // A shared link that only has a name lands here with its words filled in.
-                if let words = model.searchFor { text = words; model.searchFor = nil } else { focused = true }
+                if let words = model.searchFor { take(words) } else { focused = true }
             }
+            // It may also come while this page is open.
+            .onChange(of: model.searchFor) { if let words = $0 { take(words) } }
+            .onChange(of: text) { if $0 != shared?.words { shared = nil } }
             // Restarts on every keystroke, so only a pause in typing sends a request.
             .task(id: text) { await search() }
+        }
+    }
+
+    /// The link is of no more use, so its words are looked for.
+    private func take(_ words: AppModel.SharedWords) {
+        shared = words
+        text = words.words
+        model.searchFor = nil
+        guiding = false
+    }
+    /// Google knows shops and houses that OpenStreetMap does not. Always in sight above the keyboard, except where that leaves no room for the list.
+    /// What is shared from there opens on the map, so not while a stop is being chosen.
+    @ViewBuilder private var guide: some View {
+        if purpose == nil, height != .compact || !focused {
+            Button { guiding = true } label: {
+                Label("Tìm bằng Google Maps", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 18).frame(minHeight: 44).contentShape(Capsule()).glass(in: Capsule())
+            }
+            .buttonStyle(Pressable())
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
     }
 
@@ -72,7 +106,7 @@ struct SearchView: View {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = nil
         guard query.count >= 2, SharedLink.read(query) == nil else { results = []; doors = []; searching = false; return }
-        let known = await model.doors(query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
+        let known = await model.doors(shared?.full ?? query).map { SavedPlace(name: $0.name, address: $0.note, coord: $0.coord) }
         guard !Task.isCancelled else { return }
         doors = known
         do {
@@ -107,10 +141,17 @@ struct SearchView: View {
     }
     private func openLink() {
         guard let purpose else { model.open(text: text); return dismiss() }
+        problem = nil
+        searching = true
         Task {
+            defer { searching = false }
             do {
-                purpose.done(try await model.place(from: text))
-                dismiss()
+                switch try await model.target(of: text) {
+                case .place(let place):
+                    purpose.done(place)
+                    dismiss()
+                case .words(let words): take(words)
+                }
             } catch { problem = error.localizedDescription }
         }
     }
@@ -122,7 +163,7 @@ struct SearchView: View {
         .swipeActions {
             if place != nil {
                 Button("Xoá", role: .destructive) { model.library.set(spot, nil) }
-                Button("Đổi") { setting = spot }
+                Button("Sửa") { moving = spot }
             }
         }
     }

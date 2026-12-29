@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild Core/Sources/NavCore/Resources/expressways.json: the stretches of expressway in Vietnam that motorbikes may use, from OpenStreetMap.
 
-    scripts/update_expressways.py [answer.json]
+    scripts/data/update_expressways.py [answer.json]
 
 A closed expressway carries no mark on the map, an open one says motorcycle=yes. The route engines cannot tell the two apart."""
 import datetime
@@ -19,7 +19,7 @@ QUERY = '[out:json][timeout:50];way["highway"="motorway"]["motorcycle"~"^(yes|de
 TOLERANCE = 8
 # Fewer ways than this means the server cut the answer short: keep the old file instead.
 MINIMUM = 150
-OUT = pathlib.Path(__file__).resolve().parent.parent / "Core/Sources/NavCore/Resources/expressways.json"
+OUT = pathlib.Path(__file__).resolve().parents[2] / "Core/Sources/NavCore/Resources/expressways.json"
 
 
 def fetch():

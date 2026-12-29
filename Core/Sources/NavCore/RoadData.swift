@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a file with the roads of a region says about itself. scripts/build_roads.sh makes these files:
+/// What a file with the roads of a region says about itself. scripts/data/build_roads.sh makes these files:
 /// a tar with Valhalla's index first, then its tiles, then about.json.
 public struct RoadData: Codable, Equatable, Sendable {
     public enum Problem: Error { case notRoads, cutShort }

@@ -9,6 +9,8 @@ public enum RideNote: Equatable, Sendable {
     /// Beside the route or on the way to its start: metres to it, and the street it runs along.
     case away(Double, String)
     case searching
+    /// The arm has asked for the way, and it is not there yet.
+    case asking
     /// No new route yet: no network, or the server is busy. The next try comes by itself.
     case failed
 
@@ -18,6 +20,7 @@ public enum RideNote: Equatable, Sendable {
         case .rough: return "Cần vị trí chính xác"
         case .away(_, let street): return street.isEmpty ? "Đi ra tuyến đường" : "Đi ra \(street)"
         case .searching: return "Đang tìm đường mới"
+        case .asking: return "Đang tìm đường"
         case .failed: return "Chưa tìm được đường mới"
         }
     }
@@ -27,7 +30,7 @@ public enum RideNote: Equatable, Sendable {
         case .gps: return "Ra chỗ thoáng nếu đợi lâu"
         case .rough: return "Bật Vị trí chính xác cho GNavi trong Cài đặt"
         case .away(let meters, _): return "Tuyến cách bạn \(Say.short(meters))"
-        case .searching: return ""
+        case .searching, .asking: return ""
         case .failed: return "Sẽ tự thử lại, bạn cứ đi tiếp"
         }
     }

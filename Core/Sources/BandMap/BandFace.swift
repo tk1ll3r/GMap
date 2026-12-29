@@ -101,7 +101,7 @@ public struct BandFace: Equatable, Sendable {
 extension Ahead.What {
     /// Limits that the Band has a picture of.
     static let limits = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120]
-    /// Its sign: a file in watch/src/common/sign, drawn by scripts/make_band_icons.py.
+    /// Its sign: a file in watch/src/common/sign, drawn by scripts/art/make_band_icons.py.
     public var picture: String? {
         switch self {
         case .camera(let place): switch place.camera { case .red: return "cameraRed"; case .ai: return "cameraAI"; case .speed, .other: return "camera" }

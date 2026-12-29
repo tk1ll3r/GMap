@@ -31,7 +31,9 @@ cp watch/docker-emu/create.js watch/docker-emu/start.sh "$home/"
 chmod +x "$home/start.sh"
 [ -f "$home/vvd/band10.vvd/vela_data.bin" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/emu/home -v "$home":/emu duongdi-emu node /emu/create.js > /dev/null
 docker rm -f band10 > /dev/null 2>&1 || true
-docker run -d --name band10 -u "$(id -u):$(id -g)" --cpus 6 --memory 4g -v "$home":/emu duongdi-emu /emu/start.sh > /dev/null
+# Docker refuses more CPUs than there are; GitHub's machines have four.
+cpus="$(docker info --format '{{.NCPU}}')"; [ "$cpus" -le 6 ] || cpus=6
+docker run -d --name band10 -u "$(id -u):$(id -g)" --cpus "$cpus" --memory 4g -v "$home":/emu duongdi-emu /emu/start.sh > /dev/null
 n=0
-until docker logs band10 2>&1 | grep -q 'Startup home app'; do n=$((n + 1)); [ $n -lt 80 ] || { echo "Band ảo không khởi động"; exit 1; }; sleep 0.5; done
+until docker logs band10 2>&1 | grep -q 'Startup home app'; do n=$((n + 1)); [ $n -lt 240 ] || { echo "Band ảo không khởi động"; exit 1; }; sleep 0.5; done
 echo "Band ảo đang chạy"

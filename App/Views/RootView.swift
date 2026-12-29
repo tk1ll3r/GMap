@@ -27,6 +27,6 @@ struct RootView: View {
         .alert("Đi tiếp chuyến trước?", isPresented: Binding(get: { model.resumable != nil }, set: { if !$0 { model.resumable = nil } })) {
             Button("Đi tiếp") { model.resume() }
             Button("Thôi", role: .cancel) { model.forgetResume() }
-        } message: { Text("Chuyến tới \(model.resumable?.destination.name ?? "") bị ngắt giữa chừng.") }
+        } message: { Text("Chuyến tới \(model.resumable?.trip.destination.name ?? "") bị ngắt giữa chừng.") }
     }
 }

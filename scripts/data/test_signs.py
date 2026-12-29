@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of update_signs.py: python3 scripts/test_signs.py"""
+"""Tests of update_signs.py: python3 scripts/data/test_signs.py"""
 import unittest
 
 import update_signs as s

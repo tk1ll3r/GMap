@@ -1,0 +1,22 @@
+name: Báo lỗi
+description: App chạy sai trên iPhone hoặc trên vòng
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Chuyện gì xảy ra
+      description: Bạn làm gì, thấy gì, và đáng lẽ phải thấy gì.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Phiên bản
+      description: Bản GNavi, đời iPhone, bản iOS, bản app trên vòng.
+      placeholder: GNavi 1.6.0, iPhone 15, iOS 26.2, app vòng 9
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Nhật ký
+      description: Lấy trong Cài đặt của GNavi. Nhật ký có thể chứa nơi bạn đã đi, hãy xoá phần đó trước khi gửi.

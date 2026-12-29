@@ -124,7 +124,7 @@ public struct HouseAddress: Equatable, Sendable {
         "dbp": "dien bien phu", "nkkn": "nam ky khoi nghia", "ntmk": "nguyen thi minh khai", "ba thang hai": "3 thang 2",
         "3/2": "3 thang 2", "30/4": "30 thang 4", "26/3": "26 thang 3", "2/9": "2 thang 9", "19/5": "19 thang 5",
     ]
-    /// One spelling for the name of a street: no marks, no word for street, no short forms. scripts/build_numbers.py has the same rules.
+    /// One spelling for the name of a street: no marks, no word for street, no short forms. scripts/data/build_numbers.py has the same rules.
     public static func key(_ name: String) -> String {
         var words = fold(name).map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "/") ? $0 : " " }.split(separator: " ").map { String($0) }
         if words.count > 1, ["duong", "d", "pho", "dl"].contains(words[0]) { words.removeFirst() } else if words.count > 2, words[0] == "dai", words[1] == "lo" { words.removeFirst(2) }

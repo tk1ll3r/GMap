@@ -110,6 +110,8 @@ struct WatchView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         HudCard()
+        ShakeCard()
+        if band.facts.tellsQuiet == true || band.owesQuiet { QuietCard() }
         if settings.hud {
             FactCard(symbol: battery.symbol, colour: battery.colour, label: battery.label, value: battery.value)
             customize
@@ -215,9 +217,7 @@ struct WatchView: View {
     }
     private func leave() {
         isLeft = true
-        // Otherwise it would have the Band back at once.
-        settings.hud = false
-        band.letGo()
+        model.letGoOfBand()
     }
     private var room: String {
         guard let used = band.facts.used, let total = band.facts.total, total > 0 else { return "—" }
@@ -246,6 +246,29 @@ extension String { var nonEmpty: String? { isEmpty ? nil : self } }
 enum PhoneSettings {
     /// This app's page in the Settings of the iPhone.
     static func open() { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+}
+
+/// Whether other apps may put their notifications over the map on the Band.
+struct QuietCard: View {
+    @EnvironmentObject var band: BandManager
+    @EnvironmentObject var settings: Settings
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Ẩn thông báo khi xem bản đồ", isOn: Binding(get: { settings.bandQuiet }, set: { on in glide { settings.bandQuiet = on } }))
+            if settings.bandQuiet {
+                if band.quietState == .refused { warning("Vòng không nhận lệnh Không làm phiền nên thông báo vẫn hiện.") }
+                Text(Self.about).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if band.owesQuiet, band.state != .ready {
+                warning("Vòng còn đang Không làm phiền từ chuyến trước. Bấm Kết nối để GNavi trả lại như cũ, hoặc tự tắt trên vòng.")
+            }
+        }
+        .card(padding: 18)
+    }
+    private func warning(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(Color.warning) }
+    private static let about = "Khi GNavi đang hiện trên vòng, lúc dẫn đường hay lúc bật HUD, vòng chuyển sang Không làm phiền: "
+        + "tin nhắn và cuộc gọi không rung, không bật lên. iPhone vẫn báo như thường. "
+        + "Rời GNavi trên vòng hoặc kết thúc chuyến thì vòng trở lại như trước."
 }
 
 /// Our app on the Band: missing, old, on its way, or refused.

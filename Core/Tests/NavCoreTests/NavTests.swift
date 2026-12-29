@@ -87,13 +87,15 @@ final class NavTests: XCTestCase {
     }
     func testSpeedSections() throws {
         let r = try route()
-        let s = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .motorbike)
+        let facts = try SpeedRules.facts(fixture("speed"), route: r, vehicle: .motorbike), s = facts.limits
         XCTAssertFalse(s.isEmpty)
         for (a, b) in zip(s, s.dropFirst()) { XCTAssertLessThanOrEqual(a.to, b.from + 1) }
+        XCTAssertGreaterThan(facts.big, 0)
+        XCTAssertLessThan(facts.big, 1)
         XCTAssertEqual(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: false), 90)
         XCTAssertEqual(SpeedRules.fallback(vehicle: .motorbike, urban: true, divided: false, expressway: false), 50)
         XCTAssertNil(SpeedRules.fallback(vehicle: .car, urban: false, divided: true, expressway: true))
-        let moped = try SpeedRules.sections(fixture("speed"), route: r, vehicle: .moped)
+        let moped = try SpeedRules.facts(fixture("speed"), route: r, vehicle: .moped).limits
         XCTAssertTrue(moped.allSatisfy { $0.limit <= 40 })
     }
     func testCameraOnRouteOnceAndDirection() throws {
@@ -150,5 +152,20 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(Say.short(990), "950 m")
         XCTAssertEqual(Say.distance(2000), "2 ki lô mét")
         XCTAssertEqual(Say.duration(3900), "1 giờ 5 phút")
+    }
+
+    func testAPinPutRight() {
+        let home = SavedPlace(name: "12 Lê Lợi", address: "Quận 1", coord: Coord(10.7731, 106.7005))
+        let door = Geo.move(home.coord, bearing: 80, meters: 40)
+        XCTAssertEqual(home.moved(to: door), SavedPlace(id: home.id, name: "12 Lê Lợi", address: "Quận 1", coord: door))
+        XCTAssertNil(home.moved(to: Geo.move(home.coord, bearing: 80, meters: 400)), "another house")
+        // An address that only says what stood under the pin is that of the neighbours.
+        let found = SavedPlace(name: "7 Lam Sơn", address: "", coord: home.coord, isLookedUp: true)
+        XCTAssertNil(found.moved(to: door))
+        XCTAssertEqual(found.moved(to: Geo.move(home.coord, bearing: 80, meters: 8))?.name, "7 Lam Sơn")
+    }
+    func testPlacesSavedByOlderVersions() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Nhà","address":"","coord":{"lat":10.77,"lon":106.7}}"#
+        XCTAssertEqual(try JSONDecoder().decode(SavedPlace.self, from: Data(old.utf8)).name, "Nhà")
     }
 }

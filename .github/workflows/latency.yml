@@ -14,7 +14,7 @@ on:
       - "watch/src/common/ride.js"
       - "watch/src/pages/index/index.ux"
       - "watch/test/**"
-      - "scripts/latency-report.py"
+      - "scripts/bench/latency-report.py"
       - ".github/workflows/latency.yml"
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
           LINK_BENCH: ${{ github.workspace }}/link.csv
         run: |
           swift test --package-path Core --filter LinkBench
-          python3 scripts/latency-report.py link.csv | tee link.txt
+          python3 scripts/bench/latency-report.py link.csv | tee link.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:

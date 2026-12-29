@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Rebuild App/Resources/places.json: fuel, charging and cameras in Vietnam.
 
-    scripts/update_places.py [folder]            fetch everything again
-    scripts/update_places.py --locate [folder]   work out missing positions in cameras.csv
+    scripts/data/update_places.py [folder]            fetch everything again
+    scripts/data/update_places.py --locate [folder]   work out missing positions in cameras.csv
 
 The folder keeps the answers of the server, to use them again.
 
-Everything comes from OpenStreetMap, except the cameras of scripts/cameras.csv, which the police has published.
+Everything comes from OpenStreetMap, except the cameras of scripts/data/cameras.csv, which the police has published.
 Their positions stand in that file and are looked at on a map once, so that they do not wander. Its columns:
   source    who says so: a key of SOURCES
   kind      speed, red, ai or other
@@ -31,7 +31,7 @@ import urllib.request
 SERVERS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 VIETNAM = 'area["ISO3166-1"="VN"][admin_level=2]->.a;'
 HERE = pathlib.Path(__file__).resolve().parent
-OUT = HERE.parent / "App/Resources/places.json"
+OUT = HERE.parents[1] / "App/Resources/places.json"
 TABLE = HERE / "cameras.csv"
 HANOI = "https://tienphong.vn/cong-bo-vi-tri-1837-camera-ai-tai-ha-noi-va-cac-diem-du-kien-lap-them-post1832350.tpo"
 # The box holds all streets of the list: south, west, north, east.

@@ -43,6 +43,15 @@ package struct ProtoReader {
     package enum Value { case int(UInt64), data(ArraySlice<UInt8>) }
     package let fields: [(number: Int, value: Value)]
 
+    /// For the journal: field numbers with what they hold, bytes as hex.
+    package var outline: String {
+        fields.prefix(8).map { number, value in
+            switch value {
+            case .int(let v): return "\(number)=\(v)"
+            case .data(let v): return "\(number)=" + v.prefix(32).map { String(format: "%02x", $0) }.joined()
+            }
+        }.joined(separator: " ")
+    }
     package init?(_ bytes: Bytes) { self.init(bytes[...]) }
     /// nil on malformed input.
     package init?(_ bytes: ArraySlice<UInt8>) {

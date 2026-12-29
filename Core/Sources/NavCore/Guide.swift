@@ -237,6 +237,10 @@ public enum Say {
         if minutes < 1 { return "1 phút" }
         return minutes < 60 ? "\(minutes) phút" : "\(minutes / 60) giờ \(minutes % 60) phút"
     }
+    /// How much longer or shorter one way takes than another: "+5 phút", "−1 giờ 10 phút".
+    public static func gap(_ s: Double) -> String {
+        abs(s) < 30 ? "như nhau" : (s > 0 ? "+" : "−") + duration(abs(s))
+    }
     /// For small screens: "12 phút", "1:05 giờ".
     public static func brief(_ s: Double) -> String {
         let minutes = max(1, Int((s / 60).rounded()))

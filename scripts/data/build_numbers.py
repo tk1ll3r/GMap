@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """House numbers and alleys of TP.HCM for the app: build_numbers.py <work folder> <out.bin> [--test]
 
-scripts/build_numbers.sh runs this. Written are, for every street, where its numbers lie and where its alleys go. Streets, alleys and mapped
+scripts/data/build_numbers.sh runs this. Written are, for every street, where its numbers lie and where its alleys go. Streets, alleys and mapped
 houses come from OpenStreetMap (ODbL), more house numbers from the places of Overture Maps (CDLA-Permissive-2.0 and CC0): only where an address
 lies, not whose it is. The two are worked into one another, so the file is under the ODbL as well.
 

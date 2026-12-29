@@ -28,14 +28,31 @@ final class RerouteTests: XCTestCase {
         XCTAssertEqual(car.weights, [:])
     }
     func testChoicesOfTheRider() throws {
-        var o = RouteOptions()
-        (o.avoidFerries, o.avoidTolls, o.calm) = (true, true, true)
+        var o = RouteOptions(style: .small, ferries: .never)
+        o.avoidTolls = true
         for vehicle in Vehicle.allCases { XCTAssertEqual(try weights(vehicle, o).weights["use_ferry"], 0) }
-        XCTAssertLessThan(try XCTUnwrap(weights(.motorbike, o).weights["use_highways"]), try XCTUnwrap(weights(.motorbike).weights["use_highways"]))
         XCTAssertEqual(try weights(.moped, o).weights["use_primary"], 0.1)
-        XCTAssertEqual(try weights(.car, o).weights, ["use_ferry": 0, "use_tolls": 0, "use_highways": 0.2])
+        XCTAssertEqual(try weights(.car, o).weights, ["use_ferry": 0, "use_tolls": 0, "use_highways": 0.4, "use_distance": 0.9])
+        o.avoidHighways = true
+        XCTAssertEqual(try weights(.car, o).weights["use_highways"], 0, "asked for by name")
         // A ferry is never liked better than a road.
-        for vehicle in [Vehicle.motorbike, .moped] { XCTAssertLessThan(try XCTUnwrap(weights(vehicle).weights["use_ferry"]), 0.5) }
+        for vehicle in Vehicle.allCases {
+            XCTAssertLessThanOrEqual(try weights(vehicle).weights["use_ferry"] ?? 0.5, 0.5)
+            XCTAssertEqual(try weights(vehicle, RouteOptions(ferries: .fair)).weights["use_ferry"], 0.5)
+        }
+    }
+    /// Their times can only be compared when all of them ride equally fast.
+    func testTheStylesDifferInRoadsNotInSpeed() throws {
+        for vehicle in Vehicle.allCases {
+            let all = try RoadStyle.allCases.map { try weights(vehicle, RouteOptions(style: $0)) }
+            XCTAssertEqual(Set(all.map(\.name)).count, 1)
+            XCTAssertEqual(Set(all.map { $0.weights["top_speed"] }).count, 1)
+            XCTAssertEqual(Set(all.map(\.weights)).count, 3)
+            let distance = all.map { $0.weights["use_distance"] ?? 0 }
+            XCTAssertLessThanOrEqual(distance[1], distance[0])
+            XCTAssertGreaterThan(distance[2], distance[0])
+        }
+        XCTAssertEqual(try weights(.motorbike, RouteOptions(style: .small)).name, "motorcycle", "scooters are led over roads closed to motorbikes")
     }
     func testClosedRoads() throws {
         func body(_ closed: [Coord]) throws -> [String: Any] {

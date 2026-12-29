@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the turn arrows, the traffic signs and the rider's marks for the Band: scripts/make_band_icons.py. Needs Pillow."""
+"""Draw the turn arrows, the traffic signs and the rider's marks for the Band: scripts/art/make_band_icons.py. Needs Pillow."""
 import math
 import os
 import shutil
@@ -9,7 +9,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "watch", "src", "common")
+OUT = os.path.join(HERE, "..", "..", "watch", "src", "common")
 FINE = 6
 # Drawn in both sizes that the Band shows: next to the distance on the map, and large on the face without one.
 SIZES = {"turn": 50, "large": 112}

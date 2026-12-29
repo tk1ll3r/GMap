@@ -15,19 +15,51 @@ final class AppModel: ObservableObject {
     @Published private(set) var stage = Stage.browse { didSet { location.needsCompass = !isRiding } }
     /// Where the last fix that was good for anything has the rider, for drawing them until the next one.
     private(set) var rider: RideMotion.Place?
-    @Published private(set) var routes: [Route] = []
-    /// They were found on this phone, not by the server.
-    @Published private(set) var ownRoutes = false
+    /// The ways to go; during a ride only the one that is being followed.
+    @Published private(set) var choices: [RouteChoice] = []
+    /// Which of them the map draws in blue.
+    @Published private(set) var chosen = 0
+    /// Until the first of them is there.
+    @Published private(set) var loading = false
+    /// There may be more to come.
+    @Published private(set) var isLookingFurther = false
+    /// No road goes there, only a ferry.
+    @Published private(set) var needsFerry = false
+    /// What is known about the roads of these routes, by their shape.
+    @Published private(set) var facts: [String: RoadFacts] = [:]
+    /// Counts the searches: the map shows the whole of each once.
+    private(set) var searches = 0
+    private var search: RouteChoices?
+    /// The route that the rider has tapped. Until then it is the best one for their style.
+    private var picked: Route?
     /// Where the rider was when these routes were asked for.
     private var askedFrom: Coord?
-    @Published var chosen = 0 { didSet { if chosen != oldValue { loadSpeeds() } } }
-    @Published private(set) var loading = false
+    /// Other ways to go on, for a rider under way who has asked for them.
+    @Published private(set) var offers: Offers?
+    struct Offers: Equatable {
+        struct Offer: Equatable {
+            /// From the fork on.
+            let choice: RouteChoice
+            /// Metres along the route being followed where this one turns off.
+            let parting: Double
+        }
+        /// Where all of them begin, in metres along the route being followed.
+        let fork: Double
+        var list: [Offer] = []
+        var isComplete = false
+        /// Why there are none.
+        var note: String?
+        /// They go away by themselves.
+        var until: Date
+    }
     @Published var message: String?
     /// A camera on the map that was tapped.
     @Published var cameraShown: Place?
     @Published private(set) var locationDenied = false
     /// The iPhone gives this app only a rough place, which is of no use on a road.
     @Published private(set) var isRough = false
+    /// Places are allowed at any time: waiting for a shake costs next to nothing.
+    @Published private(set) var isAlwaysAllowed = false
 
     private var noted: String?
     @Published private(set) var rerouting = false
@@ -36,14 +68,16 @@ final class AppModel: ObservableObject {
     /// The Band's face for riding without a route: whether it is up, or what it waits for.
     @Published private(set) var hud = HudClock.State.off
     /// A ride that was cut off a short while ago.
-    @Published var resumable: Trip?
+    @Published var resumable: RideResume?
     @Published var following = true
     @Published var layers: Set<PlaceKind> = [.camera]
     @Published var showsSigns = true
     /// Set to move the map once; the map clears it.
     @Published var focus: Coord?
     /// Words from a shared link that only has a name; the search screen opens with them.
-    @Published var searchFor: String?
+    @Published var searchFor: SharedWords?
+    /// A shared link is being read, which takes a second or two.
+    @Published private(set) var isReadingLink = false
 
     let moment = RideMoment()
     let settings = Settings()
@@ -69,6 +103,17 @@ final class AppModel: ObservableObject {
     private var roadSigns = RoadSignStore([])
     private var hudClock = HudClock()
     private var hudTimer: Timer?
+    /// Runs as long as a shake of the Band may switch the HUD on.
+    private var shakeTimer: Timer?
+    private var shakeGate = ShakeGate()
+    private var isTryingShake = false
+    private var trail = Trail()
+    private var lastSpot: Fix?
+    /// When somebody was last on a ride or looked at the app.
+    private var usedAt = Date()
+    private var isOnScreen = true
+    /// Time that iOS gives the app to finish something with the Band after it has left the screen.
+    private var errandTime = UIBackgroundTaskIdentifier.invalid, isTimeSpent = false
     /// It is up now, and no other ride has pushed it aside.
     private var hudRuns = false
     private var guide: Guide?
@@ -85,10 +130,11 @@ final class AppModel: ObservableObject {
     private var toldWrongWay = false
     private var toldStops = 0
     private var work: Task<Void, Never>?
-    private var speedWork: Task<Void, Never>?
+    private var factsWork: Task<Void, Never>?
+    private var offerWork: Task<Void, Never>?
     private var savedAt = Date.distantPast
-    /// Drive off as soon as the route is there: going on with a ride, or starting far from the previewed start.
-    private var startWhenFound = false
+    /// Drive off as soon as a route is there that was asked for like this: going on with a ride, or starting far from the previewed start.
+    private var startWith: RouteOptions?
     /// The ride is only being tried out: `trial` says where the rider is, not the GPS.
     @Published private(set) var isTrial = false
     private var trial: TrialRide?
@@ -97,7 +143,8 @@ final class AppModel: ObservableObject {
     private var parked: Fix?
     private var links: Set<AnyCancellable> = []
 
-    var route: Route? { routes.indices.contains(chosen) ? routes[chosen] : nil }
+    var choice: RouteChoice? { choices.indices.contains(chosen) ? choices[chosen] : nil }
+    var route: Route? { choice?.route }
     var isDriving: Bool { if case .driving = stage { return true } else { return false } }
     private var lastCourse = 0.0
     /// Which way the rider faces: along the route, else the way of travel, else where the phone points.
@@ -147,6 +194,8 @@ final class AppModel: ObservableObject {
         }
         location.onRough = { [weak self] in if self?.isRough != $0 { self?.isRough = $0 } }
         location.onSilence = { [weak self] in if self?.isTrial == false { self?.lostSignal() } }
+        location.onBeat = { [weak self] in if self?.isTrial == false, self?.endForgotten() == false { self?.restGPS() } }
+        location.onAlways = { [weak self] in if self?.isAlwaysAllowed != $0 { self?.isAlwaysAllowed = $0 } }
         location.onHeading = { [weak self] in if self?.isRiding == false { self?.compass = $0 } }
         library.$cameras.sink { [weak self] mine in
             guard let self else { return }
@@ -162,15 +211,25 @@ final class AppModel: ObservableObject {
         // Views observe this model; pass on changes of the lists it owns.
         library.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &links)
         Journal.add(.app, "Mở app")
+        tellHowItEnded()
         activity.clear()
         resumable = ResumeStore.load()
         location.start()
         wakeHud()
+        band.giveBackQuiet()
         band.onStop = { [weak self] in
             guard let self else { return }
-            if self.isRiding { self.stopDriving() } else { self.settings.hud = false }
+            if self.isRiding { self.stopDriving() } else if self.errand != nil { self.back() } else { self.settings.hud = false }
         }
+        band.keepAwake = { [weak self] in self?.keepAwake($0) }
+        band.onShake = { [weak self] in self?.shaken() }
+        band.feels = { [weak self] isHud in self?.feels(at: isHud ? .hud : .ride) ?? 0 }
         settings.$band.sink { [weak self] in self?.band.look = $0 }.store(in: &links)
+        settings.$shake.combineLatest(band.$isSetUp).sink { [weak self] in
+            self?.awaitShake($0, $1)
+            self?.askForSleep()
+        }.store(in: &links)
+        settings.$bandQuiet.sink { [weak self] in self?.band.hushes = $0 }.store(in: &links)
         settings.$glides.sink { [weak self] in self?.band.turnsPictures = $0 }.store(in: &links)
         offline.$download.map { $0 != nil }.removeDuplicates().sink { [weak self] busy in
             UIApplication.shared.isIdleTimerDisabled = busy || self?.isRiding == true
@@ -179,13 +238,50 @@ final class AppModel: ObservableObject {
 
     /// The app is on screen again.
     func returned() {
+        isOnScreen = true
         location.setOnScreen(true)
         location.askAgain()
+        awaitShake(settings.shake, band.isSetUp)
+        askForSleep()
+        rest.wake(Date())
+        restGPS()
         wakeHud()
+        // Set off by a shake, with the phone in the pocket.
+        if isRiding, activity.isDue { startActivity() }
+        band.giveBackQuiet()
         // The rider may have copied roads by cable in the meantime.
         Task { await roads.scan() }
     }
-    func left() { location.setOnScreen(false) }
+    func left() {
+        isOnScreen = false
+        location.setOnScreen(false)
+        rest.wake(Date())
+        stillWaiting()
+    }
+    private func keepAwake(_ on: Bool) {
+        let app = UIApplication.shared
+        if !on || isOnScreen { isTimeSpent = false }
+        if on, !isOnScreen, !isTimeSpent, errandTime == .invalid {
+            // Whoever asks for more when it is over gets the app killed.
+            errandTime = app.beginBackgroundTask { [weak self] in
+                self?.keepAwake(false)
+                self?.isTimeSpent = true
+            }
+        } else if !on || isOnScreen, errandTime != .invalid {
+            app.endBackgroundTask(errandTime)
+            errandTime = .invalid
+        }
+    }
+    /// For the journal: when iOS or the rider has ended the app while the Band waited for a shake, nothing else tells of it.
+    private static let waitedKey = "waitedLast"
+    private func stillWaiting() {
+        if shakeTimer != nil { UserDefaults.standard.set(Date(), forKey: Self.waitedKey) } else { UserDefaults.standard.removeObject(forKey: Self.waitedKey) }
+    }
+    private func tellHowItEnded() {
+        guard let last = UserDefaults.standard.object(forKey: Self.waitedKey) as? Date else { return }
+        UserDefaults.standard.removeObject(forKey: Self.waitedKey)
+        Journal.add(.app, "Lần trước app bị tắt trong lúc chờ lắc, lần cuối còn chạy cách đây \(Int(-last.timeIntervalSinceNow / 60)) phút")
+    }
 
     // MARK: Choosing a destination
 
@@ -193,43 +289,77 @@ final class AppModel: ObservableObject {
     func open(text: String) {
         guard !isDriving else { message = "Đang dẫn đường. Kết thúc chuyến này rồi mở lại liên kết."; return }
         work?.cancel()
+        isReadingLink = true
         work = Task {
             do {
                 let found = try await read(text)
                 guard !Task.isCancelled else { return }
+                isReadingLink = false
                 switch found {
+                case .place(let place): show(place)
                 case .point(let c, let name): pick(c, name: name)
-                case .words(let name): searchFor = name
+                case .words(let words): searchFor = words
                 }
-            } catch is CancellationError {} catch { message = error.localizedDescription }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                isReadingLink = false
+                message = error.localizedDescription
+            }
         }
     }
-    private enum Found { case point(Coord, String?), words(String) }
+    /// What is left of a shared place when nobody can say where it is.
+    struct SharedWords: Equatable {
+        /// For the search field.
+        let words: String
+        /// With ward and district, which tell streets of the same name apart.
+        let full: String
+        /// There was a link, but nobody could say which place it means.
+        let isFromLink: Bool
+    }
+    private enum Found { case place(SavedPlace), point(Coord, String?), words(SharedWords) }
     private func read(_ text: String) async throws -> Found {
+        do { return try await follow(text) } catch ServiceError.deadLink {
+            // Words without a link, an address from a message say, or beside one that leads nowhere.
+            let words = SharedLink.words(in: text)
+            guard !words.isEmpty else { throw ServiceError.deadLink }
+            return .words(SharedWords(words: GooglePlace.search(for: words), full: words, isFromLink: text.contains("://")))
+        }
+    }
+    private func follow(_ text: String) async throws -> Found {
+        var text = text
         var found = SharedLink.read(text)
-        if case .short(let link)? = found { found = SharedLink.read(try await Services.expand(link).absoluteString) }
+        if case .short(let link)? = found {
+            text = try await Services.expand(link).absoluteString
+            found = SharedLink.read(text)
+        }
+        if case .google(let id, let name)? = found {
+            if let place = try await Services.googlePlace(id, name: name) { return .place(place) }
+            found = SharedLink.read(text, asksGoogle: false)
+        }
         switch found {
-        case .point(let c, let name)?: return .point(c, name)
-        case .name(let name)?: return .words(name)
+        case .point(let c, let name)?:
+            // "82 Đường Số 27, Phường 6, Gò Vấp": the link itself knows the address.
+            guard let name, name.contains(",") else { return .point(c, name) }
+            let (title, address) = GooglePlace.split(name)
+            return .place(SavedPlace(name: title, address: address, coord: c))
+        case .name(let name)?: return .words(SharedWords(words: GooglePlace.search(for: name), full: name, isFromLink: true))
         case .plusCode(let code)?:
             var near = fix?.coord
             if !code.isFull, !code.locality.isEmpty { near = try await Services.search(code.locality, near: near).first?.place.coord ?? near }
             guard let c = code.coordinate(near: near) else { throw ServiceError.deadLink }
             return .point(c, nil)
-        // Shared words without a link: an address from a message, say.
-        case nil where !text.contains("://") && !text.isEmpty: return .words(String(text.prefix(120)))
         default: throw ServiceError.deadLink
         }
     }
-    /// The place behind a link, for a stop or a start.
-    func place(from text: String) async throws -> SavedPlace {
+    /// What a link leads to, for a stop or a start: a place, or words to look for when the link does not tell.
+    enum Target { case place(SavedPlace), words(SharedWords) }
+    func target(of text: String) async throws -> Target {
         switch try await read(text) {
+        case .place(let place): return .place(place)
         case .point(let c, let name):
             let known = await Services.name(of: c)
-            return SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c)
-        case .words(let words):
-            guard let first = try await Services.search(words, near: fix?.coord).first?.place else { throw ServiceError.deadLink }
-            return first
+            return .place(SavedPlace(name: name ?? known?.name ?? "Điểm đã chọn", address: known?.address ?? "", coord: c))
+        case .words(let words): return .words(words)
         }
     }
     /// A point from the map or a link: shown at once, named when the answer arrives.
@@ -245,28 +375,48 @@ final class AppModel: ObservableObject {
     func show(_ place: SavedPlace) {
         guard !isDriving else { return }
         if stage == .roaming { stopDriving() }
+        dropErrand()
         cancelSearch()
         following = false
         stage = .place(place)
         focus = place.coord
     }
     func back() {
+        if errand != nil {
+            dropErrand()
+            cancelSearch()
+            waitingSince = nil
+            stage = .browse
+            return followHud()
+        }
         cancelSearch()
         waitingSince = nil
         if case .choosing(let trip) = stage { stage = .place(trip.destination) } else { stage = .browse }
     }
     private func cancelSearch() {
         work?.cancel()
+        isReadingLink = false
         loading = false
-        startWhenFound = false
-        routes = []
+        startWith = nil
+        forgetRoutes()
+    }
+    private func forgetRoutes() {
+        factsWork?.cancel()
+        choices = []
+        chosen = 0
+        (isLookingFurther, needsFerry) = (false, false)
+        facts = [:]
+        speeds = []
+        search = nil
+        picked = nil
     }
 
     func findRoutes(_ trip: Trip) {
         guard !locationDenied || trip.start != nil else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
         work?.cancel()
+        isReadingLink = false
         stage = .choosing(trip)
-        routes = []
+        forgetRoutes()
         loading = true
         // Without a good position yet, the first one starts the request.
         guard let here = trip.start?.coord ?? sharp?.coord else {
@@ -279,48 +429,102 @@ final class AppModel: ObservableObject {
             return
         }
         waitingSince = nil
+        askedFrom = here
+        searches += 1
+        let points = trip.points(from: here), vehicle = settings.vehicle
         work = Task {
-            do {
-                let found = try await Services.routes(trip.points(from: here), vehicle: settings.vehicle, options: settings.routeOptions, alternates: 2)
-                guard !Task.isCancelled else { return }
-                routes = found.routes
-                ownRoutes = found.own
-                askedFrom = here
-                chosen = 0
-                loadSpeeds()
-                loading = false
-                Journal.add(.route, "Tìm được \(routes.count) tuyến, \(Int(routes[0].length)) m, \(trip.stops.count) điểm dừng")
-                if startWhenFound { startDriving() }
-            } catch is CancellationError { return } catch {
-                Journal.add(.route, "Tìm đường lỗi: \(error.localizedDescription)")
-                message = error.localizedDescription
-                loading = false
-                startWhenFound = false
-                stage = .place(trip.destination)
+            var all = RouteChoices(points, startWith ?? settings.routeOptions)
+            // One question for each style, the rider's own first. They may change it while the answers come in.
+            while let question = all.next(startWith?.style ?? settings.roadStyle) {
+                do {
+                    let found = try await Services.routes(points, vehicle: vehicle, options: question.options, alternates: 2, ownFirst: !loading)
+                    guard !Task.isCancelled else { return }
+                    all.add(found.routes, for: question, isOwn: found.own, isDoubtful: found.doubtful)
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError) else { return }
+                    Journal.add(.route, "Tìm đường lỗi: \(error.localizedDescription)")
+                    guard loading else {
+                        // The other styles are extras. A server that does not answer is left alone.
+                        all.add([], for: question)
+                        if case ServiceError.noRoute = error { continue } else { break }
+                    }
+                    message = error.localizedDescription
+                    loading = false
+                    startWith = nil
+                    stage = .place(trip.destination)
+                    giveUp(error.localizedDescription)
+                    return
+                }
+                search = all
+                (loading, isLookingFurther) = (false, true)
+                arrange()
+                guard startWith != nil else { continue }
+                if let fix = self.fix, errand?.place.isWrong(fix) == true {
+                    Journal.add(.route, "GPS cho thấy đang ở chỗ khác, tìm lại từ đó")
+                    return findRoutes(trip)
+                }
+                return startDriving()
             }
+            isLookingFurther = false
+            Journal.add(.route, "Có \(choices.count) tuyến: " + choices.map { "\($0.style.title) \(Int($0.route.length)) m\($0.route.hasFerry ? " qua phà" : "")" }.joined(separator: ", ")
+                + ", \(trip.stops.count) điểm dừng")
+            loadFacts()
         }
     }
-    private func loadSpeeds() {
-        speedWork?.cancel()
-        speeds = []
+    /// Puts what was found into the order for the rider's style.
+    private func arrange() {
+        guard let search else { return }
+        let before = route
+        choices = search.list(settings.roadStyle, keeping: [picked].compactMap { $0 })
+        chosen = choices.firstIndex { $0.route == picked } ?? 0
+        needsFerry = search.needsFerry
+        if route != before { roadChanged() }
+    }
+    /// The rider likes other roads now. Nothing has to be asked for that.
+    func restyle() {
+        guard case .choosing = stage else { return }
+        picked = nil
+        arrange()
+    }
+    func choose(_ i: Int) {
+        guard case .choosing = stage, choices.indices.contains(i) else { return }
+        picked = choices[i].route
+        guard i != chosen else { return }
+        chosen = i
+        roadChanged()
+    }
+    /// Another route is the one to follow.
+    private func roadChanged() {
         limit = nil
         limitAhead = LimitAhead()
-        guard let route else { return }
-        let vehicle = settings.vehicle
-        speedWork = Task {
-            // Limits are an extra: without them the ride goes on.
-            guard let found = try? await Services.speeds(route, vehicle: vehicle), !Task.isCancelled, self.route == route else { return }
-            speeds = found
+        speeds = route.flatMap { facts[$0.shape] }?.limits ?? []
+        // The server takes one question a second: first all the routes.
+        if !isLookingFurther { loadFacts() }
+    }
+    /// The limits on the chosen route, then what kind of roads the others use. The ride goes on without them.
+    private func loadFacts() {
+        factsWork?.cancel()
+        let vehicle = settings.vehicle, hurry = isRiding
+        factsWork = Task {
+            var asked = Set(facts.keys)
+            while let next = ([route] + choices.map(\.route)).compactMap({ $0 }).first(where: { !asked.contains($0.shape) }) {
+                asked.insert(next.shape)
+                let found = try? await Services.facts(next, vehicle: vehicle, hurry: hurry)
+                guard !Task.isCancelled else { return }
+                guard let found else { continue }
+                facts[next.shape] = found
+                if next == route { speeds = found.limits }
+            }
         }
     }
 
     // MARK: Driving
 
     func resume() {
-        guard let trip = resumable else { return }
+        guard let ride = resumable else { return }
         resumable = nil
-        startWhenFound = true
-        findRoutes(trip)
+        startWith = ride.options ?? settings.routeOptions
+        findRoutes(ride.trip)
     }
     func forgetResume() {
         resumable = nil
@@ -328,22 +532,30 @@ final class AppModel: ObservableObject {
     }
 
     func startDriving() {
-        guard case .choosing(var trip) = stage, let route else { return }
+        guard case .choosing(var trip) = stage, let choice else { return }
         if let start = trip.start {
             trip.start = nil
             guard let fix, Geo.distance(fix.coord, start.coord) < 100 else {
                 // A preview from somewhere else: guide from where the rider really is.
-                startWhenFound = true
+                startWith = choice.question.options
                 return findRoutes(trip)
             }
         }
         library.visited(trip.destination)
-        Journal.add(.route, "Bắt đầu, \(Int(route.length)) m")
-        setOff(trip, route, from: askedFrom)
+        Journal.add(.route, "Bắt đầu, \(Int(choice.route.length)) m, \(choice.style.title)")
+        setOff(trip, choice, from: askedFrom)
         if let fix { drive(fix, trip) }
     }
-    private func setOff(_ trip: Trip, _ route: Route, from: Coord? = nil) {
-        startWhenFound = false
+    private func setOff(_ trip: Trip, _ choice: RouteChoice, from: Coord? = nil) {
+        // No other routes are needed any more.
+        work?.cancel()
+        (loading, isLookingFurther) = (false, false)
+        startWith = nil
+        search = nil
+        picked = nil
+        choices = [choice]
+        chosen = 0
+        let route = choice.route
         leaveRoad()
         clock = RerouteClock()
         ledBack = 0
@@ -352,36 +564,31 @@ final class AppModel: ObservableObject {
         if door != nil { Task { _ = await readHouses() } }
         begin(route, from: from)
         stage = .driving(trip)
-        following = true
+        roadChanged()
         savedAt = .distantPast
         rideStarted()
-        var first = activityState(nil)
-        first.instruction = route.maneuvers[0].text
-        activity.start(trip.destination.name, first)
+        startActivity(route.maneuvers[0].text)
         band.startRide(to: trip.destination.name, route)
         say(route.maneuvers[0].text, urgent: false)
     }
 
     /// The chosen route at 30 km/h, without moving: phone and Band do what they will do on the road.
     func tryRide() {
-        guard case .choosing(let trip) = stage, let route else { return }
-        startTrial(Trip(to: trip.destination, stops: trip.stops), route)
+        guard case .choosing(let trip) = stage, let choice else { return }
+        startTrial(Trip(to: trip.destination, stops: trip.stops), choice)
     }
     /// The same on a route through District 3 that comes with the app.
     func trySample() {
         guard !isRiding, let route = BandSample.route, let end = route.points.last else { return }
         cancelSearch()
-        routes = [route]
-        chosen = 0
-        loadSpeeds()
-        startTrial(Trip(to: SavedPlace(name: "Tuyến mẫu ở Quận 3", address: "", coord: end)), route)
+        startTrial(Trip(to: SavedPlace(name: "Tuyến mẫu ở Quận 3", address: "", coord: end)), RouteChoice(route, .init(settings.routeOptions)))
     }
-    private func startTrial(_ trip: Trip, _ route: Route) {
-        Journal.add(.route, "Chạy thử, \(Int(route.length)) m")
+    private func startTrial(_ trip: Trip, _ choice: RouteChoice) {
+        Journal.add(.route, "Chạy thử, \(Int(choice.route.length)) m")
         parked = fix
         isTrial = true
-        trial = TrialRide(route)
-        setOff(trip, route)
+        trial = TrialRide(choice.route)
+        setOff(trip, choice)
         let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.stepTrial() } }
         RunLoop.main.add(clock, forMode: .common)
         trialClock = clock
@@ -400,11 +607,22 @@ final class AppModel: ObservableObject {
         speedWatch = SpeedWatch()
         rideStarted()
         Journal.add(.route, "Bắt đầu đi không có tuyến")
-        activity.start("Đi không có tuyến", roadState)
+        startActivity()
         band.startRide(to: "Đi không có tuyến", nil)
         if let fix { roam(fix) }
     }
+    /// The card on the lock screen. `first`: what it says before anything is known of the way.
+    private func startActivity(_ first: String? = nil) {
+        guard case .driving(let trip) = stage else { return activity.start("Đi không có tuyến", roadState, mayOpen: isOnScreen) }
+        var state = activityState(progress)
+        if let first { state.instruction = first }
+        activity.start(trip.destination.name, state, mayOpen: isOnScreen)
+    }
+    /// Whether the ride that is just starting comes from a shake, and how long it has been standing.
+    private var shakenDoubt: Double?, rest = RideRest(.distantFuture)
     private func rideStarted() {
+        rest = RideRest(Date(), doubt: shakenDoubt ?? (errand == nil ? RideRest.patience : RideRest.doubt))
+        (errand, shakenDoubt) = (nil, nil)
         location.set(.ride)
         location.askPrecise()
         UIApplication.shared.isIdleTimerDisabled = true
@@ -522,7 +740,7 @@ final class AppModel: ObservableObject {
             }
         }
         guard !isRiding else { return }
-        location.set(!isAwake ? .idle : state == .resting ? .rest : .ride)
+        location.set(errand != nil || isAwake && state != .resting ? .ride : isAwake ? .rest : shakeTimer != nil ? .wait : .idle)
         if state == .on, !hudRuns {
             hudRuns = true
             leaveRoad()
@@ -547,6 +765,178 @@ final class AppModel: ObservableObject {
         followHud()
     }
 
+    // MARK: Two shakes of the Band
+
+    /// So long after the last ride or the last look at the app the Band is let go. A phone that sleeps meanwhile has all day.
+    private var shakeLasts: Double { location.isAlways && !location.staysAwake ? 43_200 : 1800 }
+    /// While no ride is on, the phone has to be ready beforehand: iOS lets nobody begin with the GPS in the background, so it goes on
+    /// with rough places, and the link to the Band is held. To be switched on while the app is on screen.
+    private func awaitShake(_ plan: ShakePlan, _ isSetUp: Bool) {
+        usedAt = Date()
+        let deed = plan.waiting
+        let call = !isSetUp || !plan.isOn ? nil : isTryingShake ? BandManager.ShakeCall(jolt: plan.force.jolt, hint: "Lắc thử hai cái", busy: "Đã nhận cú lắc")
+            : deed == .nothing ? nil : BandManager.ShakeCall(jolt: plan.force.jolt, hint: deed.hint, busy: deed.busy)
+        band.awaitShake(call)
+        let on = call != nil
+        guard on != (shakeTimer != nil) else { return }
+        shakeTimer?.invalidate()
+        shakeTimer = nil
+        if on {
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tickShake() } }
+            RunLoop.main.add(timer, forMode: .common)
+            shakeTimer = timer
+        }
+        stillWaiting()
+        followHud()
+    }
+    private func tickShake() {
+        stillWaiting()
+        if isOnScreen || isRiding || hudRuns { usedAt = Date() } else if -usedAt.timeIntervalSinceNow > shakeLasts {
+            Journal.add(.band, "Thôi chờ lắc vòng, mở app để chờ tiếp")
+            awaitShake(settings.shake, false)
+        }
+    }
+    /// The page about shaking is open: a shake is only counted there.
+    func tryShake(_ on: Bool) {
+        guard on != isTryingShake else { return }
+        isTryingShake = on
+        if on { band.forgetFelt() }
+        awaitShake(settings.shake, band.isSetUp)
+    }
+    private var shakeMoment: ShakePlan.Moment { isRiding ? .ride : hudRuns ? .hud : .waiting }
+    /// What the page is told about shakes. Asked for whenever something is sent: what held while it waited is wrong for the HUD.
+    private func feels(at moment: ShakePlan.Moment) -> Int {
+        let plan = settings.shake
+        guard plan.isOn, plan[moment] != .nothing || isTryingShake && moment == .hud else { return 0 }
+        return shakeGate.isOpen ? plan.force.jolt : -1
+    }
+    private func shaken() {
+        let moment = shakeMoment, deed = settings.shake[moment]
+        // What was shaken while standing may arrive when the rider is off again.
+        guard settings.shake.isOn, moment == .waiting || shakeGate.isOpen, !(isTryingShake && !isRiding) else { return }
+        guard deed != .nothing else { return }
+        Journal.add(.band, "\(moment.title), lắc: \(deed.title(at: moment))")
+        let isStart = [.hud, .roam, .home, .work].contains(deed)
+        guard !isStart || !locationDenied else { return band.tell("Chưa dùng được", "Cho GNavi dùng vị trí trên iPhone") }
+        switch deed {
+        case .nothing: break
+        case .hud: if settings.hud { showHud() } else { settings.hud = true }
+        case .roam: roamByShake(RideRest.doubt)
+        case .home: head(for: .home)
+        case .work: head(for: .work)
+        case .hudOff: settings.hud = false
+        case .recap: voice.say(recap, urgent: true)
+        case .voice:
+            isSpoken.toggle()
+            if isSpoken { say("Đã bật giọng đọc", urgent: true) } else { voice.stop() }
+            band.tell("Giọng đọc", isSpoken ? "Đã bật" : "Đã tắt")
+        case .face:
+            settings.band.map.toggle()
+            // Its pictures take some seconds to get there.
+            if settings.band.map { band.tell("Bản đồ", "Đang mở…") }
+        }
+    }
+    private var recap: String {
+        guard isDriving else { return Recap.words(street: street, limit: limit?.limit, ahead: ahead) }
+        return progress.map { Recap.words($0) } ?? (note ?? .gps(nil)).title
+    }
+
+    /// On the way to home or work without anybody touching the phone. The places it had while waiting were rough, so it first
+    /// waits for an exact one: a route from the next street would begin with a detour.
+    private struct Errand { let spot: Library.Spot, isAsleep: Bool, since = Date(); var place = StartPlace(Date()) }
+    private var errand: Errand?
+    /// Seconds after which it gives up.
+    private static let hopeless = 40.0
+    private func head(for spot: Library.Spot) {
+        guard errand == nil else { return }
+        guard let place = library.place(spot) else {
+            Journal.add(.route, "Lắc để đi: chưa đặt \(spot.title)")
+            return band.tell("Chưa đặt \(spot.title)", "Mở GNavi trên iPhone, vào Cài đặt")
+        }
+        guard !isRough else {
+            Journal.add(.route, "Lắc để đi: iPhone chỉ cho vị trí ước chừng")
+            return band.tell("Cần vị trí chính xác", "Mở GNavi trên iPhone để bật")
+        }
+        let mine = Errand(spot: spot, isAsleep: !isOnScreen)
+        errand = mine
+        // The map comes up now. The way follows on it as soon as it is known.
+        band.headOut(to: place.name)
+        followHud()
+        showErrand()
+        runErrand()
+        // A phone that lies still gets no places that could ask again.
+        Task {
+            while let errand, errand.since == mine.since, !errand.place.isAsked {
+                guard Date().timeIntervalSince(mine.since) < Self.hopeless else {
+                    if mine.isAsleep, !hasFix(since: mine.since) { location.sleptTooWell() }
+                    return giveUp("Chưa có GPS, ra chỗ thoáng rồi lắc lại")
+                }
+                try? await Task.sleep(for: .seconds(0.5))
+                runErrand()
+            }
+        }
+    }
+    private func hasFix(since: Date) -> Bool { fix.map { $0.time >= since } ?? false }
+    /// What the Band shows until the way is there: the map around the rider.
+    private func showErrand() {
+        guard let errand else { return }
+        if let fix, Date().timeIntervalSince(fix.time) < 120, fix.accuracy <= 150 { band.move(MapRider(coord: fix.coord, heading: heading, speed: fix.speed ?? 0)) }
+        var face = BandFace()
+        face.kph = Int(kph.rounded())
+        face.note = errand.place.isAsked ? .asking : .gps(nil)
+        band.show(face, camera: nil)
+    }
+    private func dropErrand() {
+        guard errand != nil else { return }
+        errand = nil
+        band.endRide()
+    }
+    /// The map without a route, for a while. `doubt`: seconds until it closes when the rider stays where they are.
+    private func roamByShake(_ doubt: Double) {
+        errand = nil
+        cancelSearch()
+        waitingSince = nil
+        stage = .browse
+        shakenDoubt = doubt
+        startRoaming()
+        shakenDoubt = nil
+    }
+    private func runErrand() {
+        guard let fix, let spot = errand?.spot, let place = library.place(spot), errand?.place.takes(fix, Date()) == true else { return }
+        Journal.add(.route, String(format: "Lắc để đi: có vị trí ±%.0f m sau %.1f s", fix.accuracy, Date().timeIntervalSince(errand?.since ?? Date())))
+        guard Geo.distance(fix.coord, place.coord) >= 100 else {
+            // Nothing to be guided to, but whoever has shaken wants to see the map.
+            Journal.add(.route, "Lắc để đi: đang ở \(spot.title), chỉ mở bản đồ")
+            roamByShake(RideRest.glance)
+            return band.tell("Đang ở \(spot.title)", "Không cần chỉ đường")
+        }
+        showErrand()
+        cancelSearch()
+        waitingSince = nil
+        startWith = settings.routeOptions
+        findRoutes(Trip(to: place))
+    }
+    /// `why`: for the Band; the phone may be deep in a pocket.
+    private func giveUp(_ why: String) {
+        guard let errand else { return }
+        Journal.add(.route, "Lắc để đi: \(why)")
+        // The place is known, only the way is not: the map is worth more than a card that goes away.
+        if errand.place.isAsked { roamByShake(RideRest.doubt) } else {
+            self.errand = nil
+            stage = .browse
+            band.endRide()
+        }
+        band.tell("Chưa tìm được đường", why)
+        followHud()
+    }
+    /// Mi Fitness is to have the Band, until the app is opened again.
+    func letGoOfBand() {
+        // Otherwise it would have the Band back at once.
+        settings.hud = false
+        awaitShake(settings.shake, false)
+        band.letGo()
+    }
+
     // MARK: On the route
 
     /// `isNew`: found on the way, after the rider has left the old one or added a stop. `from`: the place it was asked for.
@@ -558,6 +948,8 @@ final class AppModel: ObservableObject {
         remaining = (route.seconds, route.length)
         (rerouting, searchFailed, toldFailure, toldWrongWay) = (false, false, false, false)
         toldStops = 0
+        // Whatever part of the map the rider was looking at: now it is about the new road.
+        following = true
     }
     /// No turn to show: the rider is not on the route, or nobody knows.
     private func lose(_ why: RideNote) {
@@ -578,11 +970,42 @@ final class AppModel: ObservableObject {
             if !given { PhoneSettings.open() }
         }
     }
+    /// Asks for places at any time, once, and only when it is of use.
+    private func askForSleep() {
+        if shakeTimer != nil, UIApplication.shared.applicationState == .active, location.mayAskAlways { location.askAlways() }
+    }
+    /// Lets the phone sleep while it waits for a shake. iOS asks only once.
+    func askAlways() { if location.mayAskAlways { location.askAlways() } else { PhoneSettings.open() } }
     func stopDriving() {
         Journal.add(.route, "Người dùng dừng chuyến")
         activity.stop()
         band.endRide()
         finish()
+    }
+    /// The bike stands: the GPS rests with it, as long as nobody looks at the phone. A rough place elsewhere wakes it.
+    private func restGPS() {
+        guard isRiding, !isTrial else { return }
+        let rests = !isOnScreen && rest.isStill(Date())
+        guard rests != (location.mode == .rest) else { return }
+        Journal.add(.gps, rests ? "Xe đứng yên, GPS nghỉ" : "GPS chạy lại")
+        location.set(rests ? .rest : .ride)
+    }
+    /// A ride that nobody has ended must not keep the GPS going all night. One that has been under way is offered again.
+    private func endForgotten() -> Bool {
+        guard isRiding, !isTrial, rest.isOver(Date()) else { return false }
+        Journal.add(.route, rest.hasMoved ? "Tự dừng chuyến, xe đứng yên 1 giờ" : "Tự dừng chuyến, xe chưa chạy")
+        var left: RideResume?
+        if rest.hasMoved, case .driving(let trip) = stage {
+            left = RideResume(trip: trip.rest(after: guide?.stopsPassed ?? 0), options: choice?.question.options, savedAt: Date())
+        }
+        activity.stop()
+        band.endRide()
+        finish()
+        if let left {
+            ResumeStore.save(left)
+            resumable = left
+        } else { message = "GNavi đã tự dừng vì xe đứng yên lâu." }
+        return true
     }
     private func arrive(_ trip: Trip) {
         Journal.add(.route, "Đến nơi")
@@ -604,13 +1027,12 @@ final class AppModel: ObservableObject {
     }
     private func finish() {
         work?.cancel()
-        speedWork?.cancel()
+        closeOffers()
         voice.stop()
         leaveRoad()
         guide = nil
         rider = nil
-        routes = []
-        speeds = []
+        forgetRoutes()
         progress = nil
         isOnLine = false
         note = nil
@@ -649,22 +1071,43 @@ final class AppModel: ObservableObject {
         defer { RideMeter.current?.thought(CACurrentMediaTime() - from) }
         self.fix = fix
         if let course = fix.course, (fix.speed ?? 0) > 1.5 { lastCourse = course }
+        shakeGate.update(fix.speed)
+        if isRiding { rest.update(fix) }
+        if endForgotten() { return }
+        restGPS()
+        // A rough place says nothing new about a bike that stands.
+        if isRiding, location.mode == .rest { return }
         switch stage {
         case .driving(let trip): drive(fix, trip)
         case .roaming: roam(fix)
         default:
             if case .choosing(let trip) = stage, loading, work == nil { findRoutes(trip) }
+            runErrand()
+            guard !isRiding else { return }
+            showErrand()
             hudClock.update(fix)
             followHud()
+            if shakeTimer != nil, trail.isCarried(to: fix) || fix.accuracy <= 50 && (fix.speed ?? 0) >= 3 || isElsewhere(fix) {
+                usedAt = Date()
+                band.moved()
+            }
             if hudRuns {
                 follow(fix)
                 band.showHud(bandFace)
                 activity.update(roadState)
-            } else if hud == .off || hud == .asleep { cruise(fix) }
+            // While waiting for a shake places also come with the screen off. Nobody has asked for warnings then.
+            } else if isOnScreen, hud == .off || hud == .asleep { cruise(fix) }
         }
     }
+    /// The phone wakes up for a rough place far from the last one: it is on the way.
+    private func isElsewhere(_ fix: Fix) -> Bool {
+        guard let last = lastSpot else { lastSpot = fix; return false }
+        guard Geo.distance(last.coord, fix.coord) > max(500, last.accuracy + fix.accuracy) else { return false }
+        lastSpot = fix
+        return true
+    }
     private func lostSignal() {
-        guard isRiding || hudRuns else { return }
+        guard isRiding || hudRuns, !endForgotten() else { return }
         problem = "Mất tín hiệu GPS"
         if isDriving, !memory.away(Date(), isVague: true) { lose(.gps(nil)) }
         logNote()
@@ -682,11 +1125,12 @@ final class AppModel: ObservableObject {
 
     private func drive(_ fix: Fix, _ trip: Trip) {
         guard var guide else { return }
+        if let offers, offers.until < Date() { closeOffers() }
         let (state, prompt) = guide.update(fix)
         self.guide = guide
         if !isTrial, Date().timeIntervalSince(savedAt) >= RideResume.interval {
             savedAt = Date()
-            ResumeStore.save(RideResume(trip: trip.rest(after: guide.stopsPassed), savedAt: savedAt))
+            ResumeStore.save(RideResume(trip: trip.rest(after: guide.stopsPassed), options: choice?.question.options, savedAt: savedAt))
         }
         if guide.stopsPassed > toldStops {
             toldStops = guide.stopsPassed
@@ -710,6 +1154,7 @@ final class AppModel: ObservableObject {
             _ = memory.away(fix.time)
             rider = offLine(fix)
             moveBand(fix, nil)
+            closeOffers()
             lose(rerouting ? .searching : searchFailed ? .failed : .away(guide.away ?? 0, guide.street))
             reroute(fix, trip, guide)
         case .onRoute(let p):
@@ -723,6 +1168,7 @@ final class AppModel: ObservableObject {
             } : nil
             let words = p.left <= Self.closeToTheDoor ? door.flatMap { beside?.text(for: $0) ?? $0.brief } : nil
             if house != words { house = words }
+            keepOffers(p, speed: fix.speed ?? 0)
             moveBand(fix, p)
             if guide.wrongWay {
                 problem = "Bạn đang đi ngược hướng"
@@ -756,7 +1202,7 @@ final class AppModel: ObservableObject {
     }
     /// Metres before the end where the house numbers begin to matter.
     private static let closeToTheDoor = 400.0
-    /// Made by scripts/build_numbers.sh. Without it the app has no house numbers of its own, and everything else goes on.
+    /// Made by scripts/data/build_numbers.sh. Without it the app has no house numbers of its own, and everything else goes on.
     nonisolated static let houseFile = Bundle.main.url(forResource: "numbers", withExtension: "bin")
     private func readHouses() async -> HouseNumbers? {
         let read = housesRead ?? Task.detached(priority: .userInitiated) {
@@ -842,32 +1288,36 @@ final class AppModel: ObservableObject {
         Journal.add(.route, "Thêm điểm dừng giữa chuyến")
         replaceRoute(rest, from: fix)
     }
+    /// Another route on this ride is asked for as the one that is being followed was: whoever has taken the ferry goes on to it.
+    private func wish(at place: Coord) -> RouteChoices.Question {
+        let wish = choice?.question ?? .init(settings.routeOptions)
+        // Whoever rides where they did not want to go has changed their mind.
+        return wish.closed.contains { Geo.distance($0, place) < 150 } ? .init(wish.options) : wish
+    }
     /// `leaving`: where the rider has left the route; nil when they have changed the trip, or set off from another place.
     private func replaceRoute(_ rest: Trip, from fix: Fix, leaving: Leaving? = nil) {
         work?.cancel()
-        let points = rest.points(from: fix.coord), heading = (fix.speed ?? 0) > 2 ? fix.course : nil
-        let vehicle = settings.vehicle, options = settings.routeOptions
+        closeOffers()
+        let points = rest.points(from: fix.coord), heading = (fix.speed ?? 0) > 2 ? fix.course : nil, vehicle = settings.vehicle
+        func ask(_ wish: RouteChoices.Question) async throws -> Services.Found {
+            if let leaving {
+                return try await Services.onward(points, heading: heading, vehicle: vehicle, options: wish.options, closed: wish.closed, leaving: leaving)
+            }
+            return try await Services.routes(points, heading: heading, vehicle: vehicle, options: wish.options, alternates: 0, closed: wish.closed, hurry: true)
+        }
         work = Task {
             defer { if !Task.isCancelled { rerouting = false; changingTrip = false } }
             do {
-                let found: Services.Found
-                if let leaving {
-                    found = try await Services.onward(points, heading: heading, vehicle: vehicle, options: options, leaving: leaving)
-                } else {
-                    found = try await Services.routes(points, heading: heading, vehicle: vehicle, options: options, alternates: 0, hurry: true)
+                var wish = wish(at: fix.coord), found: Services.Found
+                do { found = try await ask(wish) } catch ServiceError.noRoute where wish.isDetour {
+                    wish = .init(wish.options)
+                    found = try await ask(wish)
                 }
                 guard !Task.isCancelled, isDriving, let route = found.routes.first else { return }
                 let turnsBack = leaving.map { Onward.returns(route, to: $0) } ?? false
                 ledBack = turnsBack ? (leaving?.times ?? 0) + 1 : 0
-                routes = [route]
-                ownRoutes = found.own
-                chosen = 0
-                stage = .driving(rest)
                 if isTrial { trial = TrialRide(route) }
-                begin(route, isNew: true, from: points[0])
-                changingTrip = false
-                band.newRoute(route)
-                loadSpeeds()
+                take(RouteChoice(route, wish, isOwn: found.own, isDoubtful: found.doubtful), rest, from: points[0])
                 Journal.add(.route, "Tuyến mới \(Int(route.length)) m, \(found.own ? "tìm trên máy" : "từ máy chủ")\(turnsBack ? ", quay lại chỗ cũ" : "")")
                 // The rider has gone on in the meantime. Their newest place shows the first turn at once.
                 if let now = self.fix { drive(now, rest) }
@@ -884,6 +1334,89 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The ride goes on along another route. `from`: the place it was asked for.
+    private func take(_ choice: RouteChoice, _ trip: Trip, from: Coord) {
+        choices = [choice]
+        chosen = 0
+        stage = .driving(trip)
+        begin(choice.route, isNew: true, from: from)
+        changingTrip = false
+        band.newRoute(choice.route)
+        roadChanged()
+    }
+
+    // MARK: Changing the route on the way
+
+    /// Other roads from a little further on, so that there is time to choose before the first of them turns off.
+    func lookForOffers() {
+        guard case .driving(let trip) = stage, let guide, let route else { return }
+        offerWork?.cancel()
+        func say(_ note: String) { offers = Offers(fork: 0, isComplete: true, note: note, until: Date(timeIntervalSinceNow: 6)) }
+        guard let p = progress, !rerouting else { return say("Chưa rõ xe đang ở đâu trên tuyến. Thử lại sau ít giây.") }
+        let stop = route.stops.dropFirst(guide.stopsPassed).first ?? route.length, fork = p.along + max(150, (fix?.speed ?? 0) * 12)
+        guard stop - fork > 300 else { return say("Sắp tới nơi, không còn đường khác để đổi.") }
+        offers = Offers(fork: fork, until: Date(timeIntervalSinceNow: 30))
+        Journal.add(.route, "Tìm đường khác, còn \(Int(p.left)) m")
+        let (start, i) = route.position(at: fork), heading = Geo.bearing(route.points[i], route.points[i + 1]), vehicle = settings.vehicle
+        let points = trip.rest(after: guide.stopsPassed).points(from: start), options = wish(at: p.coord).options
+        offerWork = Task {
+            var all = RouteChoices(points, options, instead: route, from: fork), isAnswered = false
+            while let question = all.next(options.style) {
+                let found = try? await Services.within(8) {
+                    try await Services.routes(points, heading: heading, vehicle: vehicle, options: question.options, alternates: 2, closed: question.closed, ownFirst: true)
+                }
+                guard !Task.isCancelled, let known = offers else { return }
+                if found != nil { isAnswered = true }
+                all.add(found?.routes ?? [], for: question, isOwn: found?.own ?? false, isDoubtful: found?.doubtful ?? false)
+                let list = all.list(options.style, keeping: known.list.map(\.choice.route)).map { choice in
+                    known.list.first { $0.choice.route == choice.route }.map { Offers.Offer(choice: choice, parting: $0.parting) }
+                        ?? Offers.Offer(choice: choice, parting: route.parting(from: fork, with: choice.route))
+                }
+                if list.count > known.list.count { offers?.until = Date(timeIntervalSinceNow: Self.offerTime) }
+                offers?.list = list
+                // The map shows them all, unless the rider has already turned to something else.
+                if known.list.isEmpty, !list.isEmpty { following = false }
+                if let p = progress { keepOffers(p, speed: fix?.speed ?? 0) }
+            }
+            Journal.add(.route, "Có \(offers?.list.count ?? 0) đường khác")
+            offers?.isComplete = true
+            if offers?.list.isEmpty == true {
+                offers?.note = isAnswered ? "Không có đường nào khác đáng đi." : "Không hỏi được máy chủ. Thử lại sau ít giây."
+                offers?.until = Date(timeIntervalSinceNow: 6)
+            }
+        }
+    }
+    private static let offerTime = 20.0
+    /// The rider is still looking at them.
+    func touchOffers() { offers?.until = Date(timeIntervalSinceNow: Self.offerTime) }
+    func closeOffers() {
+        guard offers != nil else { return }
+        offerWork?.cancel()
+        offers = nil
+        following = true
+    }
+    /// Those whose turn is too near by now go.
+    private func keepOffers(_ p: RideProgress, speed: Double) {
+        guard let known = offers else { return }
+        let left = known.list.filter { $0.parting - p.along > max(speed * 3, 20) }
+        if left.isEmpty, !known.list.isEmpty { return closeOffers() }
+        if left.count < known.list.count { offers?.list = left }
+    }
+    func take(_ offer: Offers.Offer) {
+        guard case .driving(let trip) = stage, let guide, let route, let offers, let p = progress else { return }
+        // Behind the fork both are one road until the new one turns off, and the guide finds the rider on it.
+        let next = offer.choice.route, isAhead = p.along < offers.fork
+        let new = isAhead ? route.branch(from: p.along, at: offers.fork, to: next) : next
+        Journal.add(.route, "Đổi tuyến: \(offer.choice.question.isDetour ? "tránh đoạn trước mặt" : offer.choice.style.title), \(Int(new.length)) m, "
+            + "chênh \(Int(next.seconds - route.secondsLeft(from: offers.fork))) giây")
+        closeOffers()
+        if isTrial { trial = TrialRide(new, from: isAhead ? 0 : p.along - offers.fork) }
+        ledBack = 0
+        let rest = trip.rest(after: guide.stopsPassed)
+        take(offer.choice.on(new), rest, from: new.points[0])
+        if let fix { drive(fix, rest) }
     }
 
     private func activityState(_ p: RideProgress?) -> RideAttributes.ContentState {

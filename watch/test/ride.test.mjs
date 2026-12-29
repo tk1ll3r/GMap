@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { DIM, Light } from '../src/common/light.js'
-import { accept, apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
+import { Slips, accept, apply, blank, choices, open, place, places, pulses } from '../src/common/ride.js'
 
 const say = (t, p) => apply(open(JSON.stringify(p ? { t, n: 1, p } : { t, n: 1 })))
 
@@ -52,6 +52,20 @@ test('map pieces can overtake a newer control message', () => {
   assert.equal(accept(open({ s: 'a', n: 2, t: 'NAVIGATION_UPDATE', p: {} }), state), true)
   assert.equal(accept(open({ s: 'a', n: 1, t: 'MAP_TILE', p: { k: 'tile', id: 'x', i: 0 } }), state), true)
 })
+test('the phone hears how the page has lost it', () => {
+  const slips = new Slips()
+  assert.deepEqual(slips.tell(0), [])
+  slips.add('c', 1006, 1000)
+  for (const at of [2000, 4000, 6000]) slips.add('s', 1006, at)
+  slips.add('e', undefined, 7000)
+  assert.deepEqual(slips.tell(18000), ['c1006@17', 's1006x3@12', 'e@11'])
+  // The latest eight are enough, and an answered greeting ends the story.
+  for (let i = 0; i < 20; i++) slips.add('s', i, 8000)
+  assert.deepEqual(slips.tell(8000).length, 8)
+  assert.equal(slips.tell(8000)[7], 's19@0')
+  slips.clear()
+  assert.deepEqual(slips.tell(9000), [])
+})
 test('a ride starts clean and takes only the fields that changed', () => {
   const state = Object.assign(blank(), { street: 'Cũ' })
   Object.assign(state, say('SESSION_STARTED').set)
@@ -64,7 +78,7 @@ test('a ride starts clean and takes only the fields that changed', () => {
 })
 test('the same ride goes on where it was, another one starts clean', () => {
   const again = apply(open({ t: 'SESSION_STARTED', p: { id: '7' } }), '7').set
-  assert.deepEqual(again, { phase: 'ride', ride: '7' })
+  assert.deepEqual(again, { phase: 'ride', ride: '7', shake: 0 })
   const other = apply(open({ t: 'SESSION_STARTED', p: { id: '8' } }), '7')
   assert.deepEqual(other.set.b, {})
   assert.equal(other.spot, null)
@@ -130,7 +144,9 @@ test('the light goes back to what it was', () => {
   assert.doesNotThrow(() => new Light(null).set(50, true))
 })
 test('without a ride the page waits', () => {
-  assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1 })
+  assert.deepEqual(say('HELLO_ACK', { idle: 1 }).set, { phase: 'wait', idle: 1, shake: 0, hint: '', busy: '' })
+  const wanted = { idle: 1, shake: 13, hint: 'Lắc hai cái để về nhà', busy: 'Đang tìm đường…' }
+  assert.deepEqual(say('HELLO_ACK', wanted).set, { phase: 'wait', ...wanted })
   assert.deepEqual(say('HELLO_ACK', { idle: 0 }).set, { idle: 0 })
 })
 test('answers a ping', () => assert.equal(say('PING').answer, 'PONG'))

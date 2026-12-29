@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild App/Resources/signs.json: turn bans, level crossings and speed bumps in Vietnam, from OpenStreetMap.
 
-    scripts/update_signs.py [folder]
+    scripts/data/update_signs.py [folder]
 
 The folder keeps the answers of the server, to use them again.
 
@@ -17,7 +17,7 @@ import sys
 
 from update_places import VIETNAM, Answers, bearing, gap, metres
 
-OUT = pathlib.Path(__file__).resolve().parent.parent / "App/Resources/signs.json"
+OUT = pathlib.Path(__file__).resolve().parents[2] / "App/Resources/signs.json"
 KINDS = {"no_left_turn": "noLeft", "no_right_turn": "noRight", "no_straight_on": "noStraight", "no_u_turn": "noUTurn",
          "only_left_turn": "onlyLeft", "only_right_turn": "onlyRight", "only_straight_on": "onlyStraight"}
 BUMPS = {"bump", "hump", "table", "cushion", "rumble_strip"}

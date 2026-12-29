@@ -2,7 +2,7 @@ import Foundation
 import NavCore
 import XCTest
 
-/// How near the search comes to addresses that were kept out of the data. HOUSES=folder that scripts/build_numbers.sh --test has made.
+/// How near the search comes to addresses that were kept out of the data. HOUSES=folder that scripts/data/build_numbers.sh --test has made.
 final class HouseBench: XCTestCase {
     private struct Held: Decodable { let text: String, path: [String], street: String, lon: Double, lat: Double, area: String?, source: String }
 
