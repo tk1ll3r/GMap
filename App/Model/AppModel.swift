@@ -169,7 +169,7 @@ final class AppModel: ObservableObject {
     private var remaining: (seconds: Double, meters: Double)? { get { moment.remaining } set { moment.remaining = newValue } }
     private var problem: String? { get { moment.problem } set { moment.problem = newValue } }
     private var limit: SpeedSection? { get { moment.limit } set { moment.limit = newValue } }
-    private var camera: CameraAlert? { get { moment.camera } set { moment.camera = newValue } }
+    private var camera: CameraAlert? { get { moment.camera } set { moment.camera = newValue; postCamera() } }
     private var ahead: [Ahead] { get { moment.ahead } set { moment.ahead = newValue } }
     private var street: String? { get { moment.street } set { moment.street = newValue } }
     private var house: String? { get { moment.house } set { moment.house = newValue } }
@@ -670,13 +670,22 @@ final class AppModel: ObservableObject {
         if street != road.street { street = road.street }
         if limit != road.limit { limit = road.limit }
         ahead = road.ahead(topics)
-        camera = topics.contains(.camera) ? nextCamera.flatMap { $0.meters <= 500 ? $0 : nil } : nil
+        camera = topics.contains(.camera) ? seen(nextCamera) : nil
         if let words = road.say(fix, topics) {
             Journal.add(.route, "Đọc: \(words)")
             say(words, urgent: false)
         }
         if topics.contains(.limit) { warnSpeed(fix) }
     }
+    /// The camera of the last notice on the iPhone.
+    private var posted: String?
+    private func postCamera() {
+        guard settings.phoneNotices, let camera, camera.meters > 40, camera.camera.id != posted else { return }
+        posted = camera.camera.id
+        PhoneNotices.post(camera.camera.camera.title, "Còn \(Say.short(camera.meters))" + (camera.limit.map { ", tối đa \($0) km/h" } ?? ""), id: "camera")
+    }
+    /// Near enough to be shown.
+    private func seen(_ camera: CameraAlert?) -> CameraAlert? { camera.flatMap { $0.meters <= CameraWatch.sight ? $0 : nil } }
     private var nextCamera: CameraAlert? {
         guard let next = road.ahead([.camera]).first, case .camera(let place) = next.what else { return nil }
         return CameraAlert(camera: place, meters: next.meters)
@@ -1060,6 +1069,7 @@ final class AppModel: ObservableObject {
         stage = .browse
         following = true
         cameraWatch = CameraWatch()
+        posted = nil
         if isTrial {
             trialClock?.invalidate()
             trialClock = nil
@@ -1132,9 +1142,10 @@ final class AppModel: ObservableObject {
     /// Neither a route nor the HUD: still warn about cameras ahead while the app is open.
     private func cruise(_ fix: Fix) {
         guard settings.cameraWarning else { camera = nil; return }
-        let hit = cameraWatch.ahead(fix, cameras: cameras)
-        camera = hit?.0
-        if let hit, hit.announce { announce(hit.0) }
+        camera = seen(CameraWatch.next(fix, cameras: cameras))
+        guard let hit = cameraWatch.ahead(fix, cameras: cameras), hit.announce else { return }
+        announce(hit.0)
+        band.tell(hit.0)
     }
 
     private func drive(_ fix: Fix, _ trip: Trip) {
@@ -1261,9 +1272,9 @@ final class AppModel: ObservableObject {
         if settings.speedWarning, let next = limitAhead.update(along: p.along, speed: fix.speed ?? 0, sections: speeds) {
             say("Sau \(Say.distance(next.from - p.along)), giới hạn \(next.limit)", urgent: false)
         }
-        let hit = settings.cameraWarning ? cameraWatch.ahead(along: p.along, speed: fix.speed ?? 0) : nil
-        camera = hit?.0
-        if let hit, hit.announce { announce(hit.0) }
+        guard settings.cameraWarning else { camera = nil; return }
+        camera = seen(cameraWatch.next(along: p.along))
+        if let hit = cameraWatch.ahead(along: p.along, speed: fix.speed ?? 0), hit.announce { announce(hit.0) }
     }
     private func warnSpeed(_ fix: Fix) {
         guard settings.speedWarning, speedWatch.update(kph: kph, limit: limit?.limit, now: fix.time), let limit else { return }
@@ -1439,7 +1450,8 @@ final class AppModel: ObservableObject {
             symbol: p?.next.turn.symbol ?? "location.north.fill", distance: p.map { Say.short($0.toNext) } ?? note?.distance ?? "",
             instruction: p?.next.text ?? note?.title ?? RideNote.gps(nil).title, left: Say.short(p?.left ?? remaining?.meters ?? length),
             arrival: (p?.secondsLeft ?? remaining?.seconds ?? route?.seconds).map { Date(timeIntervalSinceNow: $0) }.map(Self.minute),
-            limit: limit?.limit, done: p.map { min(max($0.along / max(length, 1), 0), 1) } ?? 0, problem: problem)
+            limit: limit?.limit, done: p.map { min(max($0.along / max(length, 1), 0), 1) } ?? 0, problem: problem,
+            camera: camera.map { "\($0.camera.camera.title) · \(Say.short($0.meters))" })
     }
     /// Whole minutes, or the arrival time would change with every fix.
     private static func minute(_ date: Date) -> Date { Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded() * 60) }

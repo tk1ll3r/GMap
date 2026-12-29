@@ -214,14 +214,23 @@ public struct TurnBuzz: Sendable {
     }
 }
 
-/// One buzz for every camera and sign on the road ahead, at the distances the rider chose.
+/// One alert for every camera and sign on the road ahead, at the distances the rider chose; and one more for those who come to a camera too fast.
 public struct AheadBuzz: Sendable {
     /// Metres before a sign.
     static let sign = 200.0
-    private var told: [String] = []
+    /// Metres before a camera where there is still time to brake.
+    static let brake = 200.0
+    private var told: [String] = [], slowed: [String] = []
     public init() {}
 
-    public mutating func update(_ ahead: [Ahead], look: BandLook) -> BandAlert? {
+    /// `kph`, `limit`: how fast the rider is, and may be here. A camera may have a limit of its own.
+    public mutating func update(_ ahead: [Ahead], look: BandLook, kph: Int = 0, limit: Int? = nil) -> BandAlert? {
+        if look.cameras, look.speeding, let next = ahead.first(where: { $0.what.topic == .camera }), next.meters > 40, next.meters <= Self.brake,
+           !slowed.contains(next.id), case .camera(let place) = next.what, let most = Int(place.detail) ?? limit, kph > most + look.margin {
+            slowed = slowed.suffix(30) + [next.id]
+            told = told.suffix(30) + [next.id]
+            return .slowDown(most, Say.short(next.meters))
+        }
         for thing in ahead where thing.meters > 40 && !told.contains(thing.id) {
             let alert: BandAlert
             switch thing.what {

@@ -38,14 +38,15 @@ public struct BandFace: Equatable, Sendable {
         w.limit = on(.limit) ? limit : nil
         w.over = speeding
         if on(.camera), let camera {
-            // Without the sign of its limit a word has to say what comes.
-            w.camera = (cameraLimit == nil ? cameraKind.short + " " : "") + Say.short(camera)
+            // Pages that cannot draw its picture get a word, or only the sign of its limit.
+            if pictures { w.signs = [.init(cameraKind.picture, Say.short(camera))] }
+            else { w.camera = (cameraLimit == nil ? cameraKind.short + " " : "") + Say.short(camera) }
             w.cameraLimit = cameraLimit ?? 0
         }
         if on(.clock) { w.clock = Self.clock(now, calendar) }
         if face == .hud {
             let there = ahead.filter { look.topics.contains($0.what.topic) && $0.what.picture != nil }
-            (w.camera, w.cameraLimit) = ("", 0)
+            (w.camera, w.cameraLimit, w.signs) = ("", 0, [])
             if pictures { w.signs = there.prefix(min(max(look.hudRows, 1), BandLook.mostRows)).map { .init($0.what.picture ?? "", Say.short($0.meters)) } }
             else if let next = there.first { w.camera = next.what.brief + " " + Say.short(next.meters) }
             w.street = on(.street) ? String((road ?? "").prefix(60)) : ""
@@ -104,7 +105,7 @@ extension Ahead.What {
     /// Its sign: a file in watch/src/common/sign, drawn by scripts/art/make_band_icons.py.
     public var picture: String? {
         switch self {
-        case .camera(let place): switch place.camera { case .red: return "cameraRed"; case .ai: return "cameraAI"; case .speed, .other: return "camera" }
+        case .camera(let place): return place.camera.picture
         case .limit(let limit): return Self.limits.contains(limit) ? "limit\(limit)" : nil
         case .sign(let kind): return kind.rawValue
         }
@@ -124,10 +125,17 @@ extension Ahead.What {
     }
 }
 
+extension CameraKind {
+    /// Its sign: a file in watch/src/common/sign.
+    public var picture: String { switch self { case .red: return "cameraRed"; case .ai: return "cameraAI"; case .speed, .other: return "camera" } }
+}
+
 /// A moment worth a buzz. Short pulses come ahead of time, long ones mean now.
 public enum BandAlert: Equatable, Sendable {
     case turnAhead(String), turnNow(Turn, String)
     case speeding(Int), camera(CameraKind, String), wrongWay
+    /// Close to a camera and still too fast: what is allowed there, and how far it is.
+    case slowDown(Int, String)
     /// A sign on the road ahead, and how far it is.
     case sign(String, String)
     /// To feel what left and right are like.
@@ -139,6 +147,7 @@ public enum BandAlert: Equatable, Sendable {
         case .trial: return "Báo trước"
         case .speeding: return "Quá tốc độ"
         case .camera(let kind, _): return kind.title
+        case .slowDown: return "Giảm tốc"
         case .sign(let title, _): return title
         case .wrongWay: return "Ngược hướng"
         }
@@ -148,14 +157,19 @@ public enum BandAlert: Equatable, Sendable {
         case .turnAhead(let s), .turnNow(_, let s): return s
         case .speeding(let limit): return "Giới hạn \(limit) km/h"
         case .camera(_, let far), .sign(_, let far): return "Còn \(far)"
+        case .slowDown(let limit, let far): return "Camera còn \(far), tối đa \(limit)"
         case .wrongWay: return "Bạn đang đi ngược hướng"
         case .trial(_, let left): return left ? "Rẽ trái" : "Rẽ phải"
         }
     }
-    /// Turn alerts need no text on the Band's own page: it shows the turn already. Nor does anything on the face with the signs.
+    /// Turn alerts need no text on the Band's own page: it shows the turn already. Nor do the signs on the face that has them.
+    /// A camera says so on every face.
     public func fields(_ look: BandLook = BandLook(), on face: BandLook.Face) -> [String: WireValue] {
         var f = fields(look)
-        if face == .hud { ["title", "text", "calm"].forEach { f[$0] = nil } }
+        switch self {
+        case .camera, .slowDown: break
+        default: if face == .hud { ["title", "text", "calm"].forEach { f[$0] = nil } }
+        }
         return f
     }
     public func fields(_ look: BandLook = BandLook()) -> [String: WireValue] {
@@ -170,8 +184,10 @@ public enum BandAlert: Equatable, Sendable {
         case .trial(let moment, let left):
             f.merge(turn(moment, left: left)) { $1 }
             f["calm"] = 1
-        case .speeding: f["buzz"] = "short"; f["times"] = 3
-        case .camera, .sign: f["buzz"] = "short"; f["times"] = 1; f["calm"] = 1
+        case .speeding, .slowDown: f["buzz"] = "short"; f["times"] = 3
+        // Not to be taken for the one before a turn.
+        case .camera: f["buzz"] = "short"; f["times"] = 2; f["calm"] = 1
+        case .sign: f["buzz"] = "short"; f["times"] = 1; f["calm"] = 1
         case .wrongWay: f["buzz"] = "long"; f["times"] = 3
         }
         return f

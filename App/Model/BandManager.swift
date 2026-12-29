@@ -168,7 +168,6 @@ final class BandManager: ObservableObject {
     var look = BandLook() { didSet { if look != oldValue { lookChanged(oldValue) } } }
     private var turnBuzz = TurnBuzz()
     private var speedWatch = SpeedWatch()
-    private var warnedCamera: String?
     private var aheadBuzz = AheadBuzz()
     private var light = BandLight()
     private var isDark = false
@@ -780,7 +779,6 @@ final class BandManager: ObservableObject {
         turnBuzz = TurnBuzz()
         speedWatch = SpeedWatch()
         light = BandLight()
-        warnedCamera = nil
         aheadBuzz = AheadBuzz()
         isDark = false
         wakeAsked = nil
@@ -979,7 +977,7 @@ final class BandManager: ObservableObject {
         self.face.speeding = face.limit.map { face.kph > $0 + look.margin } ?? false
         if state == .ready, !isDark, let step = page.rides(now, speed: Double(face.kph) / 3.6) { perform(step) }
         warnSpeed(now)
-        if let next = aheadBuzz.update(face.ahead, look: look) { alert(next) }
+        if let next = aheadBuzz.update(face.ahead, look: look, kph: face.kph, limit: face.limit) { alert(next) }
         shade(now)
         sendFace(now)
     }
@@ -1016,10 +1014,14 @@ final class BandManager: ObservableObject {
             alert(moment == .before ? .turnAhead(p.next.text) : .turnNow(p.next.turn, p.next.text), title: Say.short(p.toNext))
         }
         warnSpeed(now)
-        if look.cameras, let camera, camera.meters > 40, warnedCamera != camera.camera.id {
-            warnedCamera = camera.camera.id
-            alert(.camera(camera.camera.camera, Say.short(camera.meters)))
-        }
+        let next = camera.map { [Ahead(.camera($0.camera), meters: $0.meters, id: $0.camera.id)] } ?? []
+        if let word = aheadBuzz.update(next, look: look, kph: face.kph, limit: face.limit) { alert(word) }
+    }
+    /// The app is open, but neither a ride nor the HUD is on: a camera comes to the Band as a notice, or onto the page that waits for a shake.
+    func tell(_ camera: CameraAlert) {
+        guard !riding, look.cameras, installing == nil else { return }
+        let word = BandAlert.camera(camera.camera.camera, Say.short(camera.meters))
+        if page.isOpen { send(.alert, word.fields(look)) } else { notify(word.title, word.text, within: 5) }
     }
     private func warnSpeed(_ now: Date) {
         if look.speeding, speedWatch.update(kph: Double(face.kph), limit: face.limit, margin: Double(look.margin), now: now), let limit = face.limit {

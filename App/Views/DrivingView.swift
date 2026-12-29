@@ -126,7 +126,8 @@ struct RoamingTop: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(model.streetLine).font(.title3.bold()).lineLimit(2)
-            ForEach(Array(moment.ahead.prefix(3).enumerated()), id: \.offset) { line($0.element) }
+            // The next camera has a card of its own below.
+            ForEach(Array(moment.ahead.filter { $0.id != moment.camera?.camera.id }.prefix(3).enumerated()), id: \.offset) { line($0.element) }
             Notes()
         }
         .modifier(Board())
@@ -158,32 +159,55 @@ extension Ahead.What {
     }
 }
 
-/// The next camera, while there is one.
+/// The next camera, while there is one. It slides in below whatever is at the top.
 struct CameraNotice: View {
     @EnvironmentObject var moment: RideMoment
-    var body: some View { if let camera = moment.camera { CameraBadge(alert: camera) } }
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    var body: some View {
+        VStack(spacing: 0) {
+            if let camera = moment.camera {
+                CameraCardAhead(alert: camera, isFast: isFast(camera)).id(camera.camera.id)
+                    .transition(way)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: moment.camera?.camera.id)
+    }
+    private var way: AnyTransition { isStill ? .opacity : .move(edge: .top).combined(with: .opacity) }
+    /// Faster than the camera allows, or the street when nobody knows more.
+    private func isFast(_ camera: CameraAlert) -> Bool { (camera.limit ?? moment.limit?.limit).map { Int(moment.kph.rounded()) > $0 } ?? false }
 }
 
-struct CameraBadge: View {
+/// To be read at a glance from the handlebar: its sign, what it is and how far, and a bar that runs out on the way there.
+/// Yellow with black letters, like a warning sign; red for those who are too fast.
+private struct CameraCardAhead: View {
     let alert: CameraAlert
+    let isFast: Bool
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "camera.fill")
-            Text(Say.short(alert.meters)).monospacedDigit()
-            if let limit = alert.limit { Text("tối đa \(limit)") } else if alert.camera.camera != .other { Text(kind) }
+        HStack(spacing: 14) {
+            BandPreview.icon(alert.camera.camera.picture, "sign").frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(isFast ? "Giảm tốc, " + Say.lower(alert.camera.camera.title) : alert.camera.camera.title).font(.headline)
+                Text(Say.short(alert.meters)).font(.system(size: 34, weight: .heavy)).monospacedDigit()
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            if let limit = alert.limit {
+                Text("\(limit)").font(.system(size: 22, weight: .heavy)).foregroundStyle(.black).frame(width: 54, height: 54)
+                    .background(.white, in: Circle()).overlay(Circle().strokeBorder(.red, lineWidth: 6))
+            }
         }
-        .font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Color(red: 0.8, green: 0.13, blue: 0.1), in: Capsule())
+        .foregroundStyle(isFast ? .white : .black)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { card in
+                Rectangle().fill(isFast ? Color.white : .black).frame(width: card.size.width * min(max(alert.meters / CameraWatch.sight, 0), 1))
+            }
+            .frame(height: 6)
+        }
+        .background(isFast ? Color(red: 0.8, green: 0.13, blue: 0.1) : Color(red: 1, green: 0.83, blue: 0.24))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(alert.camera.camera.title) sau \(Say.distance(alert.meters))")
-    }
-    private var kind: String {
-        switch alert.camera.camera {
-        case .speed: return "tốc độ"
-        case .red: return "đèn đỏ"
-        case .ai: return "AI"
-        case .other: return ""
-        }
+        .accessibilityLabel("\(alert.camera.camera.title) sau \(Say.distance(alert.meters))" + (alert.limit.map { ", tối đa \($0)" } ?? "") + (isFast ? ", đang quá tốc độ" : ""))
     }
 }
 

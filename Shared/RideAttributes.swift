@@ -17,6 +17,8 @@ struct RideAttributes: ActivityAttributes {
         var done: Double
         /// "GPS yếu", "Đang tìm lại đường…"; nil when all is well.
         var problem: String?
+        /// "Camera đèn đỏ · 350 m", on the way to a destination. Without one the camera takes the place of the turn.
+        var camera: String?
         var arrived = false
     }
     var destination: String

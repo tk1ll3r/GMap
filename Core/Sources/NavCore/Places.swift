@@ -162,6 +162,8 @@ public struct CameraWatch: Sendable {
         }.map { CameraAlert(camera: $0.place, meters: $0.meters) }
     }
 
+    /// Metres ahead from which a camera is shown.
+    public static let sight = 500.0
     /// Metres ahead at which a camera is told. `speed`: metres per second.
     static func lead(_ speed: Double) -> Double { min(max(speed * 15, 150), 500) }
     private mutating func decide(_ alert: CameraAlert, speed: Double) -> (CameraAlert, announce: Bool)? {

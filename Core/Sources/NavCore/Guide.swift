@@ -218,7 +218,7 @@ public struct Guide: Sendable {
 }
 
 public enum Say {
-    static func lower(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
+    public static func lower(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
     /// "a", "a và b", "a, b và c".
     static func list(_ words: [String]) -> String {
         words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " và " + words[words.count - 1]

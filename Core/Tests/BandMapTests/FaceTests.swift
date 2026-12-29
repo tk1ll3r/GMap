@@ -50,6 +50,29 @@ final class FaceTests: XCTestCase {
         look.cameras = true
         XCTAssertNil(see(90, 30), "too late")
     }
+    func testTooFastTowardsACamera() {
+        var look = BandLook(), buzz = AheadBuzz()
+        func see(_ far: Double, _ kph: Int, _ detail: String = "", limit: Int? = 50) -> BandAlert? {
+            let camera = Place(id: "c" + detail, kind: .camera, coord: Coord(10.77, 106.7), name: "", detail: detail, camera: .ai)
+            return buzz.update([Ahead(.sign(.noLeft), meters: 30, id: "s"), Ahead(.camera(camera), meters: far, id: camera.id)], look: look, kph: kph, limit: limit)
+        }
+        XCTAssertEqual(see(480, 60), .camera(.ai, "500 m"), "there is time yet")
+        XCTAssertNil(see(300, 60))
+        XCTAssertNil(see(190, 53), "within the rider's own margin")
+        XCTAssertEqual(see(150, 60), .slowDown(50, "150 m"))
+        XCTAssertNil(see(120, 70), "once")
+        // What the camera watches over counts more than the street's limit, and nobody is told twice at the same moment.
+        XCTAssertEqual(see(180, 50, "40"), .slowDown(40, "200 m"))
+        XCTAssertNil(see(170, 38, "40"))
+        // Nobody knows what is allowed.
+        XCTAssertEqual(see(180, 90, " ", limit: nil), .camera(.ai, "200 m"))
+        XCTAssertNil(see(150, 90, " ", limit: nil))
+        look.speeding = false
+        buzz = AheadBuzz()
+        XCTAssertEqual(see(150, 90), .camera(.ai, "150 m"), "who wants no word about the speed gets none")
+        let f = BandAlert.slowDown(50, "150 m").fields(BandLook(), on: .hud)
+        XCTAssertEqual([f["title"], f["text"], f["times"], f["calm"]], ["Giảm tốc", "Camera còn 150 m, tối đa 50", 3, nil], "red, on every face")
+    }
     func testFaceOfARealRide() throws {
         let route = try route()
         var guide = Guide(route)
@@ -86,12 +109,18 @@ final class FaceTests: XCTestCase {
         var face = BandFace()
         for (kind, words, title) in [(CameraKind.red, "Đèn đỏ 350 m", "Camera đèn đỏ"), (.ai, "Cam AI 350 m", "Camera AI"), (.speed, "Camera 350 m", "Camera tốc độ"), (.other, "Camera 350 m", "Camera")] {
             (face.camera, face.cameraKind, face.cameraLimit) = (350, kind, nil)
-            XCTAssertEqual(face.words(BandLook(), on: .map).camera, words)
+            for side in [BandLook.Face.map, .text] {
+                XCTAssertEqual(face.words(BandLook(), on: side).signs, [.init(Ahead.What.camera(Place(id: "", kind: .camera, coord: Coord(0, 0), name: "", camera: kind)).picture!, "350 m")])
+                XCTAssertEqual(face.words(BandLook(), on: side).camera, "")
+            }
+            XCTAssertEqual(face.words(BandLook(), on: .hud).signs, [], "there the signs ahead have their own list")
+            // Pages up to version 5 have no pictures.
+            XCTAssertEqual(face.words(BandLook(), on: .map, pictures: false).camera, words)
             // The narrowest pill is 142 wide and 25 high.
             (face.camera) = 950
-            XCTAssertLessThan(Letters.width(face.words(BandLook(), on: .map).camera) * 26 * 0.62, 130, words)
+            XCTAssertLessThan(Letters.width(face.words(BandLook(), on: .map, pictures: false).camera) * 26 * 0.62, 130, words)
             face.cameraLimit = 60
-            XCTAssertEqual(face.words(BandLook(), on: .map).camera, "950 m", "the sign says enough")
+            XCTAssertEqual(face.words(BandLook(), on: .map, pictures: false).camera, "950 m", "the sign says enough")
             XCTAssertEqual(BandAlert.camera(kind, "350 m").title, title)
             XCTAssertLessThan(Letters.width(title) * 25, 178, "one line on the card: \(title)")
         }
@@ -326,9 +355,11 @@ final class FaceTests: XCTestCase {
         // Every picture that may be named.
         XCTAssertEqual(Ahead.What.pictures.count, 32)
         XCTAssertNil(Ahead.What.limit(37).picture)
-        // A buzz is enough: the sign is on the glass already.
-        XCTAssertEqual(BandAlert.camera(.red, "200 m").fields(look, on: .hud), ["buzz": "short", "times": 1])
-        XCTAssertNotNil(BandAlert.camera(.red, "200 m").fields(look, on: .map)["title"])
+        // For a sign a buzz is enough: it is on the glass already. A camera says so on every face, and feels like nothing else.
+        XCTAssertEqual(BandAlert.sign("Cấm rẽ trái", "200 m").fields(look, on: .hud), ["buzz": "short", "times": 1])
+        for face in BandLook.Face.allCases {
+            XCTAssertEqual(BandAlert.camera(.red, "200 m").fields(look, on: face), ["title": "Camera đèn đỏ", "text": "Còn 200 m", "buzz": "short", "times": 2, "calm": 1])
+        }
         // Both ways to lay it out keep their own places.
         look.tune(.ahead, on: .hud, to: .init(x: 5))
         XCTAssertTrue(look.isTuned(.hud))

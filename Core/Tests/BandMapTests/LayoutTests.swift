@@ -46,7 +46,10 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(panel.y, 393, accuracy: 3)
         near(.clock, 76, 6, 66, 21)
         near(.ring, 12, 47, 60, 60)
-        near(.pill, 60.5, 362, 141.5, 26)
+        // The rider wants more of the camera than the photo has: its picture and the metres, beside the limit.
+        near(.pill, 74, 50, 120, 52)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(layout.boxes[.p1]).width, 38)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(layout.boxes[.d1]).font, 22)
         near(.arrow, 19, 396, 50, 48)
         near(.distance, 82, 414, 105, 29, by: 5)
         near(.street, 32, 460, 149, 21, by: 5)
@@ -81,7 +84,8 @@ final class LayoutTests: XCTestCase {
                         let far = ["100 m", "950 m", "40 m"]
                         if !look.topics.isEmpty { w.signs = far.prefix(look.hudRows).map { .init("noLeft", $0) } }
                     } else {
-                        w.camera = on(.camera) ? "250 m" : ""
+                        // The widest it can be, and as older pages have it.
+                        if on(.camera) { if mask % 11 == 0 { w.camera = "250 m" } else { w.signs = [.init("cameraAI", mask % 4 < 2 ? "950 m" : "1,0 km")] } }
                         w.cameraLimit = mask % 2 * 60
                     }
                     w.kph = on(.speed) ? 118 : nil

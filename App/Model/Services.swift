@@ -309,12 +309,13 @@ enum PhoneNotices {
     static func allow() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
-    static func post(_ title: String, _ body: String) {
+    /// A notice takes the place of the last one with the same `id`.
+    static func post(_ title: String, _ body: String, id: String = "turn") {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.interruptionLevel = .timeSensitive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "turn", content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
-    static func clear() { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["turn"]) }
+    static func clear() { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["turn", "camera"]) }
 }

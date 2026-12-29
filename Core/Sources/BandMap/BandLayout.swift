@@ -4,7 +4,7 @@ import Foundation
 /// What one face of the Band has to say at this moment. Empty words take no room.
 public struct BandWords: Equatable, Sendable {
     public var turn = "", distance = "", action = "", street = "", then = "", gap = "", clock = "", trip = "", camera = ""
-    /// What lies ahead on a ride without a route: the picture of its sign, and how far it is.
+    /// What lies ahead: the picture of its sign, and how far it is. On the faces for a route only the next camera.
     public struct Sign: Equatable, Sendable {
         public var picture: String, distance: String
         public init(_ picture: String, _ distance: String) { self.picture = picture; self.distance = distance }
@@ -123,7 +123,8 @@ public struct BandLayout: Equatable, Sendable {
         }
         limit(w, SIMD2(42, 77), 60)
         if w.kph ?? 0 > 0 { speed(w, SIMD2(42, 144), 56) }
-        camera(w, Box(61, top - 30, 142, 26))
+        // Beside the limit: what stands there belongs together, and only streets far ahead are behind it.
+        camera(w, Box(74, 50, 120, 52), old: Box(61, top - 30, 142, 26))
         if !w.then.isEmpty { then(w, Box(9, top - 33, 44, 32), withGap: false) }
 
         let hasLine = !w.street.isEmpty, hasTrip = !w.trip.isEmpty || w.done != nil && !look.onMap.isDisjoint(with: BandLook.tripItems)
@@ -146,7 +147,7 @@ public struct BandLayout: Equatable, Sendable {
         }
         limit(w, SIMD2(460, 68), 58)
         if w.kph ?? 0 > 0 { speed(w, SIMD2(460, 136), 56) }
-        camera(w, Box(267, 180, 142, 26))
+        camera(w, Box(203, 157, 108, 50), old: Box(267, 180, 142, 26))
         if !w.then.isEmpty { then(w, Box(206, 8, 44, 32), withGap: false) }
         guard isRoute else { return line(w, look.scroll ? Box(24, 87, 164, 38) : Box(24, 83, 164, 46)) }
         let isSmall = !w.action.isEmpty && !w.street.isEmpty, hasTrip = !w.trip.isEmpty || w.done != nil, top = hasTrip ? 34.0 : 46
@@ -182,9 +183,10 @@ public struct BandLayout: Equatable, Sendable {
         if !w.then.isEmpty { add(30) { me, y in me.then(w, Box(36, y, 140, 30), withGap: true) } }
         // A camera comes and goes. It takes the line about the trip for that time, so that nothing else has to move.
         if look.onText.contains(.camera) || !w.trip.isEmpty {
-            add(30) { me, y in
-                guard w.camera.isEmpty else { return me.camera(w, Box(28, y, 156, 30)) }
-                if !w.trip.isEmpty { me.put(.trip, [(.trip, Box(20, y + 2, 172, 26, font: me.fit(w.trip, .trip, 170, 20, 14)))]) }
+            let high = look.onText.contains(.camera) ? 48.0 : 30
+            add(high) { me, y in
+                guard w.camera.isEmpty, w.signs.isEmpty else { return me.camera(w, Box(22, y, 168, high), old: Box(28, y + high / 2 - 15, 156, 30)) }
+                if !w.trip.isEmpty { me.put(.trip, [(.trip, Box(20, y + high / 2 - 13, 172, 26, font: me.fit(w.trip, .trip, 170, 20, 14)))]) }
             }
         }
         if w.done != nil { add(5) { me, y in me.put(.bar, [(.track, Box(46, y, 120, 5, radius: 2.5))]) } }
@@ -208,7 +210,7 @@ public struct BandLayout: Equatable, Sendable {
             put(.speed, [(.speed, Box(6, 130, 200, 122, font: size)), (.unit, Box(56, 246, 100, 28, font: 21))])
         }
         limit(w, SIMD2(106, 338), 92)
-        camera(w, Box(28, 404, 156, 32))
+        camera(w, Box(18, 394, 176, 54), old: Box(28, 404, 156, 32))
     }
     private mutating func wideText(_ w: BandWords) {
         if !w.clock.isEmpty { put(.clock, [(.clock, Box(46, 14, 100, 30, font: 24))]) }
@@ -216,18 +218,21 @@ public struct BandLayout: Equatable, Sendable {
         if !w.then.isEmpty { then(w, Box(52, 164, 110, 28), withGap: true) }
         let hasLine = !w.street.isEmpty, hasAction = !w.action.isEmpty, hasTrip = !w.trip.isEmpty
         let street = look.scroll ? 40.0 : 48
-        let high = 58.0 + (hasLine ? street : 0) + (hasAction ? 28 : 0) + (hasTrip ? 25 : 0) + (w.done != nil ? 9 : 0)
+        // As upright: a camera takes the line about the trip.
+        let hasCamera = look.onText.contains(.camera), last = hasCamera ? 46.0 : hasTrip ? 25 : 0
+        let high = 58.0 + (hasLine ? street : 0) + (hasAction ? 28 : 0) + last + (w.done != nil ? 9 : 0)
         var y = max((212 - high) / 2, 4)
         put(.distance, [(.distance, Box(160, y, 232, 58, font: fit(w.distance, .distance, 230, 54, 30)))])
         y += 58
         if hasLine { line(w, Box(160, y, 232, street)); y += street }
         if hasAction { put(.action, [(.action, Box(160, y, 232, 28, font: fit(w.action, .action, 230, 21, 14)))]); y += 28 }
-        if hasTrip { put(.trip, [(.trip, Box(160, y, 232, 25, font: fit(w.trip, .trip, 230, 19, 13)))]); y += 25 }
+        if !w.camera.isEmpty || !w.signs.isEmpty { camera(w, Box(182, y, 188, last), old: Box(205, y + last / 2 - 13, 142, 26)) }
+        else if hasTrip { put(.trip, [(.trip, Box(160, y + (last - 25) / 2, 232, 25, font: fit(w.trip, .trip, 230, 19, 13)))]) }
+        y += last
         if w.done != nil { put(.bar, [(.track, Box(196, y + 3, 160, 5, radius: 2.5))]) }
         let both = w.limit != nil && w.kph != nil
         limit(w, SIMD2(446, both ? 70 : 106), 62)
         if w.kph != nil { speed(w, SIMD2(446, both ? 142 : 106), 62) }
-        camera(w, Box(205, 3, 142, 26))
     }
     private mutating func wideRoam(_ w: BandWords) {
         if !w.clock.isEmpty { put(.clock, [(.clock, Box(210, 4, 100, 30, font: 24))]) }
@@ -236,7 +241,7 @@ public struct BandLayout: Equatable, Sendable {
             put(.speed, [(.speed, Box(110, 70, 180, 100, font: fit("\(kph)", .speed, 178, 98, 50))), (.unit, Box(150, 158, 100, 24, font: 19))])
         }
         limit(w, SIMD2(364, 128), 84)
-        camera(w, Box(189, 185, 142, 25))
+        camera(w, Box(294, 172, 140, 38), old: Box(189, 185, 142, 25))
     }
 
     // MARK: Without a route: the limit, the speed, and the signs ahead
@@ -302,7 +307,7 @@ public struct BandLayout: Equatable, Sendable {
         guard let first = at.first else { return }
         let high = Self.sign
         // Pages that cannot draw signs get words.
-        camera(w, Box(first.x - 95, first.y - 15, 190, 30))
+        pill(w, Box(first.x - 95, first.y - 15, 190, 30))
         // Hundreds of metres, whichever they are.
         let font = high * 0.51, wide = high + 14 + (["400 m", "650 m", "950 m"].map(Letters.width).max() ?? 0) * font
         let places = at.map { Box($0.x - wide / 2, $0.y - high / 2, wide, high) }
@@ -345,8 +350,29 @@ public struct BandLayout: Equatable, Sendable {
     private static func round(_ at: SIMD2<Double>, _ size: Double, border: Double = 0) -> Box {
         Box(at.x - size / 2, at.y - size / 2, size, size, radius: size / 2, border: border)
     }
-    /// A pill with the way to the camera, and the limit it watches over when that is known.
-    private mutating func camera(_ w: BandWords, _ box: Box) {
+    /// The next camera, large enough to be seen without looking for it: its picture and how far it is, and the limit it watches over when
+    /// that is known and there is room. `old`: where pages that cannot draw pictures have their pill.
+    private mutating func camera(_ w: BandWords, _ box: Box, old: Box) {
+        guard let next = w.signs.first else { return pill(w, old) }
+        let high = box.height, icon = high - 14, sign = high - 14, gap = 5.0
+        // The same room for "90 m" and "950 m": nothing moves on the way to the camera.
+        let wide = max(Letters.width(next.distance), Letters.width("950 m"))
+        let hasLimit = w.cameraLimit > 0 && box.width > 160
+        let room = box.width - 14 - icon - gap - (hasLimit ? sign + gap : 0), font = min((high * 0.62).rounded(.down), (room / max(wide, 0.1)).rounded(.down))
+        let all = icon + gap + wide * font + (hasLimit ? gap + sign : 0), y = box.y + high / 2
+        var x = box.x + (box.width - all) / 2
+        var pieces: [(Piece, Box)] = [(.pill, Box(box.x, box.y, box.width, high, radius: high / 2, border: 3)), (.p1, Box(x, y - icon / 2, icon, icon))]
+        x += icon + gap
+        // Two pixels of air on either side: a box as narrow as its letters loses the last one.
+        pieces.append((.d1, Box(x - 2, box.y, wide * font + 4, high, font: font)))
+        x += wide * font + gap
+        if hasLimit {
+            pieces.append((.sign, Self.round(SIMD2(x + sign / 2, y), sign, border: 4)))
+            pieces.append((.number, Box(x, y - sign / 2, sign, sign, font: sign * (w.cameraLimit > 99 ? 0.36 : 0.46))))
+        }
+        put(.camera, pieces)
+    }
+    private mutating func pill(_ w: BandWords, _ box: Box) {
         guard !w.camera.isEmpty else { return }
         let font = box.height * 0.62, high = box.height, sign = high - 6
         var pieces: [(Piece, Box)] = [(.pill, Box(box.x, box.y, box.width, high, radius: high / 2, border: 2))]

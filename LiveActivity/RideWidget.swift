@@ -33,6 +33,7 @@ struct RideWidget: Widget {
                     VStack(alignment: .leading, spacing: 4) {
                         if !s.distance.isEmpty { Text(s.distance).font(.title2.bold()).monospacedDigit() }
                         Text(line(s, stale: context.isStale)).font(.subheadline).lineLimit(2)
+                        if let camera = s.camera, !s.arrived { CameraLine(words: camera) }
                         if !s.left.isEmpty { ProgressView(value: s.done).tint(accent) }
                     }
                     .padding(.horizontal, 6)
@@ -54,6 +55,16 @@ private func line(_ s: RideAttributes.ContentState, stale: Bool) -> String {
     if s.arrived { return s.instruction }
     if stale { return "Chưa có vị trí mới · \(s.instruction)" }
     return s.problem.map { "\($0) · \(s.instruction)" } ?? s.instruction
+}
+
+/// The next camera, as on the app's own screen: black on yellow.
+private struct CameraLine: View {
+    let words: String
+    var body: some View {
+        Label(words, systemImage: "camera.fill").font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.black)
+            .padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 1, green: 0.83, blue: 0.24), in: Capsule())
+    }
 }
 
 private struct LockScreen: View {
@@ -79,6 +90,7 @@ private struct LockScreen: View {
                         .accessibilityLabel("Giới hạn \(limit)")
                 }
             }
+            if let camera = state.camera, !state.arrived, !stale { CameraLine(words: camera) }
             if !state.left.isEmpty { ProgressView(value: state.done).tint(accent) }
             HStack {
                 Text(destination).lineLimit(1)

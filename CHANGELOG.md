@@ -1,5 +1,15 @@
 # Các bản đã phát hành
 
+## 1.11.0 (29/12/2026)
+
+- Cảnh báo camera to hơn trên vòng: hình camera và số mét nằm cạnh biển tốc độ, hiện từ 500 m tới khi đi qua. Vòng rung hai nhịp ngắn, khác với nhịp báo rẽ.
+- Còn 200 m tới camera mà vẫn chạy quá tốc độ: vòng rung ba nhịp và hiện thẻ đỏ “Giảm tốc”.
+- Mặt HUD và lúc vòng đang chờ lắc cũng hiện thẻ báo camera. Trước đây HUD chỉ rung.
+- iPhone hiện thẻ camera màu vàng ở đầu màn hình từ 500 m, có số mét và vạch chạy dần, chuyển đỏ khi quá tốc độ. Trước đây chỉ có một nhãn nhỏ ở góc khi đã tới gần.
+- Màn hình khoá và Dynamic Island có thêm dòng camera khi đang đi theo tuyến. Thông báo iPhone, nếu bật, báo cả camera.
+- Biển cấm rẽ, đường sắt và gờ giảm tốc trên bản đồ có hình thật, chạm vào để xem loại xe và giờ áp dụng. Có thể nhập tệp biển của riêng bạn.
+- App trên vòng vẫn là bản 13, không phải cập nhật.
+
 ## 1.10.1 (29/12/2026)
 
 - Nhật ký đầy 1,5 MB thì được cất sang tệp cũ. Trước đây từ lúc đó mỗi dòng mới lại xoá các dòng trước, tới khi mở lại app.

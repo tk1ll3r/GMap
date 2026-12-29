@@ -236,7 +236,7 @@ private struct BuzzPage: View {
             Section {
                 Toggle("Rung khi sắp tới camera", isOn: $settings.band.cameras)
                 meters("Báo camera khi còn", $settings.band.cameraMeters, [200, 300, 500, 800, 1000])
-            } footer: { Text("Khoảng cách này cũng là lúc camera hiện lên mặt chữ và mặt bản đồ. Mặt HUD hiện camera từ 1 km.") }
+            } footer: { Text("Hai nhịp ngắn, và hình camera hiện trên vòng tới khi đi qua. Còn 200 m mà vẫn chạy quá tốc độ thì vòng rung ba nhịp và hiện thẻ đỏ. Mặt HUD hiện camera từ 1 km.") }
             Section {
                 Toggle("Rung khi sắp tới biển báo", isOn: $settings.band.signs)
             } footer: { Text("Chỉ có ở mặt HUD, một nhịp ngắn khi còn 200 m. Trong phố có nhiều biển cấm rẽ nên vòng sẽ rung khá thường xuyên.") }

@@ -93,6 +93,7 @@ struct NavigateView: View {
                 notice("Bật vị trí chính xác. Vị trí gần đúng lệch vài cây số, không chỉ đường được", "scope") { model.askPrecise() }
             }
         }
+        CameraNotice()
     }
     private func notice(_ words: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -114,7 +115,6 @@ struct NavigateView: View {
     /// The credit always stands where no card can hide it.
     private var corner: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CameraNotice()
             Link("OpenFreeMap © OpenMapTiles Data from OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                 .font(.system(size: 10)).foregroundStyle(Color.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 6).padding(.vertical, 2).background(.thinMaterial, in: Capsule())

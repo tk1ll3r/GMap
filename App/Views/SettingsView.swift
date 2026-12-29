@@ -158,7 +158,7 @@ private struct NoticePage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Báo rẽ bằng thông báo iPhone", isOn: Binding(get: { settings.phoneNotices }, set: { on in
+                Toggle("Báo rẽ và camera bằng thông báo iPhone", isOn: Binding(get: { settings.phoneNotices }, set: { on in
                     guard on else { settings.phoneNotices = false; return }
                     Task { if await PhoneNotices.allow() { settings.phoneNotices = true } else { refused = true } }
                 }))
