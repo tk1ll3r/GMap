@@ -314,6 +314,26 @@ final class RideTests: XCTestCase {
         end()
     }
 
+    /// Half a minute for the README: past the cameras of Điện Biên Phủ and around a corner. Only for `film` in simulator.yml.
+    func testFilm() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FILM"] != nil, "nobody is filming")
+        launch()
+        stand(Coord(10.78411, 106.691405), course: 45)
+        find("Hồ Con Rùa", "Hồ Con Rùa")
+        tap(app.buttons["Chỉ đường"], "directions")
+        let trial = app.buttons["Chạy thử 30 km/h"]
+        XCTAssertTrue(trial.waitForExistence(timeout: 30), "no routes")
+        shot("80 chọn tuyến", after: 3)
+        tap(trial, "trial")
+        XCTAssertTrue(text("Đang chạy thử").waitForExistence(timeout: 10), "the trial does not start")
+        // Not while the camera of the film runs: questions about the screen take the time of its frames.
+        Thread.sleep(forTimeInterval: 12)
+        shot("81 camera khi đang đi")
+        Thread.sleep(forTimeInterval: 28)
+        shot("82 sau chỗ rẽ")
+        end()
+    }
+
     /// The sample ride with the map moved the old way and the new way, 40 seconds each, three times in turn.
     /// The app writes down where map and arrow were in every frame, so a slow simulator shows fewer of them but does not spoil the numbers.
     func testSmoothRide() throws {

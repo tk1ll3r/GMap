@@ -11,6 +11,10 @@ on:
         description: Test the app as it is released, with optimised code. For measuring.
         type: boolean
         default: false
+      film:
+        description: Film the screen while testFilm runs, for the pictures of the README.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,15 +30,27 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
           RELEASE: ${{ inputs.release }}
+          FILM: ${{ inputs.film }}
         run: |
           code=0
           # Some of these Macs know no simulators in their first minutes.
           for i in 1 2 3 4 5 6 7 8 9; do xcrun simctl list devices available | grep -q 'iPhone 17 Pro (' && break; echo "no iPhone 17 Pro yet ($i)"; sleep 10; done
           for name in $ONLY; do set -- "$@" "-only-testing:DuongDiUITests/RideTests/$name"; done
           [ "$RELEASE" != true ] || set -- "$@" -configuration Release
-          xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+          to='platform=iOS Simulator,name=iPhone 17 Pro'
+          if [ "$FILM" = true ]; then
+            phone=$(xcrun simctl list devices available | grep 'iPhone 17 Pro (' | tail -1 | grep -oE '[0-9A-F-]{36}')
+            to="platform=iOS Simulator,id=$phone"
+            xcrun simctl bootstatus "$phone" -b
+            xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+            xcrun simctl io "$phone" recordVideo --codec h264 --force film.mov & camera=$!
+            export TEST_RUNNER_FILM=1
+            set -- -only-testing:DuongDiUITests/RideTests/testFilm
+          fi
+          xcodebuild test -project DuongDi.xcodeproj -scheme DuongDi -destination "$to" \
             -clonedSourcePackagesDirPath packages -derivedDataPath build -resultBundlePath ride.xcresult \
             COMPILER_INDEX_STORE_ENABLE=NO "$@" > test.log 2>&1 || code=$?
+          [ "$FILM" != true ] || { kill -INT "$camera"; wait "$camera" || true; ls -la film.mov; }
           grep -E 'error:|Test Case|Executed|\*\* ' test.log | sort -u
           xcrun xcresulttool export attachments --path ride.xcresult --output-path shots || true
           # Films of failed tests weigh a hundred times as much as the pictures.
@@ -47,5 +63,6 @@ jobs:
           name: shots
           path: |
             shots
+            film.mov
             test.log
           retention-days: 7
