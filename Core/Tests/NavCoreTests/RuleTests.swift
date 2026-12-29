@@ -205,6 +205,22 @@ final class RuleTests: XCTestCase {
         XCTAssertNil(w.update(along: 1450, speed: 10, sections: s), "60 is higher")
         XCTAssertNil(w.update(along: 1950, speed: 10, sections: s), "a guess is not worth saying")
     }
+    func testBrakingForACamera() {
+        let now = Date(timeIntervalSince1970: 0)
+        func camera(_ meters: Double, _ limit: String = "", id: String = "a") -> CameraAlert {
+            CameraAlert(camera: Place(id: id, kind: .camera, coord: Coord(0, 0), name: "", detail: limit), meters: meters)
+        }
+        var w = BrakeWatch()
+        XCTAssertNil(w.update(nil, kph: 70, limit: 50, now: now))
+        XCTAssertNil(w.update(camera(300), kph: 70, limit: 50, now: now), "too early")
+        XCTAssertNil(w.update(camera(100), kph: 52, limit: 50, now: now), "GPS is not that exact")
+        XCTAssertNil(w.update(camera(100), kph: 70, limit: nil, now: now), "nobody knows the limit")
+        XCTAssertNil(w.update(camera(30), kph: 70, limit: 50, now: now), "too late")
+        XCTAssertEqual(w.update(camera(120), kph: 60, limit: 50, now: now), "Giảm tốc. Camera sau 100 mét, tối đa 50")
+        XCTAssertNil(w.update(camera(80), kph: 60, limit: 50, now: now), "once is enough")
+        XCTAssertEqual(w.update(camera(120, "40", id: "b"), kph: 60, limit: 80, now: now), "Giảm tốc. Camera sau 100 mét, tối đa 40", "its own limit counts")
+        XCTAssertNotNil(w.update(camera(120), kph: 60, limit: 50, now: now.addingTimeInterval(400)), "on the way back")
+    }
     func testCameraLeadFollowsSpeed() throws {
         let r = try route()
         let store = PlaceStore([Place(id: "c", kind: .camera, coord: r.position(at: 3000).0, name: "")])

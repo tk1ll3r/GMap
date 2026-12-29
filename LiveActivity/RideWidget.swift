@@ -12,7 +12,7 @@ private let accent = Color(red: 0.30, green: 0.66, blue: 1)
 /// Cameras, here as on the app's own screen.
 private let warning = Color(red: 1, green: 0.83, blue: 0.24)
 /// Without a route a camera ahead takes the place of the turn.
-private func tint(_ s: RideAttributes.ContentState) -> Color { s.symbol == "camera.fill" ? warning : accent }
+private func signColor(_ s: RideAttributes.ContentState) -> Color { s.symbol == "camera.fill" ? warning : accent }
 
 struct RideWidget: Widget {
     var body: some WidgetConfiguration {
@@ -24,7 +24,7 @@ struct RideWidget: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(tint(s)).padding(.leading, 6)
+                    Image(systemName: s.symbol).font(.system(size: 38, weight: .bold)).foregroundStyle(signColor(s)).padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
@@ -43,12 +43,12 @@ struct RideWidget: Widget {
                     .padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Image(systemName: s.symbol).foregroundStyle(tint(s)).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(signColor(s)).fontWeight(.bold)
             } compactTrailing: {
                 // Without a route or a camera ahead there is still the limit.
                 Text(s.distance.isEmpty ? s.limit.map(String.init) ?? "" : s.distance).monospacedDigit().font(.caption.bold()).minimumScaleFactor(0.7).frame(maxWidth: 60)
             } minimal: {
-                Image(systemName: s.symbol).foregroundStyle(tint(s)).fontWeight(.bold)
+                Image(systemName: s.symbol).foregroundStyle(signColor(s)).fontWeight(.bold)
             }
             .keylineTint(accent)
         }
@@ -79,7 +79,7 @@ private struct LockScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(tint(state)).frame(width: 52)
+                Image(systemName: state.symbol).font(.system(size: 40, weight: .bold)).foregroundStyle(signColor(state)).frame(width: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     if !state.distance.isEmpty { Text(state.distance).font(.system(size: 30, weight: .heavy)).monospacedDigit() }
                     Text(state.instruction).font(.headline).lineLimit(2)

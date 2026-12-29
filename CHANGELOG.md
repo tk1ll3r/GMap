@@ -6,7 +6,8 @@
 - Còn 200 m tới camera mà vẫn chạy quá tốc độ: vòng rung ba nhịp và hiện thẻ đỏ “Giảm tốc”.
 - Mặt HUD và lúc vòng đang chờ lắc cũng hiện thẻ báo camera. Trước đây HUD chỉ rung.
 - iPhone hiện thẻ camera màu vàng ở đầu màn hình từ 500 m, có số mét và vạch chạy dần, chuyển đỏ khi quá tốc độ. Trước đây chỉ có một nhãn nhỏ ở góc khi đã tới gần.
-- Màn hình khoá và Dynamic Island có thêm dòng camera khi đang đi theo tuyến. Thông báo iPhone, nếu bật, báo cả camera.
+- Giọng nói nhắc thêm một lần “Giảm tốc” khi còn khoảng 8 giây tới camera mà vẫn quá tốc độ.
+- Màn hình khoá và Dynamic Island có thêm dòng camera khi đang đi. Thông báo iPhone, nếu bật, báo cả camera.
 - Biển cấm rẽ, đường sắt và gờ giảm tốc trên bản đồ có hình thật, chạm vào để xem loại xe và giờ áp dụng. Có thể nhập tệp biển của riêng bạn.
 - App trên vòng vẫn là bản 13, không phải cập nhật.
 

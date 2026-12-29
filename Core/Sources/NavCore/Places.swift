@@ -112,6 +112,22 @@ public struct CameraAlert: Equatable, Sendable {
     }
 }
 
+/// Speaks once more close to a camera, to those who are still too fast there.
+public struct BrakeWatch: Sendable {
+    private var told: [String: Date] = [:]
+    public init() {}
+
+    /// Eight seconds before it: after the first announcement, and early enough to brake.
+    static func lead(_ speed: Double) -> Double { min(max(speed * 8, 80), 200) }
+    /// `limit`: the one of the street, for cameras without one of their own. `margin` as for `SpeedWatch`.
+    public mutating func update(_ camera: CameraAlert?, kph: Double, limit: Int?, margin: Double = 3, now: Date) -> String? {
+        guard let camera, let most = camera.limit ?? limit, kph > Double(most) + margin, camera.meters > 40, camera.meters <= Self.lead(kph / 3.6),
+              told[camera.camera.id].map({ now.timeIntervalSince($0) > 300 }) ?? true else { return nil }
+        told[camera.camera.id] = now
+        return "Giảm tốc. Camera sau \(Say.distance(camera.meters)), tối đa \(most)"
+    }
+}
+
 /// Cameras along a route, or ahead of a free ride. Each one is announced once per trip.
 public struct CameraWatch: Sendable {
     private var onRoute: [(place: Place, at: Double)] = []

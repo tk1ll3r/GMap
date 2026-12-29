@@ -19,7 +19,7 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 Khoảng cách báo trên vòng chọn được trong trang Giao diện.
 
-Chạy nhanh hơn giới hạn thì thẻ trên iPhone chuyển đỏ. Khi còn 200 m mà vẫn quá tốc độ, vòng rung ba nhịp và hiện “Giảm tốc”. Mức so sánh là giới hạn ghi ở camera, không có thì lấy giới hạn của đường.
+Chạy nhanh hơn giới hạn thì thẻ trên iPhone chuyển đỏ. Khi còn 200 m mà vẫn quá tốc độ, vòng rung ba nhịp và hiện “Giảm tốc”. Giọng nói nhắc thêm một lần khi còn khoảng 8 giây. Mức so sánh là giới hạn ghi ở camera, không có thì lấy giới hạn của đường.
 
 Không đi, không bật HUD và cũng không mở app thì không có cảnh báo.
 

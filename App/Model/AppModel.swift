@@ -169,7 +169,7 @@ final class AppModel: ObservableObject {
     private var remaining: (seconds: Double, meters: Double)? { get { moment.remaining } set { moment.remaining = newValue } }
     private var problem: String? { get { moment.problem } set { moment.problem = newValue } }
     private var limit: SpeedSection? { get { moment.limit } set { moment.limit = newValue } }
-    private var camera: CameraAlert? { get { moment.camera } set { moment.camera = newValue; postCamera() } }
+    private var camera: CameraAlert? { get { moment.camera } set { moment.camera = newValue; postCamera(); brake() } }
     private var ahead: [Ahead] { get { moment.ahead } set { moment.ahead = newValue } }
     private var street: String? { get { moment.street } set { moment.street = newValue } }
     private var house: String? { get { moment.house } set { moment.house = newValue } }
@@ -660,7 +660,7 @@ final class AppModel: ObservableObject {
 
     /// What the rider wants to be told about: on a ride as the Settings have it, for the HUD as its own card has it.
     private var topics: Set<RoadTopic> {
-        guard isRiding else { return settings.band.topics }
+        guard isRiding || hud == .off else { return settings.band.topics }
         var topics = settings.band.topics.intersection([.turn, .hazard])
         if settings.speedWarning { topics.insert(.limit) }
         if settings.cameraWarning { topics.insert(.camera) }
@@ -679,12 +679,17 @@ final class AppModel: ObservableObject {
         }
         if topics.contains(.limit) { warnSpeed(fix) }
     }
-    /// The camera of the last notice on the iPhone.
-    private var posted: String?
+    /// The camera of the last notice on the iPhone. The same one is news again on the way back.
+    private var posted: (id: String, at: Date)?
     private func postCamera() {
-        guard settings.phoneNotices, let camera, camera.meters > 40, camera.camera.id != posted else { return }
-        posted = camera.camera.id
+        guard settings.phoneNotices, let camera, camera.meters > 40, posted.map({ $0.id != camera.camera.id || Date().timeIntervalSince($0.at) > 300 }) ?? true else { return }
+        posted = (camera.camera.id, Date())
         PhoneNotices.post(camera.camera.camera.title, "Còn \(Say.short(camera.meters))" + (camera.limit.map { ", tối đa \($0) km/h" } ?? ""), id: "camera")
+    }
+    private var brakeWatch = BrakeWatch()
+    private func brake() {
+        guard topics.contains(.limit), let words = brakeWatch.update(camera, kph: kph, limit: limit?.limit, now: Date()) else { return }
+        say(words, urgent: false)
     }
     /// Near enough to be shown.
     private func seen(_ camera: CameraAlert?) -> CameraAlert? { camera.flatMap { $0.meters <= CameraWatch.sight ? $0 : nil } }
