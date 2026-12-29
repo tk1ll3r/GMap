@@ -1,6 +1,6 @@
 # Các bản đã phát hành
 
-## 2.0.1
+## 2.0.1 (29/12/2026)
 
 - Trên vòng, camera phía trước là một hình lớn, số mét nằm ngay dưới. Hình nhấp nháy mờ ba nhịp khi vòng rung báo camera rồi đứng yên. Thẻ chữ không còn che bản đồ.
 - Trên iPhone, thẻ camera cũng nhấp nháy mờ ba nhịp khi hiện ra. Thẻ có nền tối như thẻ báo rẽ, không còn vạch chạy ở dưới.

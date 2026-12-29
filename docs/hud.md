@@ -12,10 +12,10 @@ HUD nghỉ sau 5 phút đứng yên và tự bật lại khi xe chạy. Đứng 
 
 | Lúc nào | iPhone | Vòng |
 |---|---|---|
-| Đang đi theo tuyến | thẻ vàng từ 500 m, dòng camera trên màn hình khoá | hình camera và số mét, rung hai nhịp ngắn |
-| Chạy không có tuyến | thẻ vàng từ 500 m, màn hình khoá hiện camera ở dòng lớn | như trên |
+| Đang đi theo tuyến | thẻ camera từ 500 m, dòng camera trên màn hình khoá | hình camera, số mét ngay dưới, nhấp nháy mờ ba nhịp và rung hai nhịp ngắn |
+| Chạy không có tuyến | thẻ camera từ 500 m, màn hình khoá hiện camera ở dòng lớn | như trên |
 | HUD | như trên | camera nằm trong ba dòng phía trước, thêm thẻ báo và hai nhịp rung |
-| Chỉ mở app | thẻ vàng từ 500 m | thông báo, hoặc thẻ trên trang chờ lắc |
+| Chỉ mở app | thẻ camera từ 500 m | thông báo, hoặc thẻ trên trang chờ lắc |
 
 Khoảng cách báo trên vòng chọn được trong trang Giao diện.
 
