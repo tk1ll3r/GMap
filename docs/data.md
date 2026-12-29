@@ -2,14 +2,14 @@
 
 ## Máy chủ
 
-GNavi không có máy chủ riêng. App hỏi thẳng các dịch vụ công cộng dùng dữ liệu OpenStreetMap:
+GMap không có máy chủ riêng. App hỏi thẳng các dịch vụ công cộng dùng dữ liệu OpenStreetMap:
 
 - `valhalla1.openstreetmap.de`: tìm đường, giới hạn tốc độ và loại đường. Mỗi chuyến app hỏi ba tới năm lần để có đủ tuyến, rồi một lần cho mỗi tuyến để biết loại đường; các lần cách nhau 1,1 giây. Khi HUD bật, app gửi vị trí và khoảng 1 km đường phía trước.
 - `photon.komoot.io`: tìm địa điểm. Vị trí gửi kèm được làm tròn còn khoảng 1 km.
 - `tiles.openfreemap.org`: ô bản đồ.
 - `s3.amazonaws.com/elevation-tiles-prod`: độ cao, chỉ khi bật bản đồ địa hình.
 
-Khi bạn chia sẻ một nơi từ Google Maps sang GNavi, app hỏi `maps.app.goo.gl` xem liên kết trỏ tới đâu. Liên kết từ iPhone thường chỉ có tên và mã địa điểm, không có toạ độ; khi đó app gửi mã ấy cho `www.google.com` để hỏi vị trí. Trang trả lời không phải API chính thức. Nếu Google đổi trang này thì sửa `GooglePlace` trong `Core/`; trong lúc chờ, app tìm theo tên và thành phố.
+Khi bạn chia sẻ một nơi từ Google Maps sang GMap, app hỏi `maps.app.goo.gl` xem liên kết trỏ tới đâu. Liên kết từ iPhone thường chỉ có tên và mã địa điểm, không có toạ độ; khi đó app gửi mã ấy cho `www.google.com` để hỏi vị trí. Trang trả lời không phải API chính thức. Nếu Google đổi trang này thì sửa `GooglePlace` trong `Core/`; trong lúc chờ, app tìm theo tên và thành phố.
 
 Địa chỉ của hai dịch vụ đầu nằm trong `App/Model/Services.swift`, đổi ở đó nếu muốn dùng máy chủ của mình. Có tệp dữ liệu đường trên iPhone (phần dưới) thì app tự tìm đường khi máy chủ không trả lời.
 
@@ -17,7 +17,7 @@ Khi bạn chia sẻ một nơi từ Google Maps sang GNavi, app hỏi `maps.app.
 
 `scripts/data/build_roads.sh` tải bản OpenStreetMap mới nhất của Việt Nam và tạo bốn tệp trong `out/roads/`: cả nước, miền Nam, miền Trung, miền Bắc. Cần Docker, 6 GB trống và khoảng 6 phút. iPhone chỉ cần một tệp.
 
-Chép vào iPhone: cắm cáp, mở ứng dụng Tệp của Ubuntu, chọn “Documents on” kèm tên iPhone, mở thư mục GNavi rồi thả tệp vào.
+Chép vào iPhone: cắm cáp, mở ứng dụng Tệp của Ubuntu, chọn “Documents on” kèm tên iPhone, mở thư mục GMap rồi thả tệp vào.
 
 Phiên bản Valhalla trong script phải trùng với phiên bản bên trong app (`Valhalla` trong `project.yml`).
 

@@ -12,11 +12,11 @@ body:
     id: version
     attributes:
       label: Phiên bản
-      description: Bản GNavi, đời iPhone, bản iOS, bản app trên vòng.
-      placeholder: GNavi 1.6.0, iPhone 15, iOS 26.2, app vòng 9
+      description: Bản GMap, đời iPhone, bản iOS, bản app trên vòng.
+      placeholder: GMap 1.6.0, iPhone 15, iOS 26.2, app vòng 9
     validations: { required: true }
   - type: textarea
     id: log
     attributes:
       label: Nhật ký
-      description: Lấy trong Cài đặt của GNavi. Nhật ký có thể chứa nơi bạn đã đi, hãy xoá phần đó trước khi gửi.
+      description: Lấy trong Cài đặt của GMap. Nhật ký có thể chứa nơi bạn đã đi, hãy xoá phần đó trước khi gửi.

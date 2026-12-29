@@ -28,7 +28,7 @@ public enum RideNote: Equatable, Sendable {
         switch self {
         case .gps(let error?): return "Vị trí còn sai khoảng \(Say.short(error))"
         case .gps: return "Ra chỗ thoáng nếu đợi lâu"
-        case .rough: return "Bật Vị trí chính xác cho GNavi trong Cài đặt"
+        case .rough: return "Bật Vị trí chính xác cho GMap trong Cài đặt"
         case .away(let meters, _): return "Tuyến cách bạn \(Say.short(meters))"
         case .searching, .asking: return ""
         case .failed: return "Sẽ tự thử lại, bạn cứ đi tiếp"

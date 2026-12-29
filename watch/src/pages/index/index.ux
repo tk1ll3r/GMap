@@ -10,8 +10,8 @@
     </div>
     <div class="wait" if="{{phase === 'wait' && (lost || !(called || fresh || idle && shake && !deaf))}}">
       <image class="logo" src="/common/logo.png"></image>
-      <text class="head">GNavi</text>
-      <text class="hint">{{lost ? 'Mở GNavi trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
+      <text class="head">GMap</text>
+      <text class="hint">{{lost ? 'Mở GMap trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
 
@@ -65,7 +65,7 @@
 
     <div class="{{flash && flash.calm ? 'card calm' : 'card'}}" if="{{flash || (lost && phase === 'ride')}}" style="{{b.flash || card}}" onclick="unflash">
       <text class="title">{{flash ? flash.title : 'Mất kết nối'}}</text>
-      <text class="text">{{flash ? flash.text : 'Mở GNavi trên iPhone'}}</text>
+      <text class="text">{{flash ? flash.text : 'Mở GMap trên iPhone'}}</text>
     </div>
 
     <div class="wait" if="{{phase === 'end'}}">

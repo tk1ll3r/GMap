@@ -28,13 +28,13 @@ Script không thu hồi chứng chỉ, vì các app khác trên iPhone có thể
 
 | Tệp | Nội dung |
 |---|---|
-| `GNavi.ipa` | App đầy đủ. Có số nhà TP.HCM nếu máy bạn có `App/Resources/numbers.bin` ([cách tạo](data.md#số-nhà-và-hẻm-ở-tphcm)) |
-| `GNavi-gon.ipa` | Không có thẻ trên màn hình khoá và nút Chia sẻ. Dùng khi cài bị lỗi ở một tệp `.appex`: `scripts/install.sh out/GNavi-gon.ipa` |
+| `GMap.ipa` | App đầy đủ. Có số nhà TP.HCM nếu máy bạn có `App/Resources/numbers.bin` ([cách tạo](data.md#số-nhà-và-hẻm-ở-tphcm)) |
+| `GMap-gon.ipa` | Không có thẻ trên màn hình khoá và nút Chia sẻ. Dùng khi cài bị lỗi ở một tệp `.appex`: `scripts/install.sh out/GMap-gon.ipa` |
 
 `scripts/ipa.sh <nhánh>` lấy bản build của một nhánh khác `main`.
 
 ## App trên vòng
 
-Sau khi cập nhật GNavi trên iPhone, mở tab Đồng hồ. Nếu vòng còn bản cũ, app mời cập nhật.
+Sau khi cập nhật GMap trên iPhone, mở tab Đồng hồ. Nếu vòng còn bản cũ, app mời cập nhật.
 
-Vòng chỉ nhận bản cập nhật ký bằng đúng chứng chỉ của bản đang cài. Nếu vòng từ chối, vào mục Ứng dụng trong tab Đồng hồ, xoá GNavi khỏi vòng rồi cài lại.
+Vòng chỉ nhận bản cập nhật ký bằng đúng chứng chỉ của bản đang cài. Nếu vòng từ chối, vào mục Ứng dụng trong tab Đồng hồ, xoá GMap khỏi vòng rồi cài lại.

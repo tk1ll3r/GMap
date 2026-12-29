@@ -7,7 +7,7 @@ set -euo pipefail
 tool="$HOME/Applications/Impactor-patched"
 export XDG_CONFIG_HOME="$tool/config" ANISETTE_V3="${ANISETTE_V3:-https://new.ani.sidestore.io}" RUST_LOG="${RUST_LOG:-plumesign=info}"
 if [ "${1:-}" = login ]; then exec "$tool/plumesign" account login -u "$2"; fi
-ipa="$(realpath "${1:-$(dirname "$0")/../out/GNavi.ipa}")"
+ipa="$(realpath "${1:-$(dirname "$0")/../out/GMap.ipa}")"
 id="$(python3 - <<'P'
 import plistlib, socket, struct, sys
 s = socket.socket(socket.AF_UNIX); s.connect("/var/run/usbmuxd")

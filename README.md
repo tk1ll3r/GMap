@@ -2,7 +2,7 @@
 
 <img src="docs/images/logo.png" width="96" alt="">
 
-# GNavi
+# GMap
 
 App chỉ đường cho iPhone, hiện chỗ rẽ, bản đồ và biển báo trên Xiaomi Smart Band 10.
 
@@ -35,13 +35,13 @@ scripts/ipa.sh        # 1. tải bản build mới nhất từ GitHub Actions
 scripts/install.sh    # 2. ký và cài lên iPhone đang cắm cáp
 ```
 
-3. Trên iPhone, mở GNavi, vào tab **Đồng hồ** rồi làm theo từng bước để nối vòng và cài app lên vòng.
+3. Trên iPhone, mở GMap, vào tab **Đồng hồ** rồi làm theo từng bước để nối vòng và cài app lên vòng.
 
 Bản ký miễn phí dùng được 7 ngày. Chạy lại bước 2 để dùng tiếp, dữ liệu trong app vẫn còn.
 
 ## Lắc cổ tay
 
-1. Trên iPhone: tab Đồng hồ, bật “Lắc cổ tay để điều khiển”. GNavi tự mở trang chờ trên vòng.
+1. Trên iPhone: tab Đồng hồ, bật “Lắc cổ tay để điều khiển”. GMap tự mở trang chờ trên vòng.
 2. Bấm vào thẻ đó để chọn việc cho cú lắc và lắc thử.
 3. Lắc cổ tay hai cái. Vòng rung một lần là đã nhận.
 

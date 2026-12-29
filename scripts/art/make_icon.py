@@ -7,8 +7,8 @@ import zlib
 
 # Everything below is in a 0..1 square, y down.
 ARROW = [(0.500, 0.175), (0.735, 0.765), (0.500, 0.640), (0.265, 0.765)]
-TOP, BOTTOM = (22, 150, 98), (4, 74, 50)
-ROAD = (12, 112, 74)
+TOP, BOTTOM = (24, 146, 200), (5, 56, 104)
+ROAD = (14, 106, 158)
 
 
 def segment(px, py, a, b):
@@ -55,9 +55,9 @@ def main():
             off = abs(x - centre) / lean
             colour = mix(ROAD, colour, (off - 0.150) / soft + 0.5)
             if (y * 7.0) % 1.0 < 0.55:
-                colour = mix((150, 214, 186), colour, (off - 0.011) / soft + 0.5)
+                colour = mix((160, 214, 238), colour, (off - 0.011) / soft + 0.5)
             d = arrow(x, y) - 0.022
-            colour = mix((2, 48, 32), colour, 0.72 + d / 0.10)
+            colour = mix((2, 34, 66), colour, 0.72 + d / 0.10)
             colour = mix((255, 255, 255), colour, d / soft + 0.5)
             pixel = [int(v + 0.5) for v in colour]
             if rounded:

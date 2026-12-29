@@ -16,11 +16,11 @@ Vela quick app cho Xiaomi Smart Band 10. `scripts/watch.sh` chạy test, đóng 
 
 Vòng chỉ nhận bản cập nhật ký bằng đúng chứng chỉ của bản đang cài. Chứng chỉ và khoá riêng nằm trong `watch/sign/`, không có trong git, nên hãy sao lưu thư mục này. `certificate.sha256` ghi dấu vân tay của chứng chỉ đúng: `scripts/watch.sh` không đóng gói bằng chứng chỉ khác, còn `scripts/check-rpk.py` kiểm lại gói đã commit.
 
-Bạn dựng bản riêng thì tạo chứng chỉ của mình, rồi xoá GNavi khỏi vòng trước khi cài:
+Bạn dựng bản riêng thì tạo chứng chỉ của mình, rồi xoá GMap khỏi vòng trước khi cài:
 
 ```sh
 mkdir -p watch/sign/release
-openssl req -x509 -newkey rsa:2048 -nodes -days 36500 -sha256 -subj "/CN=GNavi" \
+openssl req -x509 -newkey rsa:2048 -nodes -days 36500 -sha256 -subj "/CN=GMap" \
   -keyout watch/sign/release/private.pem -out watch/sign/release/certificate.pem
 cp -r watch/sign/release watch/sign/debug
 sha256sum < watch/sign/release/certificate.pem | cut -d' ' -f1 > watch/certificate.sha256

@@ -41,8 +41,8 @@ struct OfflineView: View {
                 if let problem = roads.problem { Text(problem).font(.footnote).foregroundStyle(.red) }
                 if roads.files.contains(where: { $0.roads != nil }) { Toggle("Luôn tìm đường trên máy", isOn: $settings.ownRoads) }
             } header: { Text("Tìm đường") } footer: {
-                Text("Khi mất mạng hoặc máy chủ không trả lời, GNavi tìm đường bằng các tệp này, tên dạng GNavi-mien-nam-….tar. "
-                     + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục GNavi, hoặc chọn tệp đã có trong ứng dụng Tệp.")
+                Text("Khi mất mạng hoặc máy chủ không trả lời, GMap tìm đường bằng các tệp này, tên dạng GMap-mien-nam-….tar. "
+                     + "Cắm iPhone vào máy tính rồi chép tệp vào thư mục GMap, hoặc chọn tệp đã có trong ứng dụng Tệp.")
             }
             Section {
                 ForEach(signs.files) { file in
@@ -56,7 +56,7 @@ struct OfflineView: View {
                 Button { picking = true } label: { Label("Chọn tệp biển báo", systemImage: "folder") }
                 if let problem = signs.problem { Text(problem).font(.footnote).foregroundStyle(.red) }
             } header: { Text("Biển báo của bạn") } footer: {
-                Text("GNavi vẽ thêm các biển trong tệp này khi bạn bật Biển báo trên bản đồ. Tệp có đuôi .json, cách làm có trong trang GitHub của GNavi.")
+                Text("GMap vẽ thêm các biển trong tệp này khi bạn bật Biển báo trên bản đồ. Tệp có đuôi .json, cách làm có trong trang GitHub của GMap.")
             }
         }
         .navigationTitle("Bản đồ offline").navigationBarTitleDisplayMode(.inline)

@@ -21,7 +21,7 @@ struct CameraCard: View {
                     CloseButton { dismiss() }
                 }
                 if camera.camera == .ai { Text("Nhận ra nhiều lỗi: vượt đèn đỏ, sai làn, ngược chiều, không đội mũ bảo hiểm.") }
-                Text(camera.heading == nil ? "GNavi báo khi bạn tới gần từ bất kỳ hướng nào." : "GNavi chỉ báo khi bạn đi theo chiều camera này theo dõi.")
+                Text(camera.heading == nil ? "GMap báo khi bạn tới gần từ bất kỳ hướng nào." : "GMap chỉ báo khi bạn đi theo chiều camera này theo dõi.")
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Nguồn").font(.footnote).foregroundStyle(.secondary)
                     Text(origin)

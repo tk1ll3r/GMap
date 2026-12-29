@@ -206,7 +206,7 @@ private struct LightPage: View {
                         Image(systemName: "sun.max.fill").foregroundStyle(.secondary)
                     }
                 }
-            } footer: { Text("Chỉ áp dụng khi GNavi đang hiện trên vòng.") }
+            } footer: { Text("Chỉ áp dụng khi GMap đang hiện trên vòng.") }
         }
     }
 }

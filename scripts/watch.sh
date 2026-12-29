@@ -15,7 +15,7 @@ main="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."
 [ -f "$sign/release/private.pem" ] || sign="$(realpath -m "$main/watch/sign")"
 if [ ! -f "$sign/release/private.pem" ]; then
   [ "$out" != App/Resources/DuongDi.rpk ] || { echo "Thiếu watch/sign. Chép bản sao lưu vào, hoặc xem watch/README.md để tạo chứng chỉ riêng."; exit 1; }
-  # Good enough to see whether it packs. No Band that has GNavi takes this one as an update.
+  # Good enough to see whether it packs. No Band that has GMap takes this one as an update.
   sign="$(mktemp -d)"
   mkdir "$sign/release" "$sign/debug"
   run -v "$sign":/sign duongdi-aiot openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -sha256 \

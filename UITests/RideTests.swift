@@ -319,7 +319,7 @@ final class RideTests: XCTestCase {
     func testSmoothRide() throws {
         for round in 1...3 {
             for (glides, name) in [("NO", "cũ"), ("YES", "mới")] {
-                let file = "/tmp/gnavi-khung-\(round)-\(glides).csv"
+                let file = "/tmp/gmap-khung-\(round)-\(glides).csv"
                 try? FileManager.default.removeItem(atPath: file)
                 launch(["-glides", glides, "-frameLog", file])
                 tab("Đồng hồ")
@@ -359,7 +359,7 @@ final class RideTests: XCTestCase {
         put(0); put(1)
         put(0); put(1); put(15 * 2 + 1); words("B")
         put(3); meters(-3, -8); meters(26, -23); meters(5, 7); put(0)
-        let file = "/tmp/gnavi-so-nha.bin"
+        let file = "/tmp/gmap-so-nha.bin"
         try Data(bytes).write(to: URL(fileURLWithPath: file))
 
         // From some 420 metres before the end.
@@ -737,15 +737,15 @@ final class RideTests: XCTestCase {
         }
         tap(button, "Safari's share button")
         shot("56 bảng chia sẻ", after: 3)
-        let gnavi = safari.cells.matching(NSPredicate(format: "label == 'GNavi'")).firstMatch
-        if !gnavi.waitForExistence(timeout: 10) {
+        let gmap = safari.cells.matching(NSPredicate(format: "label == 'GMap'")).firstMatch
+        if !gmap.waitForExistence(timeout: 10) {
             let tree = XCTAttachment(string: safari.debugDescription)
             tree.name = "cây giao diện Safari"
             tree.lifetime = .keepAlways
             add(tree)
         }
-        tap(gnavi, "GNavi in the row of apps")
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "GNavi does not open")
+        tap(gmap, "GMap in the row of apps")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "GMap does not open")
         XCTAssertTrue(app.buttons["Chỉ đường"].waitForExistence(timeout: 20), "the shared place is missing")
         shot("57 sau khi bấm chia sẻ", after: 3)
     }

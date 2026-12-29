@@ -36,7 +36,7 @@ final class Settings: ObservableObject {
     @Published var hudVoice: Bool { didSet { store.set(hudVoice, forKey: "hudVoice") } }
     /// What two shakes of the Band do.
     @Published var shake: ShakePlan { didSet { if shake != oldValue, let data = try? JSONEncoder().encode(shake) { store.set(data, forKey: "shakePlan") } } }
-    /// While GNavi is on the glass of the Band, notifications of other apps stay off it.
+    /// While GMap is on the glass of the Band, notifications of other apps stay off it.
     @Published var bandQuiet: Bool { didSet { store.set(bandQuiet, forKey: "bandQuiet") } }
     @Published var band: BandLook { didSet { if band != oldValue, let data = try? JSONEncoder().encode(band) { store.set(data, forKey: "bandLook") } } }
 

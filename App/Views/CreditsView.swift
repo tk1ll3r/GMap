@@ -8,12 +8,12 @@ struct CreditsView: View {
             Section("Bản đồ") {
                 source("OpenStreetMap", "© OpenStreetMap contributors, giấy phép ODbL. Đường, giới hạn tốc độ, biển cấm rẽ, chỗ cắt đường sắt, gờ giảm tốc, địa điểm, trạm xăng, trạm sạc.", "https://www.openstreetmap.org/copyright")
                 source("OpenMapTiles", "© OpenMapTiles. Dữ liệu OpenStreetMap xếp thành ô bản đồ.", "https://openmaptiles.org")
-                source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GNavi đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối. Kiểu Xám tối đổi màu từ kiểu Liberty.", "https://openfreemap.org")
+                source("OpenFreeMap", "Máy chủ ô bản đồ và năm kiểu bản đồ. GMap đổi tên gọi sang tiếng Việt, thêm nhãn biển đảo và chỉnh màu kiểu Tối. Kiểu Xám tối đổi màu từ kiểu Liberty.", "https://openfreemap.org")
                 source("MapLibre Native", "© MapLibre contributors. Vẽ bản đồ trên iPhone.", "https://maplibre.org")
             }
             Section("Camera phạt nguội") {
                 source("OpenStreetMap", "Camera tốc độ do người đóng góp ghi lại.", "https://www.openstreetmap.org/copyright")
-                ForEach(model.places.sources, id: \.name) { source($0.name, "Danh sách đăng ngày \($0.day). Toạ độ do GNavi tính từ tên đường.", $0.link) }
+                ForEach(model.places.sources, id: \.name) { source($0.name, "Danh sách đăng ngày \($0.day). Toạ độ do GMap tính từ tên đường.", $0.link) }
             }
             let own = model.signFiles.files.compactMap(\.signs)
             if !own.isEmpty {
@@ -28,13 +28,13 @@ struct CreditsView: View {
                 source("Geofabrik", "Bản OpenStreetMap của Việt Nam, dùng làm dữ liệu đường trên máy.", "https://download.geofabrik.de/asia/vietnam.html")
                 source("OpenStreetMapSpeeds", "Tốc độ thực tế theo loại đường, dùng để ước tính thời gian khi tìm đường trên máy.", "https://github.com/OpenStreetMapSpeeds/schema")
                 source("Photon", "Máy chủ công cộng của komoot.", "https://photon.komoot.io")
-                source("Google Maps", "Tên, địa chỉ và vị trí của nơi bạn chia sẻ từ đó sang GNavi. App chỉ hỏi Google khi mở liên kết như thế.", "https://www.google.com/maps")
+                source("Google Maps", "Tên, địa chỉ và vị trí của nơi bạn chia sẻ từ đó sang GMap. App chỉ hỏi Google khi mở liên kết như thế.", "https://www.google.com/maps")
             }
             if AppModel.houseFile != nil {
                 Section("Số nhà và hẻm ở TP.HCM") {
                     source("OpenStreetMap", "Đường, hẻm và số nhà do người đóng góp khảo sát.", "https://www.openstreetmap.org/copyright")
-                    source("Overture Maps", "Vị trí của các địa chỉ từ Meta, Microsoft (CDLA-Permissive-2.0) và AllThePlaces (CC0), bản 16/12/2026. GNavi chỉ lấy số nhà và toạ độ, không lấy tên địa điểm.", "https://docs.overturemaps.org/attribution/")
-                    Text("GNavi trộn hai nguồn này thành một tệp, theo giấy phép ODbL. Vị trí trong hẻm là ước tính.").font(.footnote).foregroundStyle(.secondary)
+                    source("Overture Maps", "Vị trí của các địa chỉ từ Meta, Microsoft (CDLA-Permissive-2.0) và AllThePlaces (CC0), bản 16/12/2026. GMap chỉ lấy số nhà và toạ độ, không lấy tên địa điểm.", "https://docs.overturemaps.org/attribution/")
+                    Text("GMap trộn hai nguồn này thành một tệp, theo giấy phép ODbL. Vị trí trong hẻm là ước tính.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             Section {

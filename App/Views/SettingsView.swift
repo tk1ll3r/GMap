@@ -33,7 +33,7 @@ struct SettingsView: View {
                 Section {
                     line("doc.text.magnifyingglass", "Nguồn dữ liệu", "") { CreditsView() }
                     line("list.bullet.rectangle", "Nhật ký", "") { LogPage() }
-                } footer: { Text("GNavi \(Self.version). Trạm và camera cập nhật ngày \(model.places.date).") }
+                } footer: { Text("GMap \(Self.version). Trạm và camera cập nhật ngày \(model.places.date).") }
             }
             .navigationTitle("Cài đặt")
         }
@@ -116,7 +116,7 @@ private struct WarningPage: View {
             Section("Danh sách camera") {
                 Group {
                     Text("Danh sách còn thiếu rất nhiều. Không thấy báo không có nghĩa là đoạn đường đó không có camera. Chạm vào camera trên bản đồ để xem loại, nguồn và ngày.")
-                    Text("Ở TP.HCM có đủ 28 vị trí camera AI mà CSGT công bố tháng 11/2025. Theo báo Thanh Niên ngày 01/04/2026, CSGT còn phạt nguội qua khoảng 2.000 camera giám sát khác. GNavi chưa tìm được danh sách vị trí của số camera này.")
+                    Text("Ở TP.HCM có đủ 28 vị trí camera AI mà CSGT công bố tháng 11/2025. Theo báo Thanh Niên ngày 01/04/2026, CSGT còn phạt nguội qua khoảng 2.000 camera giám sát khác. GMap chưa tìm được danh sách vị trí của số camera này.")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -145,7 +145,7 @@ private struct CamerasPage: View {
                 }
                 .onDelete { model.library.removeCameras(at: $0) }
                 if model.library.cameras.isEmpty { Text("Chưa có camera nào.").foregroundStyle(.secondary) }
-            } footer: { Text("Khi đang đi, bấm nút camera để lưu vị trí ấy. Lần sau tới gần, GNavi báo trước. Vuốt sang trái để xoá.") }
+            } footer: { Text("Khi đang đi, bấm nút camera để lưu vị trí ấy. Lần sau tới gần, GMap báo trước. Vuốt sang trái để xoá.") }
         }
         .navigationTitle("Camera của tôi").navigationBarTitleDisplayMode(.inline)
         .toolbar { if !model.library.cameras.isEmpty { EditButton() } }
@@ -163,7 +163,7 @@ private struct NoticePage: View {
                     Task { if await PhoneNotices.allow() { settings.phoneNotices = true } else { refused = true } }
                 }))
                 if refused { Button("Cho phép thông báo trong Cài đặt") { PhoneSettings.open() } }
-            } footer: { Text("Dùng khi không nối trực tiếp được với vòng: Mi Fitness chuyển thông báo này sang vòng. Cần bật GNavi trong mục thông báo của Mi Fitness.") }
+            } footer: { Text("Dùng khi không nối trực tiếp được với vòng: Mi Fitness chuyển thông báo này sang vòng. Cần bật GMap trong mục thông báo của Mi Fitness.") }
         }
         .navigationTitle("Thông báo").navigationBarTitleDisplayMode(.inline)
     }

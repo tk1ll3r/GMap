@@ -3,7 +3,7 @@ import BandMap
 import Foundation
 import NavCore
 
-/// What the rider had chosen for do-not-disturb on a Band that GNavi keeps quiet. In a file, so that it survives the app.
+/// What the rider had chosen for do-not-disturb on a Band that GMap keeps quiet. In a file, so that it survives the app.
 private enum QuietStore {
     private static let key = "quietKept"
     private static var all: [String: Data] { UserDefaults.standard.dictionary(forKey: key) as? [String: Data] ?? [:] }
@@ -32,9 +32,9 @@ final class BandManager: ObservableObject {
             case .keyRejected: return "Khoá không khớp với vòng này. Mở Mi Fitness cho đồng bộ xong rồi chọn lại thư mục."
             case .noAnswer: return "Vòng không trả lời. Vuốt đóng hẳn Mi Fitness rồi thử lại."
             case .radio(.bluetoothOff): return "Bluetooth đang tắt"
-            case .radio(.bluetoothDenied): return "Hãy cho phép GNavi dùng Bluetooth trong Cài đặt"
+            case .radio(.bluetoothDenied): return "Hãy cho phép GMap dùng Bluetooth trong Cài đặt"
             case .radio(.notFound): return "Không thấy vòng. Đưa vòng lại gần iPhone rồi thử lại."
-            case .radio(.unsupported): return "Vòng này dùng giao thức khác, GNavi chưa hỗ trợ"
+            case .radio(.unsupported): return "Vòng này dùng giao thức khác, GMap chưa hỗ trợ"
             case .radio(.busy): return "Vòng đang bận với ứng dụng khác. Vuốt đóng hẳn Mi Fitness rồi thử lại."
             case .radio(.lost): return "Mất kết nối với vòng"
             }
@@ -48,7 +48,7 @@ final class BandManager: ObservableObject {
 
     static let package = "vn.duongdi.app"
     /// The version inside DuongDi.rpk; scripts/watch.sh checks that both say the same.
-    static let watchVersion = 13
+    static let watchVersion = 14
 
     /// What the Band has told about itself. Kept, so that its page is not empty while it is away.
     struct Facts: Codable, Equatable {
@@ -248,7 +248,7 @@ final class BandManager: ObservableObject {
         watches = PairedWatch.list(in: Data(record.utf8))
         chosen = watches.first?.id
         facts = Facts(name: watches.first?.title, firmware: "3.2.8", used: 20 << 20, total: 127 << 20,
-                      apps: [.init(package: Self.package, name: "GNavi", version: version), .init(package: "com.example.notes", name: "Ghi chú", version: 12)])
+                      apps: [.init(package: Self.package, name: "GMap", version: version), .init(package: "com.example.notes", name: "Ghi chú", version: 12)])
         battery = 78
         isSetUp = true
         isListed = true
@@ -627,7 +627,7 @@ final class BandManager: ObservableObject {
             isListed = true
             // A Band that was reset has everything to learn again.
             if installedVersion == nil { facts.greeted = nil }
-            Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GNavi bản \(installedVersion.map(String.init) ?? "chưa cài")")
+            Journal.add(.band, "\(apps.count) ứng dụng trên vòng, GMap bản \(installedVersion.map(String.init) ?? "chưa cài")")
             sayFarewell()
             openPage()
             stillThere()
@@ -663,7 +663,7 @@ final class BandManager: ObservableObject {
             let seconds = Date().timeIntervalSince(installStarted)
             Journal.add(.band, "Cài xong sau \(Int(seconds)) s, đã gửi \(radio.sent) byte")
             // Its own list follows; until then nobody must think that the old one is still there.
-            facts.apps = (facts.apps ?? []).filter { $0.package != Self.package } + [Facts.App(package: Self.package, name: "GNavi", version: Self.watchVersion)]
+            facts.apps = (facts.apps ?? []).filter { $0.package != Self.package } + [Facts.App(package: Self.package, name: "GMap", version: Self.watchVersion)]
             installing = nil
             release(.install)
         case .installFailed(let reason):
@@ -1118,7 +1118,7 @@ final class BandManager: ObservableObject {
         f.dateFormat = "yyyyMMdd'T'HHmmss"
         // One id: each notice replaces the last instead of piling up on the Band.
         session?.dismiss(id: 7001, package: Self.package)
-        session?.notify(id: 7001, title: title, body: body, appName: "GNavi", package: Self.package, timestamp: f.string(from: Date()), deadline: deadline)
+        session?.notify(id: 7001, title: title, body: body, appName: "GMap", package: Self.package, timestamp: f.string(from: Date()), deadline: deadline)
     }
     func test() {
         guard state == .ready else { return }
@@ -1127,7 +1127,7 @@ final class BandManager: ObservableObject {
     }
     /// Left, right and the early one, a few seconds apart. Needs our page, so it is opened first.
     func tryBuzzes() {
-        guard state == .ready, installedVersion != nil else { notice = "Hãy cài app GNavi lên vòng trước."; return }
+        guard state == .ready, installedVersion != nil else { notice = "Hãy cài app GMap lên vòng trước."; return }
         guard !riding || isHud else { return send(.alert, BandAlert.trial(.at, left: true).fields(look)) }
         guard trial.isEmpty else { return }
         trial = [.trial(.before, left: false), .trial(.at, left: true), .trial(.at, left: false)]
@@ -1137,7 +1137,7 @@ final class BandManager: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
                 guard let self, self.trial.count == 3 else { return }
                 self.trial = []
-                self.notice = "Vòng chưa trả lời. Mở GNavi trên vòng rồi thử lại."
+                self.notice = "Vòng chưa trả lời. Mở GMap trên vòng rồi thử lại."
             }
         }
     }

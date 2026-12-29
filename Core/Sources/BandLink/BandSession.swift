@@ -19,7 +19,7 @@ public enum BandFailure: Error, Equatable, Sendable {
         case .installRejected(5): return "Trên vòng đang có bản mới hơn."
         case .installRejected(6): return "Vòng này không nhận app cài từ ngoài."
         case .installRejected(let code): return "Vòng từ chối cài (mã \(code)). Khởi động lại vòng rồi thử lại."
-        case .badPackage: return "Gói cài cho vòng bị hỏng. Hãy cài lại GNavi trên iPhone."
+        case .badPackage: return "Gói cài cho vòng bị hỏng. Hãy cài lại GMap trên iPhone."
         default: return "Vòng không trả lời. Kết nối lại vòng rồi thử lại."
         }
     }

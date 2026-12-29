@@ -4,15 +4,15 @@
 
 Vòng có một đường Bluetooth với iPhone, mọi app trên iPhone dùng chung đường đó. App nào đăng nhập sau cùng thì giữ khoá, app kia không đọc được vòng nữa. Số thứ tự của gói tin thuộc về đường truyền, không thuộc về từng app, và cả hai app đều nghe thấy mọi câu trả lời của vòng.
 
-Khi vòng ra khỏi tầm rồi trở lại, một app khác (gần như chắc là Mi Fitness) mở phiên khoảng 0,3–0,4 s sau GNavi. Tới bản 1.4.1, GNavi đăng nhập ngay nên hai lần đăng nhập chồng lên nhau. Sau đó vòng vẫn xác nhận từng gói nhưng không trả lời gì, có lần nhiều phút liền. App tưởng đường truyền còn tốt nên chỉ thử mở lại trang trên vòng.
+Khi vòng ra khỏi tầm rồi trở lại, một app khác (gần như chắc là Mi Fitness) mở phiên khoảng 0,3–0,4 s sau GMap. Tới bản 1.4.1, GMap đăng nhập ngay nên hai lần đăng nhập chồng lên nhau. Sau đó vòng vẫn xác nhận từng gói nhưng không trả lời gì, có lần nhiều phút liền. App tưởng đường truyền còn tốt nên chỉ thử mở lại trang trên vòng.
 
 ## Luật
 
 Trong `BandSession`:
 
 - Đường truyền vừa có lại thì nghe 1 s trước khi mở phiên.
-- App khác mở phiên hoặc bắt đầu đăng nhập thì GNavi ngừng gửi. Đợi nó vào xong và vòng im 1,5 s, lâu nhất 8 s. Nếu trong 2 phút đã có hai lần nó không vào được, hoặc chưa nghe thấy app nào khác, thì lâu nhất 3 s. Sau đó mới mở phiên và đăng nhập.
-- Câu hỏi nào vòng cũng trả lời là hỏi pin. Vòng xác nhận câu đó mà 2 s không trả lời (6 s nếu vừa mở app trên vòng) thì GNavi đăng nhập lại. Câm lần nữa trong 60 s thì đợi như trên rồi mới vào.
+- App khác mở phiên hoặc bắt đầu đăng nhập thì GMap ngừng gửi. Đợi nó vào xong và vòng im 1,5 s, lâu nhất 8 s. Nếu trong 2 phút đã có hai lần nó không vào được, hoặc chưa nghe thấy app nào khác, thì lâu nhất 3 s. Sau đó mới mở phiên và đăng nhập.
+- Câu hỏi nào vòng cũng trả lời là hỏi pin. Vòng xác nhận câu đó mà 2 s không trả lời (6 s nếu vừa mở app trên vòng) thì GMap đăng nhập lại. Câm lần nữa trong 60 s thì đợi như trên rồi mới vào.
 - Tin quá hạn trong lúc đợi thì bỏ. Tin khác đi tiếp sau khi vào lại, không mất và không lặp.
 
 Trong `BandPage`, khi trang trên vòng im:
@@ -40,7 +40,7 @@ Trong `BandManager`:
 | app kia bỏ dở khi được mở giữa chuyến | 23 s | 9 s |
 | tắt Bluetooth 6 s rồi bật | 7 s | 11 s |
 
-Tắt bật Bluetooth chậm hơn 4 s vì GNavi nhường app kia vào trước. Khi đường truyền không đứt, `LinkBench` cho cùng con số ở cả 36 điều kiện.
+Tắt bật Bluetooth chậm hơn 4 s vì GMap nhường app kia vào trước. Khi đường truyền không đứt, `LinkBench` cho cùng con số ở cả 36 điều kiện.
 
 Đây là mô hình dựng theo nhật ký của những chuyến thật. Chưa biết vòng thật xử lý hai lần đăng nhập chồng nhau ra sao. Vì vậy mỗi kết nối để lại một dòng trong nhật ký: số khung nhận được, số khung không đọc được, số khung trùng, số lần app khác mở phiên hoặc đăng nhập, số lần vòng câm. App vòng từ bản 8 gửi kèm lời chào các mã lỗi của kênh nó đang dùng.
 

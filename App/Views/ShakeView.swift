@@ -10,7 +10,7 @@ struct ShakeCard: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("Lắc cổ tay để điều khiển", isOn: Binding(get: { settings.shake.isOn }, set: { on in glide { settings.shake.isOn = on } }))
             if settings.shake.isOn {
-                if band.isListed, band.needsInstall { Text("Cập nhật app GNavi trên vòng để dùng.").font(.subheadline).foregroundStyle(Color.warning) }
+                if band.isListed, band.needsInstall { Text("Cập nhật app GMap trên vòng để dùng.").font(.subheadline).foregroundStyle(Color.warning) }
                 if settings.shake.waiting != .nothing, !model.isAlwaysAllowed { AlwaysButton() }
                 NavigationLink { ShakeView() } label: {
                     HStack(spacing: 12) {
@@ -98,15 +98,15 @@ struct ShakeView: View {
         if !settings.shake.isOn { return "Bật Lắc cổ tay để điều khiển ở tab Đồng hồ trước." }
         if model.isRiding { return "Đang đi, dừng chuyến rồi thử." }
         if band.state != .ready || !band.isListed { return "Đang nối vòng…" }
-        if band.needsInstall { return "Cập nhật app GNavi trên vòng để thử." }
+        if band.needsInstall { return "Cập nhật app GMap trên vòng để thử." }
         return nil
     }
     private func g(_ force: Double) -> String { String(format: "%.1f g", force).replacingOccurrences(of: ".", with: ",") }
 
-    private static let waiting = "Vòng chỉ nghe được cú lắc khi GNavi đang mở, nên iPhone tự mở sẵn một trang chờ có giờ và ngày. "
-        + "Vuốt để thoát thì mặt đồng hồ trở lại, tới khi xe chạy hoặc bạn mở GNavi trên iPhone.\n"
-    private static let asleep = "iPhone chờ mà không bật GPS, lắc rồi GPS mới chạy. Đã vuốt đóng GNavi trên iPhone thì mở lại app một lần."
-    private static let awake = "Khi chưa cho phép vị trí Luôn luôn, iPhone phải giữ định vị suốt lúc chờ, nên chỉ chờ 30 phút sau lần dùng cuối. Sau đó, hoặc khi đã vuốt đóng GNavi trên iPhone, thì mở lại app một lần."
+    private static let waiting = "Vòng chỉ nghe được cú lắc khi GMap đang mở, nên iPhone tự mở sẵn một trang chờ có giờ và ngày. "
+        + "Vuốt để thoát thì mặt đồng hồ trở lại, tới khi xe chạy hoặc bạn mở GMap trên iPhone.\n"
+    private static let asleep = "iPhone chờ mà không bật GPS, lắc rồi GPS mới chạy. Đã vuốt đóng GMap trên iPhone thì mở lại app một lần."
+    private static let awake = "Khi chưa cho phép vị trí Luôn luôn, iPhone phải giữ định vị suốt lúc chờ, nên chỉ chờ 30 phút sau lần dùng cuối. Sau đó, hoặc khi đã vuốt đóng GMap trên iPhone, thì mở lại app một lần."
     private static let unused = "iPhone không mở sẵn trang chờ trên vòng, đỡ tốn pin hơn."
     private static let moving = "Hai trường hợp này chỉ nhận lắc khi xe đứng yên hoặc nhích chậm. Lúc xe chạy, đường xóc cũng làm rung tay."
 }

@@ -17,7 +17,7 @@ final class SignFiles: ObservableObject {
     @Published private(set) var problem: String?
 
     static let type = UTType.json
-    nonisolated static let notSigns = "Đây không phải tệp biển báo của GNavi, hoặc tệp chưa chép xong."
+    nonisolated static let notSigns = "Đây không phải tệp biển báo của GMap, hoặc tệp chưa chép xong."
     /// Comes with the app when scripts/ipa.sh has found one on the computer. It is not in git, nor in the builds of GitHub.
     nonisolated static let builtIn = Bundle.main.url(forResource: "own-signs", withExtension: "json")
     private nonisolated static let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

@@ -164,7 +164,7 @@ struct WatchView: View {
             Badge(symbol: "applewatch", colour: watch.isBand ? .orange : .gray)
             VStack(alignment: .leading, spacing: 2) {
                 Text(watch.title).font(.body.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                if !watch.isBand { Text("GNavi chỉ nối được Xiaomi Smart Band").font(.footnote).foregroundStyle(.secondary) }
+                if !watch.isBand { Text("GMap chỉ nối được Xiaomi Smart Band").font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
             if watch.id == band.watch?.id { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(.blue) }
@@ -224,7 +224,7 @@ struct WatchView: View {
         return "\(used >> 20) / \(total >> 20) MB"
     }
     private var software: String {
-        let own = band.installedVersion.map { "GNavi \($0)" }
+        let own = band.installedVersion.map { "GMap \($0)" }
         return [band.facts.firmware, own].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? "—"
     }
 
@@ -260,15 +260,15 @@ struct QuietCard: View {
                 Text(Self.about).font(.subheadline).foregroundStyle(.secondary)
             }
             if band.owesQuiet, band.state != .ready {
-                warning("Vòng còn đang Không làm phiền từ chuyến trước. Bấm Kết nối để GNavi trả lại như cũ, hoặc tự tắt trên vòng.")
+                warning("Vòng còn đang Không làm phiền từ chuyến trước. Bấm Kết nối để GMap trả lại như cũ, hoặc tự tắt trên vòng.")
             }
         }
         .card(padding: 18)
     }
     private func warning(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(Color.warning) }
-    private static let about = "Khi GNavi đang hiện trên vòng, lúc dẫn đường hay lúc bật HUD, vòng chuyển sang Không làm phiền: "
+    private static let about = "Khi GMap đang hiện trên vòng, lúc dẫn đường hay lúc bật HUD, vòng chuyển sang Không làm phiền: "
         + "tin nhắn và cuộc gọi không rung, không bật lên. iPhone vẫn báo như thường. "
-        + "Rời GNavi trên vòng hoặc kết thúc chuyến thì vòng trở lại như trước."
+        + "Rời GMap trên vòng hoặc kết thúc chuyến thì vòng trở lại như trước."
 }
 
 /// Our app on the Band: missing, old, on its way, or refused.
@@ -281,7 +281,7 @@ struct InstallCard: View {
                 ProgressView(value: done).tint(.blue)
                 Text("Để iPhone gần vòng cho tới khi xong.").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text(band.installedVersion == nil ? "Vòng chưa có app GNavi" : "App trên vòng là bản cũ").font(.headline)
+                Text(band.installedVersion == nil ? "Vòng chưa có app GMap" : "App trên vòng là bản cũ").font(.headline)
                 if let trouble = band.installTrouble { Text(trouble).font(.subheadline).foregroundStyle(Color.warning) } else {
                     Text(band.installedVersion == nil ? "App này hiện bản đồ và chỗ rẽ. Khi chưa cài, vòng chỉ nhận thông báo." : "Cập nhật để vòng hiện đúng giao diện đã chọn.")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -305,7 +305,7 @@ struct BandAppsView: View {
                 ForEach(band.facts.apps ?? []) { app in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(app.package == BandManager.package ? "GNavi" : app.name)
+                            Text(app.package == BandManager.package ? "GMap" : app.name)
                             Text("Bản \(app.version)").font(.footnote).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
@@ -321,7 +321,7 @@ struct BandAppsView: View {
         }
         .navigationTitle("Ứng dụng trên vòng").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Xoá app khỏi vòng?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible, presenting: asked) { app in
-            Button("Xoá \(app.package == BandManager.package ? "GNavi" : app.name)", role: .destructive) { band.remove(app.package) }
+            Button("Xoá \(app.package == BandManager.package ? "GMap" : app.name)", role: .destructive) { band.remove(app.package) }
         } message: { app in
             Text(app.package == BandManager.package ? "Vòng sẽ chỉ còn nhận chỉ dẫn dạng thông báo. Có thể cài lại bất cứ lúc nào." : "Muốn dùng lại thì phải cài từ nơi bạn đã lấy app.")
         }
@@ -334,7 +334,7 @@ struct SoftwareView: View {
         ScrollView {
             VStack(spacing: 12) {
                 FactCard(symbol: "gearshape.fill", colour: .gray, label: "Phần mềm của vòng", value: band.facts.firmware ?? "—")
-                FactCard(symbol: "location.north.fill", colour: .blue, label: "App GNavi trên vòng", value: own)
+                FactCard(symbol: "location.north.fill", colour: .blue, label: "App GMap trên vòng", value: own)
                 if band.isListed, band.needsInstall || band.installing != nil { InstallCard() } else if band.state != .ready {
                     Text("Kết nối vòng để cài hoặc cập nhật app.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8)
                 }

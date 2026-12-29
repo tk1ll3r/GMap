@@ -2,7 +2,7 @@
 
 ## Ba kiểu đường
 
-GNavi hỏi Valhalla ba lần cho mỗi chuyến, mỗi kiểu đường một bộ tham số (`Route.weights`).
+GMap hỏi Valhalla ba lần cho mỗi chuyến, mỗi kiểu đường một bộ tham số (`Route.weights`).
 
 | | Cân bằng | Đường lớn | Đường nhỏ |
 |---|---|---|---|

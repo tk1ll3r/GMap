@@ -63,7 +63,7 @@ struct HudCard: View {
     /// How far the HUD has come on its way to the Band.
     private var progress: String {
         guard band.state == .ready, band.isListed else { return "Đang nối vòng…" }
-        guard band.installedVersion != nil else { return "Đang chạy trên iPhone. Cài app GNavi lên vòng để xem trên cổ tay." }
+        guard band.installedVersion != nil else { return "Đang chạy trên iPhone. Cài app GMap lên vòng để xem trên cổ tay." }
         guard band.showsHud else { return "Đang mở app trên vòng…" }
         return band.needsInstall ? "Đang hiện trên vòng. Cập nhật app trên vòng để thấy hình biển báo." : "Đang hiện trên vòng"
     }

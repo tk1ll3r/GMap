@@ -21,7 +21,7 @@ struct RootView: View {
         // A trial starts from the page of the Band, a shared link from another app.
         .onChange(of: model.stage) { if $0 != .browse { tab = .map } }
         .onChange(of: model.searchFor) { if $0 != nil { tab = .map } }
-        .alert("GNavi", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("GMap", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.message ?? "") }
         .alert("Đi tiếp chuyến trước?", isPresented: Binding(get: { model.resumable != nil }, set: { if !$0 { model.resumable = nil } })) {

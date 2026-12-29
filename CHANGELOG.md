@@ -1,5 +1,12 @@
 # Các bản đã phát hành
 
+## 2.0.0 (29/12/2026)
+
+- App đổi tên từ GNavi thành GMap, trên cả iPhone và vòng. Cài đè lên bản cũ, dữ liệu trong app còn nguyên.
+- Logo mới màu xanh biển.
+- App trên vòng lên bản 14 để có tên và logo mới. Mở tab Đồng hồ rồi bấm cập nhật.
+- Trong ứng dụng Tệp, thư mục của app nay tên là GMap. Tệp dữ liệu đường tên GNavi-… đã chép vẫn dùng được.
+
 ## 1.11.0 (29/12/2026)
 
 - Cảnh báo camera to hơn trên vòng: hình camera và số mét nằm cạnh biển tốc độ, hiện từ 500 m tới khi đi qua. Vòng rung hai nhịp ngắn, khác với nhịp báo rẽ.

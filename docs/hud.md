@@ -35,14 +35,14 @@ Bật “Lắc cổ tay để điều khiển” trong tab Đồng hồ, bấm v
 
 Khi vòng đang chờ:
 
-- Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GNavi trên vòng. Trang chờ hiện giờ, ngày và việc mà cú lắc sẽ làm.
-- Vuốt để thoát thì mặt đồng hồ trở lại. GNavi tự hiện lại khi xe chạy, sau 20 giây ở lần đầu rồi thưa dần tới 10 phút một lần, hoặc khi bạn mở app trên iPhone.
+- Vòng chỉ cho app đang mở đọc cảm biến, nên iPhone tự mở sẵn GMap trên vòng. Trang chờ hiện giờ, ngày và việc mà cú lắc sẽ làm.
+- Vuốt để thoát thì mặt đồng hồ trở lại. GMap tự hiện lại khi xe chạy, sau 20 giây ở lần đầu rồi thưa dần tới 10 phút một lần, hoặc khi bạn mở app trên iPhone.
 - Trang bị khuất sau app khác hay sau màn hình tắt vẫn nghe tiếp tối đa 20 phút, nếu vòng cho phép. Lắc lúc đó thì iPhone mở lại trang rồi mới làm việc đã chọn.
 - iPhone cần quyền vị trí Luôn luôn. Có quyền này thì trong lúc chờ, định vị chạy ở mức thô nhất (3 km, không dùng GPS), iPhone được ngủ và Bluetooth đánh thức nó khi vòng lắc. Dấu vị trí trên màn hình chỉ hiện khi GPS chạy thật. Chờ được 12 giờ sau lần dùng cuối.
-- Chỉ có quyền Khi dùng app thì iOS hiện dấu vị trí suốt lúc chờ, và iPhone phải thức, nên GNavi chỉ chờ 30 phút.
+- Chỉ có quyền Khi dùng app thì iOS hiện dấu vị trí suốt lúc chờ, và iPhone phải thức, nên GMap chỉ chờ 30 phút.
 - iOS không cho app bắt đầu định vị từ lúc chạy nền, nên app giữ sẵn định vị thô rồi nâng lên khi có cú lắc. Nếu GPS không lên trong 40 giây thì từ lần sau iPhone thức để chờ, định vị ở mức 100 m. Nhật ký có dòng “GPS không lên khi iPhone đang ngủ”.
-- Hết giờ chờ, hoặc khi đã vuốt đóng GNavi, thì mở lại app trên iPhone một lần. iOS không mở lại app đã bị vuốt đóng.
-- Mi Fitness dùng chung kết nối với vòng. Khi nó đăng nhập thì GNavi không đọc được tin của vòng. GNavi đăng nhập lại sau 3 giây, và lâu dần tới 5 phút nếu nó vào liên tục. Từ bản 13, vòng gửi lại cú lắc mỗi 2 giây, tối đa 7 lần, tới khi iPhone nhận được.
+- Hết giờ chờ, hoặc khi đã vuốt đóng GMap, thì mở lại app trên iPhone một lần. iOS không mở lại app đã bị vuốt đóng.
+- Mi Fitness dùng chung kết nối với vòng. Khi nó đăng nhập thì GMap không đọc được tin của vòng. GMap đăng nhập lại sau 3 giây, và lâu dần tới 5 phút nếu nó vào liên tục. Từ bản 13, vòng gửi lại cú lắc mỗi 2 giây, tối đa 7 lần, tới khi iPhone nhận được.
 - Chọn “Không làm gì” thì iPhone không mở sẵn trang chờ và không giữ vòng.
 
 Khi HUD đang bật hoặc đang đi, vòng chỉ nghe lúc xe xuống dưới 5 km/h và thôi nghe khi xe vượt 10 km/h, vì đường xóc cũng làm rung tay.
@@ -79,21 +79,21 @@ Lắc mà không có gì xảy ra thì mở nhật ký trong Cài đặt:
 
 ## Tự dừng chuyến bỏ quên
 
-Chuyến đi giữ GPS chính xác cả khi tắt màn hình, nên quên bấm dừng là hao pin cả đêm. Xe đứng yên 5 phút mà không ai mở app thì GPS nghỉ, và chạy lại khi iPhone rời chỗ. GNavi tự dừng khi xe đứng yên 1 giờ. Chuyến do cú lắc mở ra mà xe chưa chạy lần nào thì dừng sau 10 phút. Chuyến có tuyến đã chạy dở thì lần mở app sau có câu hỏi đi tiếp.
+Chuyến đi giữ GPS chính xác cả khi tắt màn hình, nên quên bấm dừng là hao pin cả đêm. Xe đứng yên 5 phút mà không ai mở app thì GPS nghỉ, và chạy lại khi iPhone rời chỗ. GMap tự dừng khi xe đứng yên 1 giờ. Chuyến do cú lắc mở ra mà xe chưa chạy lần nào thì dừng sau 10 phút. Chuyến có tuyến đã chạy dở thì lần mở app sau có câu hỏi đi tiếp.
 
 Trong nhà, GPS tự báo tốc độ 2 đến 4 m/s dù iPhone nằm yên. Tối 28/12/2026 một chuyến bỏ quên chạy 80 phút vì vậy. Giờ tốc độ chỉ được tính khi iPhone cũng rời chỗ xa hơn sai số.
 
 ## Ẩn thông báo khi xem bản đồ
 
-Công tắc chỉ hiện trong tab Đồng hồ sau khi vòng đã trả lời GNavi về chế độ Không làm phiền. Smart Band 10 với phần mềm 3.2.8 không trả lời lần nào trong nhật ký ngày 28/12/2026, nên trên vòng này không có công tắc. Muốn yên thì bật Không làm phiền ngay trên vòng trước khi đi.
+Công tắc chỉ hiện trong tab Đồng hồ sau khi vòng đã trả lời GMap về chế độ Không làm phiền. Smart Band 10 với phần mềm 3.2.8 không trả lời lần nào trong nhật ký ngày 28/12/2026, nên trên vòng này không có công tắc. Muốn yên thì bật Không làm phiền ngay trên vòng trước khi đi.
 
-GNavi không đặt chế độ này khi chưa biết cài đặt đang có, vì sau chuyến sẽ không trả lại đúng được, ví dụ lịch Không làm phiền ban đêm. Mỗi lần mở tab Đồng hồ, app hỏi lại vòng một lần, phòng khi bản phần mềm sau có trả lời.
+GMap không đặt chế độ này khi chưa biết cài đặt đang có, vì sau chuyến sẽ không trả lại đúng được, ví dụ lịch Không làm phiền ban đêm. Mỗi lần mở tab Đồng hồ, app hỏi lại vòng một lần, phòng khi bản phần mềm sau có trả lời.
 
-Trên vòng có trả lời, công tắc mặc định tắt. Khi bật, GNavi chuyển vòng sang Không làm phiền trong lúc app đang hiện trên vòng, cả khi dẫn đường lẫn khi bật HUD, rồi trả về cài đặt cũ khi bạn rời app hoặc kết thúc chuyến.
+Trên vòng có trả lời, công tắc mặc định tắt. Khi bật, GMap chuyển vòng sang Không làm phiền trong lúc app đang hiện trên vòng, cả khi dẫn đường lẫn khi bật HUD, rồi trả về cài đặt cũ khi bạn rời app hoặc kết thúc chuyến.
 
 - Theo [Xiaomi](https://www.mi.com/uk/support/faq/details/KA-230091/) (tài liệu của Smart Band 9), vòng ở chế độ này vẫn nhận tin nhắn và cuộc gọi nhưng không rung và không sáng màn hình. Báo thức, đếm ngược và cảnh báo sức khoẻ vẫn chạy.
 - iPhone vẫn đổ chuông và hiện thông báo như thường.
-- Vòng đang Không làm phiền sẵn thì GNavi để nguyên. Tự tắt trên vòng giữa chuyến thì GNavi không bật lại.
-- Mất kết nối hoặc iPhone hết pin giữa chuyến thì vòng còn ở Không làm phiền. GNavi trả lại khi được mở lần sau, hoặc bạn tự tắt trên vòng.
+- Vòng đang Không làm phiền sẵn thì GMap để nguyên. Tự tắt trên vòng giữa chuyến thì GMap không bật lại.
+- Mất kết nối hoặc iPhone hết pin giữa chuyến thì vòng còn ở Không làm phiền. GMap trả lại khi được mở lần sau, hoặc bạn tự tắt trên vòng.
 
 Lệnh gửi cho vòng nằm ở `Core/Sources/BandLink/BandQuiet.swift`: hỏi bằng `{2, 22}`, đặt bằng `{2, 23}`, đặt xong thì hỏi lại để chắc vòng đã nhận.

@@ -424,7 +424,7 @@ final class AppModel: ObservableObject {
     }
 
     func findRoutes(_ trip: Trip) {
-        guard !locationDenied || trip.start != nil else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
+        guard !locationDenied || trip.start != nil else { message = "Hãy cho phép GMap dùng vị trí trong Cài đặt."; return }
         work?.cancel()
         isReadingLink = false
         stage = .choosing(trip)
@@ -610,7 +610,7 @@ final class AppModel: ObservableObject {
     /// Riding without a route.
     func startRoaming() {
         guard stage == .browse else { return }
-        guard !locationDenied else { message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."; return }
+        guard !locationDenied else { message = "Hãy cho phép GMap dùng vị trí trong Cài đặt."; return }
         cancelSearch()
         stage = .roaming
         following = true
@@ -731,7 +731,7 @@ final class AppModel: ObservableObject {
     private func switchHud(_ on: Bool) {
         if on {
             guard !locationDenied else {
-                message = "Hãy cho phép GNavi dùng vị trí trong Cài đặt."
+                message = "Hãy cho phép GMap dùng vị trí trong Cài đặt."
                 // Not at once: the new value is only on its way into the settings.
                 Task { settings.hud = false }
                 return
@@ -847,7 +847,7 @@ final class AppModel: ObservableObject {
         guard deed != .nothing else { return }
         Journal.add(.band, "\(moment.title), lắc: \(deed.title(at: moment))")
         let isStart = [.hud, .roam, .home, .work].contains(deed)
-        guard !isStart || !locationDenied else { return band.tell("Chưa dùng được", "Cho GNavi dùng vị trí trên iPhone") }
+        guard !isStart || !locationDenied else { return band.tell("Chưa dùng được", "Cho GMap dùng vị trí trên iPhone") }
         switch deed {
         case .nothing: break
         case .hud: if settings.hud { showHud() } else { settings.hud = true }
@@ -881,11 +881,11 @@ final class AppModel: ObservableObject {
         guard errand == nil else { return }
         guard let place = library.place(spot) else {
             Journal.add(.route, "Lắc để đi: chưa đặt \(spot.title)")
-            return band.tell("Chưa đặt \(spot.title)", "Mở GNavi trên iPhone, vào Cài đặt")
+            return band.tell("Chưa đặt \(spot.title)", "Mở GMap trên iPhone, vào Cài đặt")
         }
         guard !isRough else {
             Journal.add(.route, "Lắc để đi: iPhone chỉ cho vị trí ước chừng")
-            return band.tell("Cần vị trí chính xác", "Mở GNavi trên iPhone để bật")
+            return band.tell("Cần vị trí chính xác", "Mở GMap trên iPhone để bật")
         }
         let mine = Errand(spot: spot, isAsleep: !isOnScreen)
         errand = mine
@@ -1034,7 +1034,7 @@ final class AppModel: ObservableObject {
         if let left {
             ResumeStore.save(left)
             resumable = left
-        } else { message = "GNavi đã tự dừng vì xe đứng yên lâu." }
+        } else { message = "GMap đã tự dừng vì xe đứng yên lâu." }
         return true
     }
     private func arrive(_ trip: Trip) {

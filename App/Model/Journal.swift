@@ -48,9 +48,9 @@ enum Journal {
             let parts = [previous, current].compactMap { try? Data(contentsOf: $0) }
             guard !parts.isEmpty || trace?.isEmpty == false else { return nil }
             let info = Bundle.main.infoDictionary
-            let head = "GNavi \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
+            let head = "GMap \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
                 + "iOS \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
-            let out = FileManager.default.temporaryDirectory.appendingPathComponent("gnavi-nhat-ky.txt")
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("gmap-nhat-ky.txt")
             var data = Data(head.utf8) + parts.reduce(Data(), +)
             if let trace, !trace.isEmpty {
                 data.append(Data("\n--- latency.ndjson ---\n".utf8))

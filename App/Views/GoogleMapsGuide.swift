@@ -10,12 +10,12 @@ struct GoogleMapsGuide: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Google Maps có nhiều quán và số nhà mà GNavi chưa có. Tìm ở đó, chia sẻ sang đây, GNavi mở đúng nơi ấy để bạn bấm Chỉ đường.")
+                    Text("Google Maps có nhiều quán và số nhà mà GMap chưa có. Tìm ở đó, chia sẻ sang đây, GMap mở đúng nơi ấy để bạn bấm Chỉ đường.")
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 16) {
                         step(1, Text("Mở địa điểm trong Google Maps."))
                         step(2, Text("Bấm Chia sẻ \(Image(systemName: "square.and.arrow.up"))."))
-                        step(3, Text("Chọn GNavi trong hàng ứng dụng. Nếu chưa thấy, kéo hàng đó sang trái, bấm Thêm rồi chọn GNavi."))
+                        step(3, Text("Chọn GMap trong hàng ứng dụng. Nếu chưa thấy, kéo hàng đó sang trái, bấm Thêm rồi chọn GMap."))
                     }
                     .card()
                 }

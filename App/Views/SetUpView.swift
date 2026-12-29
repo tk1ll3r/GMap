@@ -28,7 +28,7 @@ struct SetUpView: View {
                     switch step {
                     case .pair: page("Ghép vòng với Mi Fitness", "Mở Mi Fitness trên iPhone này, ghép vòng và đợi đồng bộ xong. Nếu vòng đã chạy với Mi Fitness thì đi tiếp.")
                     case .folder:
-                        page("Chọn thư mục Mi Fitness", "Bấm nút dưới, vào Trên iPhone, chọn thư mục Mi Fitness rồi bấm Mở. GNavi chỉ đọc khoá ghép đôi trong đó, và khoá ở lại trên iPhone này.")
+                        page("Chọn thư mục Mi Fitness", "Bấm nút dưới, vào Trên iPhone, chọn thư mục Mi Fitness rồi bấm Mở. GMap chỉ đọc khoá ghép đôi trong đó, và khoá ở lại trên iPhone này.")
                         if let problem { Text(problem).foregroundStyle(Color.warning) }
                         byHand
                     case .close: page("Đóng hẳn Mi Fitness", "Vuốt lên từ mép dưới rồi giữ, xong vuốt thẻ Mi Fitness lên trên. Vòng chỉ nói chuyện với một app mỗi lúc.")
@@ -97,11 +97,11 @@ struct SetUpView: View {
             VStack(alignment: .leading, spacing: 18) {
                 line("Đọc khoá ghép đôi", band.isSetUp ? .done : .bad("Chưa có khoá."))
                 line("Nối với vòng", linked)
-                line("Cài app GNavi lên vòng", installed)
+                line("Cài app GMap lên vòng", installed)
                 line("Mở app trên vòng", opened)
             }
             .card(padding: 20)
-            if isDone { Text("Khi bạn bắt đầu đi, vòng tự mở GNavi và hiện đường.").foregroundStyle(.secondary) }
+            if isDone { Text("Khi bạn bắt đầu đi, vòng tự mở GMap và hiện đường.").foregroundStyle(.secondary) }
         }
     }
     private enum Mark: Equatable { case waiting, busy(String), done, bad(String) }
@@ -126,7 +126,7 @@ struct SetUpView: View {
         case .never: return .waiting
         case .asking: return .busy("Lần đầu có thể mất nửa phút")
         case .works: return .done
-        case .silent: return .bad("App chưa trả lời. Mở GNavi trong danh sách app của vòng, rồi thử lại.")
+        case .silent: return .bad("App chưa trả lời. Mở GMap trong danh sách app của vòng, rồi thử lại.")
         }
     }
     private var isDone: Bool { linked == .done && opened == .done }
