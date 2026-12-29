@@ -1,8 +1,8 @@
 {
   "package": "vn.duongdi.app",
   "name": "GMap",
-  "versionName": "1.9.0",
-  "versionCode": 14,
+  "versionName": "1.10.0",
+  "versionCode": 15,
   "minAPILevel": 1,
   "icon": "/common/logo.png",
   "deviceTypeList": ["watch"],

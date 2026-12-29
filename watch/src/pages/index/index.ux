@@ -32,7 +32,7 @@
         <div class="dark" if="{{b.chip}}" style="{{b.chip}}"></div>
         <div class="ring" if="{{b.ring}}" style="{{b.ring}}"></div>
         <div class="{{over ? 'fast' : 'disc'}}" if="{{b.disc}}" style="{{b.disc}}"></div>
-        <div class="pill" if="{{b.pill}}" style="{{b.pill}}"></div>
+        <div class="{{'pill' + faint}}" if="{{b.pill}}" style="{{b.pill}}"></div>
       </stack>
       <stack class="layer">
         <div class="track" if="{{b.track}}" style="{{b.track}}"></div>
@@ -40,9 +40,9 @@
         <div class="done" if="{{fill}}" style="{{fill}}"></div>
         <image if="{{b.arrow}}" src="/common/{{mapped ? 'turn' : 'large'}}/{{turn}}.png" style="{{b.arrow}}"></image>
         <image if="{{b.then}}" src="/common/turn/{{then}}.png" style="{{b.then}}"></image>
-        <image if="{{b.p1}}" src="/common/sign/{{p1}}.png" style="{{b.p1}}"></image>
-        <image if="{{b.p2}}" src="/common/sign/{{p2}}.png" style="{{b.p2}}"></image>
-        <image if="{{b.p3}}" src="/common/sign/{{p3}}.png" style="{{b.p3}}"></image>
+        <image class="{{'sign' + (p1.indexOf('camera') === 0 ? faint : '')}}" if="{{b.p1}}" src="/common/sign/{{p1}}.png" style="{{b.p1}}"></image>
+        <image class="{{'sign' + (p2.indexOf('camera') === 0 ? faint : '')}}" if="{{b.p2}}" src="/common/sign/{{p2}}.png" style="{{b.p2}}"></image>
+        <image class="{{'sign' + (p3.indexOf('camera') === 0 ? faint : '')}}" if="{{b.p3}}" src="/common/sign/{{p3}}.png" style="{{b.p3}}"></image>
       </stack>
       <stack class="layer">
         <text class="bold" if="{{b.clock}}" style="{{b.clock}}">{{clock}}</text>
@@ -57,9 +57,9 @@
         <text class="{{warn ? 'warn' : 'name'}}" if="{{b.street && !run}}" style="{{b.street}}">{{street}}</text>
         <text class="soft" if="{{b.trip}}" style="{{b.trip}}">{{trip}}</text>
         <text class="soft" if="{{b.gap}}" style="{{b.gap}}">{{gap}}</text>
-        <text class="bold" if="{{b.d1}}" style="{{b.d1}}">{{d1}}</text>
-        <text class="bold" if="{{b.d2}}" style="{{b.d2}}">{{d2}}</text>
-        <text class="bold" if="{{b.d3}}" style="{{b.d3}}">{{d3}}</text>
+        <text class="{{'bold' + (p1.indexOf('camera') === 0 ? faint : '')}}" if="{{b.d1}}" style="{{b.d1}}">{{d1}}</text>
+        <text class="{{'bold' + (p2.indexOf('camera') === 0 ? faint : '')}}" if="{{b.d2}}" style="{{b.d2}}">{{d2}}</text>
+        <text class="{{'bold' + (p3.indexOf('camera') === 0 ? faint : '')}}" if="{{b.d3}}" style="{{b.d3}}">{{d3}}</text>
       </stack>
     </stack>
 
@@ -90,7 +90,7 @@ import sensor from '@system.sensor'
 import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
-import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
+import { CARD, Slips, VERSION, accept, apply, blank, choices, faint, open, pulses } from '../../common/ride.js'
 import { Call, Ear, Shake, clock, keeps, listens } from '../../common/shake.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
@@ -117,7 +117,7 @@ const NOWHERE = spin(0, 0, 0)
 const AWAY = spin(-600, 0, 0)
 
 export default {
-  private: Object.assign(blank(), choices(), { lost: false, called: 0, fresh: 0, deaf: 0, time: '', day: '', asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
+  private: Object.assign(blank(), choices(), { lost: false, called: 0, fresh: 0, deaf: 0, time: '', day: '', asking: false, faint: '', flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
 
   onInit() {
     this.heardAt = 0
@@ -211,6 +211,7 @@ export default {
     if (this.ear.isOn) sensor.unsubscribeAccelerometer()
     clearInterval(this.checking)
     clearTimeout(this.knocking)
+    clearInterval(this.fading)
     this.halt()
     this.timers.forEach(clearTimeout)
   },
@@ -283,7 +284,7 @@ export default {
       this.insist(this.heardAt)
     }
     if (message.type === 'MAP_TILE') return this.chart(message.body)
-    const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
+    const { set, spot, buzz, flash, pop, answer, quit } = apply(message, this.ride)
     if (set && set.phase === 'ride' && this.phase === 'wait') this.wrist.hush(Date.now())
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
     if (spot !== undefined) {
@@ -299,6 +300,7 @@ export default {
     if (answer) this.send(answer)
     if (buzz) pulses(buzz).forEach(([delay, mode]) => this.later(delay, () => vibrator.vibrate({ mode })))
     if (flash) this.show(flash)
+    if (pop) this.fade()
     if (quit) this.later(quit, () => app.terminate())
   },
   later(delay, action) {
@@ -309,6 +311,16 @@ export default {
     this.flash = flash
     clearTimeout(this.flashing)
     this.flashing = setTimeout(() => this.unflash(), 3500)
+  },
+  // The Band does not run such animations from the style sheet. The last step leaves everything as it was.
+  fade() {
+    clearInterval(this.fading)
+    const from = Date.now()
+    this.fading = setInterval(() => {
+      const next = faint(Date.now() - from)
+      if (!next) clearInterval(this.fading)
+      if (this.faint !== (next || ' f0')) this.faint = next || ' f0'
+    }, 75)
   },
   unflash() {
     this.flash = null
@@ -572,7 +584,15 @@ export default {
   .ring { background-color: #ffffff; border: 7px solid #e2261d; }
   .disc { background-color: #216be6; }
   .fast { background-color: #d92d20; }
-  .pill { background-color: #121212; border: 2px solid #ffd43d; }
+  .pill { background-color: #121212; }
+  /* Taking a class away does not bring the opacity back. */
+  .f0 { opacity: 1; }
+  .f1 { opacity: 0.96; }
+  .f2 { opacity: 0.84; }
+  .f3 { opacity: 0.68; }
+  .f4 { opacity: 0.51; }
+  .f5 { opacity: 0.39; }
+  .f6 { opacity: 0.35; }
   .track { background-color: #3a4046; }
   .done { background-color: #3d8bff; }
 

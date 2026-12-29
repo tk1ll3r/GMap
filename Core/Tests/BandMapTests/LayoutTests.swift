@@ -46,10 +46,12 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(panel.y, 393, accuracy: 3)
         near(.clock, 76, 6, 66, 21)
         near(.ring, 12, 47, 60, 60)
-        // The rider wants more of the camera than the photo has: its picture and the metres, beside the limit.
-        near(.pill, 74, 50, 120, 52)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(layout.boxes[.p1]).width, 38)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(layout.boxes[.d1]).font, 22)
+        // The rider wants more of the camera than the photo has: its picture, and the metres at its foot.
+        near(.p1, 124, 54, 60, 60)
+        let sign = try XCTUnwrap(layout.boxes[.p1]), far = try XCTUnwrap(layout.boxes[.d1])
+        XCTAssertGreaterThanOrEqual(far.y, sign.y + sign.height)
+        XCTAssertEqual(far.x + far.width / 2, sign.x + sign.width / 2, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(far.font, 26)
         near(.arrow, 19, 396, 50, 48)
         near(.distance, 82, 414, 105, 29, by: 5)
         near(.street, 32, 460, 149, 21, by: 5)

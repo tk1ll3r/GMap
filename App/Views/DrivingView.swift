@@ -173,15 +173,19 @@ struct CameraNotice: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: moment.camera?.camera.id)
     }
     private var way: AnyTransition { isStill ? .opacity : .move(edge: .top).combined(with: .opacity) }
-    /// Faster than the camera allows, or the street when nobody knows more.
-    private func isFast(_ camera: CameraAlert) -> Bool { (camera.limit ?? moment.limit?.limit).map { Int(moment.kph.rounded()) > $0 } ?? false }
+    /// Faster than the camera allows, or the street when nobody knows more. With the margin of the voice, or the colour would come and go at the limit.
+    private func isFast(_ camera: CameraAlert) -> Bool { (camera.limit ?? moment.limit?.limit).map { moment.kph > Double($0) + 3 } ?? false }
 }
 
-/// To be read at a glance from the handlebar: its sign, what it is and how far, and a bar that runs out on the way there.
-/// Yellow with black letters, like a warning sign; red for those who are too fast.
+/// To be read at a glance from the handlebar: its sign, what it is and how far.
+/// As dark as the card with the turn; red for those who are too fast.
+/// A new one fades out and in a few times to be noticed, and then stays with the metres counting down.
 private struct CameraCardAhead: View {
     let alert: CameraAlert
     let isFast: Bool
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var isFaint = false
+    private static let blinks = 3, half = 0.45
     var body: some View {
         HStack(spacing: 14) {
             BandPreview.icon(alert.camera.camera.picture, "sign").frame(width: 54, height: 54)
@@ -196,20 +200,23 @@ private struct CameraCardAhead: View {
                     .background(.white, in: Circle()).overlay(Circle().strokeBorder(.red, lineWidth: 6))
             }
         }
-        .foregroundStyle(isFast ? .white : .black)
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottomLeading) {
-            // Inside the round corners, or they would cut it.
-            GeometryReader { bar in
-                Capsule().fill(isFast ? Color.white : .black).frame(width: max(bar.size.width * min(max(alert.meters / CameraWatch.sight, 0), 1), bar.size.height))
-            }
-            .frame(height: 5).background((isFast ? Color.white : .black).opacity(0.18), in: Capsule())
-            .padding(.horizontal, 18).padding(.bottom, 9)
-        }
-        .background(isFast ? Color(red: 0.8, green: 0.13, blue: 0.1) : Color(red: 1, green: 0.83, blue: 0.24))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(isFast ? Color(red: 0.8, green: 0.13, blue: 0.1) : Color(white: 0.11), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        // As one picture: the letters and the ground fade together.
+        .compositingGroup().opacity(isFaint ? 0.35 : 1)
+        .task { await blink() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(alert.camera.camera.title) sau \(Say.distance(alert.meters))" + (alert.limit.map { ", tối đa \($0)" } ?? "") + (isFast ? ", đang quá tốc độ" : ""))
+    }
+    private func blink() async {
+        guard !isStill else { return }
+        // First it slides in.
+        try? await Task.sleep(for: .seconds(0.35))
+        for step in 0..<Self.blinks * 2 where !Task.isCancelled {
+            withAnimation(.easeInOut(duration: Self.half)) { isFaint = step % 2 == 0 }
+            try? await Task.sleep(for: .seconds(Self.half))
+        }
+        isFaint = false
     }
 }
 
