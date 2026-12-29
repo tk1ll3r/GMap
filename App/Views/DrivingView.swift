@@ -113,7 +113,7 @@ extension RideNote {
         case .gps: return "location.slash.fill"
         case .rough: return "scope"
         case .away: return "arrow.triangle.turn.up.right.diamond.fill"
-        case .searching: return "arrow.triangle.2.circlepath"
+        case .searching, .asking: return "arrow.triangle.2.circlepath"
         case .failed: return "wifi.exclamationmark"
         }
     }

@@ -220,6 +220,8 @@ public final class BandSession {
     private func enter() {
         guest = nil
         question = nil
+        // What was meant for the other app does not count against us.
+        unreadable = 0
         held = leftovers() + held
         pipe = BandPipe(window: policy.window)
         phase = .opening
@@ -442,8 +444,9 @@ public final class BandSession {
         guard let message = read(body, encrypted: payload[1] == 2), let type = message.int(1) else {
             // Sealed with a key we do not have: another app has logged in.
             tally.unreadable += 1
+            guard phase == .open else { return overheard() }
             unreadable += 1
-            if phase == .waiting { overheard() } else if unreadable == 3, login == nil, isReady { lose() }
+            if unreadable == 3, login == nil, isReady { lose() }
             return
         }
         unreadable = 0
@@ -477,7 +480,10 @@ public final class BandSession {
             if let firmware = device.text(2) { event(.firmware(firmware)) }
         case (2, 62):
             if let s = message.message(4)?.message(44), let used = s.int(1), let total = s.int(2), total > 0, used <= total { event(.storage(used: used, total: total)) }
-        case (2, 22): if let setting = message.message(4)?.data(11) { event(.quiet(setting)) }
+        case (2, 22):
+            if let setting = message.message(4)?.data(11) { event(.quiet(setting)) } else {
+                log("Vòng trả lời lạ khi hỏi Không làm phiền: " + message.outline)
+            }
         case (2, 23): if let setting = message.message(4)?.data(11) { event(.quietChanged(setting)) }
         case (20, 0): listApps(message)
         case (20, 1): installAnswer(message.message(22)?.message(3)?.int(1) ?? 0)

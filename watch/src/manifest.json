@@ -1,8 +1,8 @@
 {
   "package": "vn.duongdi.app",
   "name": "GNavi",
-  "versionName": "1.6.0",
-  "versionCode": 10,
+  "versionName": "1.8.0",
+  "versionCode": 13,
   "minAPILevel": 1,
   "icon": "/common/logo.png",
   "deviceTypeList": ["watch"],

@@ -5,8 +5,17 @@ public struct SavedPlace: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var address: String
     public var coord: Coord
-    public init(id: UUID = UUID(), name: String, address: String, coord: Coord) {
-        self.id = id; self.name = name; self.address = address; self.coord = coord
+    /// The words were looked up for this very point; nobody has asked for them. nil in what was saved before 1.9.
+    public var isLookedUp: Bool?
+    public init(id: UUID = UUID(), name: String, address: String, coord: Coord, isLookedUp: Bool? = nil) {
+        self.id = id; self.name = name; self.address = address; self.coord = coord; self.isLookedUp = isLookedUp
+    }
+    /// Metres by which a map may be wrong about a house, and those to the house next door.
+    static let doubt = 150.0, nextDoor = 20.0
+    /// The same place with its pin put right; nil when it has gone so far that this is some other place.
+    public func moved(to c: Coord) -> SavedPlace? {
+        guard Geo.distance(coord, c) <= (isLookedUp == true ? Self.nextDoor : Self.doubt) else { return nil }
+        return SavedPlace(id: id, name: name, address: address, coord: c, isLookedUp: isLookedUp)
     }
 }
 

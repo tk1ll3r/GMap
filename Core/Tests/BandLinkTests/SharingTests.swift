@@ -87,6 +87,26 @@ final class SharingTests: XCTestCase {
         p.pass(0.25)
         XCTAssertFalse(p.session.isHeld)
     }
+    /// The page on the Band goes on talking while the link is another app's. None of it can be read, and once we are back it does not mean
+    /// that yet another app has come.
+    func testWhatCouldNotBeReadBeforeTheReturnDoesNotCount() {
+        let p = ready()
+        func mumble(_ n: UInt8) { p.session.receive(Data(Frame(kind: .data, sequence: n, payload: [1, 2] + Bytes(repeating: 0xa5, count: 24)).encoded)) }
+        p.other.open()
+        for n: UInt8 in 0..<2 { p.pass(2); mumble(100 + n) }
+        p.pass(2)
+        // The third comes while the Band has not answered us yet.
+        p.band.silent = true
+        p.session.reclaim()
+        mumble(102)
+        p.band.silent = false
+        for n: UInt8 in 0..<3 { p.pass(1); mumble(110 + n) }
+        XCTAssertFalse(p.session.isHeld, "it does not make way for nobody")
+        XCTAssertEqual(count(p, .taken), 1)
+        XCTAssertEqual(count(p, .reclaimed), 1)
+        for n: UInt8 in 0..<2 { mumble(200 + n) }
+        XCTAssertEqual(count(p, .taken), 2, "three of them after the return do")
+    }
     func testWithoutReclaimTheLinkIsLeftAlone() {
         let p = ready(), before = p.sent
         p.other.open()

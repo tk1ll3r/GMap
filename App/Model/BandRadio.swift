@@ -31,6 +31,8 @@ final class BandRadio: NSObject {
     private var patient = false
     private var searching = false
     private var isOpen = false
+    /// The link is up. Before that the end of an earlier one may still be reported.
+    private var isJoined = false
     /// No other app had the Band when we came: this link has just come up, and they are about to log in on it as well.
     private(set) var isFresh = false
 
@@ -111,12 +113,12 @@ final class BandRadio: NSObject {
     private func join(_ p: CBPeripheral, _ central: CBCentralManager) {
         central.stopScan()
         searching = false
+        isJoined = false
         peripheral = p
         p.delegate = self
         onEvent(.joining)
         central.connect(p)
-        // A connection that is asked for waits as long as it takes. Should the system have lost track of it, asking again does no harm.
-        guard !(patient && p.identifier == known) else { return after(60) { [weak self] in self?.searchAgain() } }
+        guard !(patient && p.identifier == known) else { return askAgain() }
         after(15) { [weak self] in
             guard let self else { return }
             // A Band that was reset gets a new identifier: look for it once more by name.
@@ -125,6 +127,15 @@ final class BandRadio: NSObject {
                 self.known = nil
                 self.searchAgain()
             } else { self.fail(.notFound) }
+        }
+    }
+    /// A connection that is asked for waits as long as it takes. Should the system have lost track of it, asking again does no harm;
+    /// taking the question back first does: the Band then counts as lost.
+    private func askAgain() {
+        after(60) { [weak self] in
+            guard let self, let central = self.central, central.state == .poweredOn, let peripheral = self.peripheral else { return }
+            central.connect(peripheral)
+            self.askAgain()
         }
     }
     private func searchAgain() {
@@ -159,6 +170,7 @@ extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         guard p == peripheral else { return }
+        isJoined = true
         Journal.add(.band, "Đã nối Bluetooth")
         after(10) { [weak self] in self?.fail(.lost) }
         p.discoverServices([Self.service])
@@ -170,6 +182,8 @@ extension BandRadio: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         guard p == peripheral else { return }
+        // The end of an earlier link, reported late. The new one must not go with it: nothing else would wake the phone.
+        guard isJoined else { return central.connect(p) }
         Journal.add(.band, "Mất nối: \(error?.localizedDescription ?? "vòng ngắt")")
         fail(.lost)
     }

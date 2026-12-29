@@ -153,4 +153,19 @@ final class NavTests: XCTestCase {
         XCTAssertEqual(Say.distance(2000), "2 ki lô mét")
         XCTAssertEqual(Say.duration(3900), "1 giờ 5 phút")
     }
+
+    func testAPinPutRight() {
+        let home = SavedPlace(name: "12 Lê Lợi", address: "Quận 1", coord: Coord(10.7731, 106.7005))
+        let door = Geo.move(home.coord, bearing: 80, meters: 40)
+        XCTAssertEqual(home.moved(to: door), SavedPlace(id: home.id, name: "12 Lê Lợi", address: "Quận 1", coord: door))
+        XCTAssertNil(home.moved(to: Geo.move(home.coord, bearing: 80, meters: 400)), "another house")
+        // An address that only says what stood under the pin is that of the neighbours.
+        let found = SavedPlace(name: "7 Lam Sơn", address: "", coord: home.coord, isLookedUp: true)
+        XCTAssertNil(found.moved(to: door))
+        XCTAssertEqual(found.moved(to: Geo.move(home.coord, bearing: 80, meters: 8))?.name, "7 Lam Sơn")
+    }
+    func testPlacesSavedByOlderVersions() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Nhà","address":"","coord":{"lat":10.77,"lon":106.7}}"#
+        XCTAssertEqual(try JSONDecoder().decode(SavedPlace.self, from: Data(old.utf8)).name, "Nhà")
+    }
 }

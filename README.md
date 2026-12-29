@@ -21,7 +21,7 @@ App chỉ đường cho iPhone, hiện chỗ rẽ, bản đồ và biển báo t
 - Dẫn đường cho xe máy, ô tô và xe 50 cc, tối đa năm tuyến để chọn, đổi tuyến được khi đang chạy.
 - Vòng hiện mũi tên, bản đồ trượt theo xe và rung trước chỗ rẽ.
 - HUD không cần nơi đến: tốc độ, biển giới hạn, camera và biển cấm phía trước.
-- Lắc cổ tay để bật HUD khi iPhone còn trong túi.
+- Lắc cổ tay để bật HUD, dẫn đường về nhà hoặc đọc lại chỉ dẫn, iPhone cứ để trong túi.
 - Ẩn tin nhắn và cuộc gọi trên vòng khi đang xem bản đồ.
 - Chạy được khi mất mạng nếu đã tải bản đồ và dữ liệu đường.
 - Nhận địa điểm chia sẻ từ Google Maps.
@@ -39,13 +39,13 @@ scripts/install.sh    # 2. ký và cài lên iPhone đang cắm cáp
 
 Bản ký miễn phí dùng được 7 ngày. Chạy lại bước 2 để dùng tiếp, dữ liệu trong app vẫn còn.
 
-## Lắc vòng để bật HUD
+## Lắc cổ tay
 
-1. Trên iPhone: tab Đồng hồ, thẻ HUD, bật “Lắc vòng để bật HUD”.
-2. Trên vòng: mở app GNavi.
-3. Lắc cổ tay hai cái. Vòng rung một lần rồi HUD hiện.
+1. Trên iPhone: tab Đồng hồ, bật “Lắc cổ tay để điều khiển”. GNavi tự mở trang chờ trên vòng.
+2. Bấm vào thẻ đó để chọn việc cho cú lắc và lắc thử.
+3. Lắc cổ tay hai cái. Vòng rung một lần là đã nhận.
 
-Vòng chỉ nhận lắc khi app GNavi đang mở trên vòng. Chi tiết ở [docs/hud.md](docs/hud.md).
+Muốn lắc để về nhà thì đặt Nhà trong Cài đặt, mục Nhà và cơ quan. Chi tiết ở [docs/hud.md](docs/hud.md).
 
 ## Mã nguồn
 
@@ -65,7 +65,7 @@ scripts/watch.sh    # test và đóng gói app trên vòng, cần Docker
 ## Tài liệu
 
 - [Cài lên iPhone](docs/install.md)
-- [HUD, lắc vòng và ẩn thông báo](docs/hud.md)
+- [HUD, lắc cổ tay và ẩn thông báo](docs/hud.md)
 - [Dựng, test và thử trên vòng ảo](docs/development.md)
 - [Dữ liệu và máy chủ](docs/data.md)
 - [Cách chọn tuyến](docs/routes.md)

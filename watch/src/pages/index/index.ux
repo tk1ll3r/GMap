@@ -1,14 +1,14 @@
 <template>
   <stack class="page">
     <!-- Waiting for a shake it is what the rider sees instead of the face of the watch. -->
-    <div class="wait" if="{{phase === 'wait' && !lost && (called || idle && shake && !deaf)}}">
+    <div class="wait" if="{{phase === 'wait' && !lost && (called || fresh || idle && shake && !deaf)}}">
       <text class="time">{{time}}</text>
       <text class="day">{{day}}</text>
       <image class="badge" src="/common/logo.png"></image>
-      <text class="hint">{{called ? 'Đang bật HUD…' : 'Lắc hai cái để bật HUD'}}</text>
+      <text class="hint">{{called ? busy : idle ? hint : ''}}</text>
       <text class="tiny">Bản đồ © OpenStreetMap</text>
     </div>
-    <div class="wait" if="{{phase === 'wait' && (lost || !(called || idle && shake && !deaf))}}">
+    <div class="wait" if="{{phase === 'wait' && (lost || !(called || fresh || idle && shake && !deaf))}}">
       <image class="logo" src="/common/logo.png"></image>
       <text class="head">GNavi</text>
       <text class="hint">{{lost ? 'Mở GNavi trên iPhone' : idle ? 'Chọn điểm đến trên iPhone' : 'Đang chờ iPhone'}}</text>
@@ -91,7 +91,7 @@ import vibrator from '@system.vibrator'
 import { DIM, Light } from '../../common/light.js'
 import { Finger, Gatherer, Glide, HALF, Pace, SLOTS, Wall, assign, hang, latest, mark, spin, stale, surplus, turned } from '../../common/map.js'
 import { CARD, Slips, VERSION, accept, apply, blank, choices, open, pulses } from '../../common/ride.js'
-import { Shake, clock, listens } from '../../common/shake.js'
+import { Call, Ear, Shake, clock, keeps, listens } from '../../common/shake.js'
 
 // Without a word from the phone for this long, the numbers on screen are old.
 const SILENCE = 12000
@@ -100,8 +100,11 @@ const FOLDER = 'internal://cache/map/'
 const TELL = 500
 // So long after a piece of a picture the Band is still busy with it.
 const BUSY = 400
-// The phone gets this long to put up the HUD after a shake.
-const PATIENCE = 6000
+// The phone gets this long to do what a shake is for.
+const PATIENCE = 15000
+// A page that has just opened cannot reach the phone for about a second. It tries again this often, for this long, and shows the time meanwhile.
+const EAGER = 250
+const FRESH = 3500
 // How often the page says that it is still there, while it waits for the phone and while the phone waits for it.
 const CALL = 1500
 const STAND = 5000
@@ -114,7 +117,7 @@ const NOWHERE = spin(0, 0, 0)
 const AWAY = spin(-600, 0, 0)
 
 export default {
-  private: Object.assign(blank(), choices(), { lost: false, called: 0, deaf: 0, time: '', day: '', asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
+  private: Object.assign(blank(), choices(), { lost: false, called: 0, fresh: 0, deaf: 0, time: '', day: '', asking: false, flash: null, card: CARD, mapped: false, slots: empty(), mx: 0, my: 0, ms: NOWHERE }),
 
   onInit() {
     this.heardAt = 0
@@ -143,7 +146,9 @@ export default {
     this.lamp = new Light(brightness)
     this.slips = new Slips()
     this.wrist = new Shake()
-    this.feeling = false
+    this.call = new Call()
+    this.ear = new Ear()
+    this.askedAnew = 0
     this.isShown = false
     // When the page was hidden, and the milliseconds for which it has felt the wrist since then or since the last check.
     this.hiddenAt = 0
@@ -173,6 +178,10 @@ export default {
   onShow() {
     this.shownAt = Date.now()
     this.isShown = true
+    if (!this.heardAt) {
+      this.fresh = 1
+      this.later(FRESH, () => { this.fresh = 0 })
+    }
     this.back(this.hiddenAt)
     this.hiddenAt = 0
     this.showTime()
@@ -188,6 +197,7 @@ export default {
     this.felt = 0
     this.feel()
     clearInterval(this.checking)
+    clearTimeout(this.knocking)
     this.halt()
     this.lamp.release()
     this.send('BYE')
@@ -198,9 +208,9 @@ export default {
   },
   onDestroy() {
     this.isShown = false
-    if (this.feeling) sensor.unsubscribeAccelerometer()
-    this.feeling = false
+    if (this.ear.isOn) sensor.unsubscribeAccelerometer()
     clearInterval(this.checking)
+    clearTimeout(this.knocking)
     this.halt()
     this.timers.forEach(clearTimeout)
   },
@@ -212,6 +222,7 @@ export default {
     this.checkedAt = now
     this.felt = 0
     this.feel()
+    this.insist(now, 1000)
     this.showTime()
     const quiet = now - Math.max(this.heardAt, this.shownAt)
     this.lost = quiet > SILENCE
@@ -219,7 +230,14 @@ export default {
   },
   hello() {
     // Hidden it would pass for open.
-    if (this.ready && this.isShown) this.send('HELLO', { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()), g: this.wrist.tell(), z: this.beenAway || undefined })
+    if (!this.ready || !this.isShown) return
+    clearTimeout(this.knocking)
+    const body = { v: VERSION, have: this.have, load: Math.round(this.load / 1000), err: this.slips.tell(Date.now()), g: this.wrist.tell(), z: this.beenAway || undefined }
+    this.send('HELLO', body, () => {
+      if (!this.isShown || this.heardAt >= this.shownAt || Date.now() - this.shownAt > FRESH) return
+      clearTimeout(this.knocking)
+      this.knocking = setTimeout(() => this.hello(), EAGER)
+    })
   },
   showTime() {
     if (this.phase !== 'wait') return
@@ -237,9 +255,15 @@ export default {
     if (this.hiddenAt) return now - this.hiddenAt
     return this.checkedAt && now - this.checkedAt > 6000 ? now - this.checkedAt : 0
   },
-  send(type, body) {
+  send(type, body, failed) {
     const data = body ? { t: type, p: body } : { t: type }
-    this.link.send({ data, fail: (e, code) => this.slips.add('s', code, Date.now()) })
+    this.link.send({
+      data,
+      fail: (e, code) => {
+        this.slips.add('s', code, Date.now())
+        if (failed) failed()
+      }
+    })
   },
 
   receive(raw) {
@@ -248,6 +272,7 @@ export default {
     if (!accept(message, this.rx)) { this.staleMessages++; return }
     this.heardAt = Date.now()
     this.lost = false
+    this.call.heard(message)
     if (this.rx.missed) {
       this.rx.missed = false
       this.send('WATCH_COMMAND', { do: 'again' })
@@ -255,9 +280,11 @@ export default {
     if (message.type === 'HELLO_ACK') {
       this.slips.clear()
       this.beenAway = null
+      this.insist(this.heardAt)
     }
     if (message.type === 'MAP_TILE') return this.chart(message.body)
     const { set, spot, buzz, flash, answer, quit } = apply(message, this.ride)
+    if (set && set.phase === 'ride' && this.phase === 'wait') this.wrist.hush(Date.now())
     for (const key in set) if (this[key] !== set[key]) this[key] = set[key]
     if (spot !== undefined) {
       this.spot = spot
@@ -292,10 +319,12 @@ export default {
     this.lamp.set(dark && !this.rest ? DIM : this.light, !(dark && this.rest))
   },
   feel() {
-    const wanted = listens(this.phase, this.shake, this.away(Date.now()))
-    if (wanted === this.feeling) return
-    this.feeling = wanted
-    if (!wanted) return sensor.unsubscribeAccelerometer()
+    const hidden = this.away(Date.now())
+    if (this.shake > 0) this.wrist.jolt = this.shake / 10
+    const step = this.ear.turn(listens(this.phase, this.shake, hidden), keeps(this.phase, this.shake, hidden))
+    if (step === 'off') return sensor.unsubscribeAccelerometer()
+    if (step === 'renew') return this.renew()
+    if (step !== 'on') return
     this.wrist.reset()
     sensor.subscribeAccelerometer({
       interval: 'game',
@@ -303,9 +332,16 @@ export default {
         const now = Date.now()
         if (now - this.feltAt < 1000) this.felt += now - this.feltAt
         this.feltAt = now
-        // Timers may stand still while the glass is dark, so this is the place to come to an end.
-        if (!listens(this.phase, this.shake, this.away(now))) return this.feel()
-        if (this.wrist.feed(a, now)) this.shaken()
+        const hidden = this.away(now)
+        // The timer of check() stands still behind the dark glass, so this is the place to come to an end; but not inside the sensor's own call.
+        if (!keeps(this.phase, this.shake, hidden)) {
+          if (!this.ending) this.ending = setTimeout(() => { this.ending = 0; this.feel() }, 0)
+          return
+        }
+        if (listens(this.phase, this.shake, hidden) && this.wrist.feed(a, now)) this.shaken()
+        // Behind the dark glass there is nothing else that goes on. In sight it is for check(), together with the greeting: the phone gets back
+        // in after another app as soon as the Band is silent for a while.
+        if (hidden) this.insist(now)
       },
       fail: (e, code) => {
         this.deaf = 1
@@ -313,12 +349,24 @@ export default {
       }
     })
   },
+  // The phone closes this page and opens a fresh one.
+  renew() {
+    const now = Date.now()
+    if (!this.isShown || now - this.askedAnew < 10000) return
+    this.askedAnew = now
+    this.send('WATCH_COMMAND', { do: 'renew' })
+  },
   shaken() {
     vibrator.vibrate({ mode: 'short' })
     // A hidden page has to be opened first.
-    this.send('WATCH_COMMAND', { do: this.isShown ? 'hud' : 'call' })
+    this.send('WATCH_COMMAND', this.call.start({ do: 'shake', g: this.wrist.tell(), z: this.isShown ? undefined : 1 }, Date.now()))
+    if (this.phase !== 'wait') return
     this.called = 1
     this.later(PATIENCE, () => { this.called = 0 })
+  },
+  insist(now, gap) {
+    const body = this.call.again(now, gap)
+    if (body) this.send('WATCH_COMMAND', body)
   },
   // The map is there as soon as both have come, its place and its pictures.
   settle() {

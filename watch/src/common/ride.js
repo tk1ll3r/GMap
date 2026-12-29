@@ -1,12 +1,12 @@
 // What the page shows and how messages from the phone change it.
 // Nothing here calls the Band's system, so the tests run it in Node.
 
-export const VERSION = 10
+export const VERSION = 13
 
 export function blank() {
   return {
     phase: 'wait', turn: '', dist: '', act: '', street: '', then: '', gap: '', clock: '', trip: '', cam: '', sign: 0,
-    kph: 0, limit: 0, over: 0, warn: 0, run: 0, dark: 0, title: '', text: '', idle: 0, shake: 0, ride: '', b: {}, fill: null,
+    kph: 0, limit: 0, over: 0, warn: 0, run: 0, dark: 0, title: '', text: '', idle: 0, shake: 0, hint: '', busy: '', ride: '', b: {}, fill: null,
     // Without a route: signs on the road ahead, nearest first, and how far they are.
     hud: 0, p1: '', p2: '', p3: '', d1: '', d2: '', d3: ''
   }
@@ -120,13 +120,15 @@ export function apply(message, ride) {
   const p = message.body
   switch (message.type) {
     case 'HELLO_ACK':
-      // idle: the phone is there, but no ride is on. shake: two shakes of the wrist switch the HUD on.
-      return { set: p.idle ? { phase: 'wait', idle: 1, shake: p.shake || 0 } : { idle: 0 } }
+      // idle: the phone is there, but no ride is on. shake: how strong a jolt of the wrist has to be, in tenths of a g, 0 when none is waited for.
+      // hint, busy: what two of them do, before and after.
+      return { set: p.idle ? { phase: 'wait', idle: 1, shake: p.shake || 0, hint: p.hint || '', busy: p.busy || '' } : { idle: 0 } }
     case 'PING':
       return { answer: 'PONG' }
     case 'SESSION_STARTED':
-      // The same ride goes on after the glass was dark: keep what is there.
-      return p.id && p.id === ride ? { set: { phase: 'ride', ride } } : { set: Object.assign(blank(), { phase: 'ride', ride: p.id || '' }), spot: null }
+      // The same ride goes on after the glass was dark: keep what is there. shake: said at once, so that the page knows whether to keep its sensor.
+      return p.id && p.id === ride ? { set: { phase: 'ride', ride, shake: p.shake || 0 } }
+        : { set: Object.assign(blank(), { phase: 'ride', ride: p.id || '', shake: p.shake || 0 }), spot: null }
     case 'SETTINGS_UPDATE':
       return { set: p, answer: 'SETTINGS_ACK' }
     case 'NAVIGATION_UPDATE': {

@@ -25,6 +25,7 @@ struct SearchView: View {
     @State private var shared: AppModel.SharedWords?
     @State private var guiding = false
     @State private var setting: Library.Spot?
+    @State private var moving: Library.Spot?
 
     var body: some View {
         NavigationStack {
@@ -66,6 +67,7 @@ struct SearchView: View {
             .safeAreaInset(edge: .bottom) { guide }
             .navigationTitle(purpose?.title ?? "Tìm nơi đến").navigationBarTitleDisplayMode(.inline)
             .sheet(item: $setting) { SpotPicker(spot: $0) }
+            .sheet(item: $moving) { SpotSheet(spot: $0) }
             .sheet(isPresented: $guiding) { GoogleMapsGuide(words: shared?.full ?? text) }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } } }
             .onAppear {
@@ -161,7 +163,7 @@ struct SearchView: View {
         .swipeActions {
             if place != nil {
                 Button("Xoá", role: .destructive) { model.library.set(spot, nil) }
-                Button("Đổi") { setting = spot }
+                Button("Sửa") { moving = spot }
             }
         }
     }
